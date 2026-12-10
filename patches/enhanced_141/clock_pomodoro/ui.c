@@ -1,6 +1,9 @@
 /* One native screen; this file is called only by the UI task. */
 #include "../common/fw_addrs.h"
 #include "interval.h"
+#ifdef POMO_WITH_UP_NEXT
+extern int up_next_ui_event(void *owner, void *event);
+#endif
 #ifndef POMO_OPEN_ATOM
 #error "POMO_OPEN_ATOM must be defined by the build script to match TCmd 0x2380"
 #endif
@@ -183,5 +186,9 @@ int pomo_ui_event(void *owner, void *event) {
         }
         return 1;
     }
+#ifdef POMO_WITH_UP_NEXT
+    if (up_next_ui_event(owner, event))
+        return 1;
+#endif
     return FN(FW_A_0007C954, int (*)(void *, void *))(owner, event);
 }

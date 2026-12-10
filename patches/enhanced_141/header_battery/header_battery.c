@@ -14,7 +14,7 @@ static u8 *hb_prefs_from_ui(void *ui) {
 
 u32 header_battery_is_enabled(void *ui) {
     u8 *prefs = hb_prefs_from_ui(ui);
-    return (prefs && prefs[0xB43u] != 0u) ? 1u : 0u;
+    return (prefs && (prefs[0xB43u] & 1u) != 0u) ? 1u : 0u;
 }
 
 u32 header_battery_select(void *ui, u32 view_id) {
@@ -92,7 +92,7 @@ u32 header_battery_about_show_row(u8 *settings) {
         return 0x27A1u;
     bridge = (u8 *)WORD(settings, 0x58u);
     prefs = bridge ? (u8 *)WORD(bridge, 0x00u) : (u8 *)0;
-    return (prefs && prefs[0xB43u] != 0u) ? 0x27A2u : 0x27A1u;
+    return (prefs && (prefs[0xB43u] & 1u) != 0u) ? 0x27A2u : 0x27A1u;
 }
 
 void header_battery_sync_about(void *ui) {
@@ -135,7 +135,7 @@ u32 header_battery_set(u8 *settings, u32 tag, const unsigned short *value) {
     prefs = bridge ? (u8 *)WORD(bridge, 0x00u) : (u8 *)0;
     if (!prefs)
         return 0u;
-    cur = (prefs[0xB43u] != 0u) ? 1u : 0u;
+    cur = (u32)(prefs[0xB43u] & 1u);
     switch (*value) {
     case 0x27A1u: next = 1u; break;
     case 0x27A2u: next = 0u; break;
@@ -143,7 +143,7 @@ u32 header_battery_set(u8 *settings, u32 tag, const unsigned short *value) {
     default: return 0u;
     }
     if (cur != next) {
-        prefs[0xB43u] = (u8)next;
+        prefs[0xB43u] = (u8)((prefs[0xB43u] & ~1u) | (next & 1u));
         CALL(FW_A_000992B0, void (*)(u8 *))(prefs);
         app = CALL(FW_A_0006D27C, u8 *(*)(void))();
         ui = app ? (u8 *)WORD(app, 0x18u) : (u8 *)0;

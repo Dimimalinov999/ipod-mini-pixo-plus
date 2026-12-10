@@ -40,7 +40,7 @@ static u32 sanitize_display_opts(u32 raw) {
     u32 two = raw & 1u;
     u32 mode = (raw >> 1) & 7u;
     if (mode > 4u) mode = 0u;
-    return two | (mode << 1);
+    return two | (mode << 1) | (raw & 0xF0u);
 }
 
 static void notify_settings_prop(u8 *settings, u32 prop) {
@@ -253,7 +253,7 @@ int display_opts_set(u8 *settings, u32 tag, u32 prop_id, const u16 *val_ptr) {
             two = 1u;
         else
             return 0;
-        new_raw = (clean & ~1u) | two;
+        new_raw = (clean & ~0x01u) | (two & 1u);
         if (new_raw != old_raw) {
             prefs[PREFS_DO_OFF] = (u8)new_raw;
             g_display_opts = new_raw;
@@ -283,7 +283,7 @@ int display_opts_set(u8 *settings, u32 tag, u32 prop_id, const u16 *val_ptr) {
             }
             if (!found) return 0;
         }
-        new_raw = (clean & 1u) | (mode << 1);
+        new_raw = (clean & ~0x0Eu) | (mode << 1);
         if (new_raw != old_raw) {
             prefs[PREFS_DO_OFF] = (u8)new_raw;
             g_display_opts = new_raw;

@@ -39,6 +39,7 @@
 #define FW_A_00030080            0x0002FC08  /* ROM */
 #define FW_A_0003134C            0x00030ED4  /* ROM: FW_STREAM_SKIP_141 */
 #define FW_A_00033D28            0x000338B0  /* ROM */
+#define FW_A_00038680            0x00038208  /* ROM: Screen::begin_batch */
 #define FW_A_000397C8            0x00039350  /* ROM */
 #define FW_A_0003BEB4            0x0003BA5C  /* ROM */
 #define FW_A_0003C560            0x0003C108  /* ROM */
@@ -51,6 +52,7 @@
 #define FW_A_00046458            0x00046000  /* ROM */
 #define FW_A_00046480            0x00046028  /* ROM */
 #define FW_A_00046FAC            0x00046B54  /* ROM */
+#define FW_A_00047458            0x00047000  /* ROM: GrafPort::blit_bitmap */
 #define FW_A_00047984            0x0004752C  /* ROM */
 #define FW_A_00047A58            0x00047600  /* ROM */
 #define FW_A_00047A70            0x00047618  /* ROM */
@@ -75,6 +77,7 @@
 #define FW_A_000514F8            0x000511AC  /* ROM */
 #define FW_A_00051AB8            0x0005176C  /* ROM */
 #define FW_A_000576B4            0x00057368  /* ROM: FW_LIST_DRAW_ROW_141 */
+#define FW_A_000585B4            0x00058268  /* ROM: BitmapView::paint */
 #define FW_A_00058C18            0x000588CC  /* ROM: FW_CTX_DRAW_TEXT_141 */
 #define FW_A_00059490            0x00059144  /* ROM */
 #define FW_A_00059798            0x0005944C  /* ROM */
@@ -82,6 +85,7 @@
 #define FW_A_0005B224            0x0005AED8  /* ROM */
 #define FW_A_0005D010            0x0005CCC4  /* ROM */
 #define FW_A_0005E314            0x0005DFC8  /* ROM */
+#define FW_A_0005E380            0x0005E034  /* ROM: Screen::end_batch */
 #define FW_A_0006019C            0x0005FE50  /* ROM: FW_CLICKER_CLICK_141 */
 #define FW_A_000601E4            0x0005FE98  /* ROM */
 #define FW_A_00060514            0x000601C8  /* ROM */
@@ -90,10 +94,14 @@
 #define FW_A_000623FC            0x000620B0  /* ROM */
 #define FW_A_000630AC            0x00062D60  /* ROM */
 #define FW_A_00064284            0x00063F38  /* ROM: FW_RENDERER_FLASH_SONG_141 */
+#define FW_A_00064644            0x000642F8  /* ROM: View::setup_ctx */
 #define FW_A_00064848            0x000644FC  /* ROM: FW_LIST_SETUP_CTX_141 */
 #define FW_A_00066FC4            0x00066C78  /* ROM */
 #define FW_A_00067160            0x00066E14  /* ROM */
 #define FW_A_000671F0            0x00066EA4  /* ROM */
+#define FW_A_00068830            0x000684E4  /* ROM: Settings::home_mask */
+#define FW_A_00068840            0x000684F4  /* ROM: Settings::home_mask_default */
+#define FW_A_00068954            0x00068608  /* ROM: Settings::home_mask_ret0 */
 #define FW_A_00069038            0x00068CEC  /* ROM */
 #define FW_A_000690D8            0x00068D8C  /* ROM */
 #define FW_A_000691CC            0x00068E80  /* ROM */
@@ -111,6 +119,8 @@
 #define FW_A_0006C354            0x0006C008  /* ROM */
 #define FW_A_0006C708            0x0006C3BC  /* ROM: FW_UI_INDEXED_PROP_141 */
 #define FW_A_0006D27C            0x0006CF30  /* ROM */
+#define FW_A_0006D2F0            0x0006CFA4  /* ROM: PrefsBridge::get_home_mask */
+#define FW_A_0006D2FC            0x0006CFB0  /* ROM: Settings::is_home_visible */
 #define FW_A_0006E3D0            0x0006E084  /* ROM */
 #define FW_A_0006E454            0x0006E108  /* ROM */
 #define FW_A_0006E558            0x0006E20C  /* ROM */
@@ -142,16 +152,19 @@
 #define FW_A_000716DC            0x000713A8  /* ROM */
 #define FW_A_00071714            0x000713E0  /* ROM */
 #define FW_A_00072D58            0x00072A24  /* ROM: FW_UI_SONGS_COUNT_141 */
+#define FW_A_00073028            0x00072CF4  /* ROM: StringTable::get_ptr */
 #define FW_A_000731C0            0x00072E8C  /* ROM */
 #define FW_A_00073898            0x00073564  /* ROM */
 #define FW_A_00074ADC            0x000747A8  /* ROM */
 #define FW_A_00074B28            0x000747F4  /* ROM */
+#define FW_A_00074F58            0x00074C24  /* ROM: Track::get_title_ptr */
 #define FW_A_0007593C            0x00075608  /* ROM */
 #define FW_A_00075DD4            0x00075AA0  /* ROM */
 #define FW_A_00075EFC            0x00075BC8  /* ROM */
 #define FW_A_00076278            0x00075F44  /* ROM: FW_MP3_XING_PROBE */
 #define FW_A_00077A78            0x00077744  /* ROM */
 #define FW_A_00078A44            0x00078710  /* ROM */
+#define FW_A_00078DA0            0x00078A6C  /* ROM: MediaUI::on_usb_connect+0x2C */
 #define FW_A_0007B278            0x0007AF44  /* ROM: FW_LIST_KEY_141 */
 #define FW_A_0007C954            0x0007C620  /* ROM */
 #define FW_A_0007D4C8            0x0007D194  /* ROM: FW_LIST_EVENT_141 */
@@ -160,19 +173,23 @@
 #define FW_A_000824F4            0x000821C0  /* ROM */
 #define FW_A_0008255C            0x00082228  /* ROM */
 #define FW_A_000831D4            0x00082EA0  /* ROM */
+#define FW_A_000834C0            0x0008318C  /* ROM: hal_is_hold_locked */
 #define FW_A_0008385C            0x00083528  /* ROM: FW_NOW_US_141 */
 #define FW_A_00083874            0x00083540  /* ROM */
 #define FW_A_00085498            0x00085164  /* ROM: FW_EARLY_WAKE */
 #define FW_A_00087184            0x00086E50  /* ROM: FW_TIMER_INIT_141 */
+#define FW_A_0008A5BC            0x0008A288  /* ROM: WheelEvent::get_delta */
 #define FW_A_0008A83C            0x0008A508  /* ROM */
 #define FW_A_0008C2DC            0x0008BFA8  /* ROM: FW_LIST_INVALIDATE_141 */
 #define FW_A_0008C380            0x0008C04C  /* ROM */
 #define FW_A_0008C4FC            0x0008C1C8  /* ROM */
 #define FW_A_0008C524            0x0008C1F0  /* ROM */
+#define FW_A_0008C664            0x0008C330  /* ROM: Script::dispatch_command */
 #define FW_A_0008CE88            0x0008CB54  /* ROM */
 #define FW_A_0008CF08            0x0008CBD4  /* ROM */
 #define FW_A_0008D350            0x0008D01C  /* ROM */
 #define FW_A_0008D590            0x0008D25C  /* ROM */
+#define FW_A_0008DBF8            0x0008D8C4  /* ROM: Event::get_wheel_delta */
 #define FW_A_0008DC64            0x0008D930  /* ROM */
 #define FW_A_0008DC80            0x0008D94C  /* ROM */
 #define FW_A_0008DDDC            0x0008DAA8  /* ROM */
@@ -182,6 +199,7 @@
 #define FW_A_0008E9EC            0x0008E6B8  /* ROM */
 #define FW_A_0008EA68            0x0008E734  /* ROM */
 #define FW_A_0008EAD4            0x0008E7A0  /* ROM */
+#define FW_A_0008EB4C            0x0008E818  /* ROM: VFS::unlink_path */
 #define FW_A_0008ECDC            0x0008E9A8  /* ROM */
 #define FW_A_0008FB2C            0x0008F7F8  /* ROM */
 #define FW_A_0008FB80            0x0008F84C  /* ROM */
@@ -202,7 +220,9 @@
 #define FW_A_000966D4            0x000963A0  /* ROM: FW_MALLOC */
 #define FW_A_000976F8            0x000973C4  /* ROM */
 #define FW_A_000978A0            0x0009756C  /* ROM: FW_CTX_MOVE_TO_141 */
+#define FW_A_000979CC            0x00097698  /* ROM: Event::classify_key */
 #define FW_A_00097B98            0x00097864  /* ROM */
+#define FW_A_00097F10            0x00097BDC  /* ROM: Window::next_dirty_rect */
 #define FW_A_000985C0            0x0009828C  /* ROM */
 #define FW_A_00098E8C            0x00098B58  /* ROM: STOCK_NEXT */
 #define FW_A_000992B0            0x00098F7C  /* ROM */
@@ -219,6 +239,8 @@
 #define FW_A_0009F054            0x0009ED20  /* ROM: FW_CTX_FILL_RECT_141 */
 #define FW_A_0009F39C            0x0009F068  /* ROM: FW_LIST_VISIBILITY_141 */
 #define FW_A_000A1284            0x000A0F50  /* ROM */
+#define FW_A_000A16F0            0x000A13BC  /* ROM: play_from_list_pick */
+#define FW_A_000A16F4            0x000A13C0  /* ROM */
 #define FW_A_000A1DA4            0x000A1A70  /* ROM */
 #define FW_A_000A20FC            0x000A1DC8  /* ROM: FW_STAGE_AFTER_BL */
 #define FW_A_000A21C4            0x000A1E90  /* ROM: FW_REQUEST_ALLOC_ERR */
@@ -229,12 +251,14 @@
 #define FW_A_000A2300            0x000A1FCC  /* ROM */
 #define FW_A_000A235C            0x000A2028  /* ROM */
 #define FW_A_000A2540            0x000A220C  /* ROM */
+#define FW_A_000A2598            0x000A2264  /* ROM: FW_FIND_NEXT_ITEM */
 #define FW_A_000A2CC4            0x000A2990  /* ROM: FW_STAGE_RET_2 */
 #define FW_A_000A2E04            0x000A2AD0  /* ROM */
 #define FW_A_000A2EC0            0x000A2B8C  /* ROM */
 #define FW_A_000A2EC4            0x000A2B90  /* ROM */
 #define FW_A_000A2FD0            0x000A2C9C  /* ROM: FW_STAGE_RET_1 */
 #define FW_A_000A2FF4            0x000A2CC0  /* ROM */
+#define FW_A_000A35B0            0x000A327C  /* ROM: AudioPlayer::set_item */
 #define FW_A_000A3F0C            0x000A3BD8  /* ROM */
 #define FW_A_000A3FCC            0x000A3C98  /* ROM */
 #define FW_A_000A4008            0x000A3CD4  /* ROM */
@@ -242,11 +266,13 @@
 #define FW_A_000A4110            0x000A3DDC  /* ROM */
 #define FW_A_000A4768            0x000A4434  /* ROM */
 #define FW_A_000A4D28            0x000A49F4  /* ROM: FW_ITEM_ELIG */
+#define FW_A_000A4D2C            0x000A49F8  /* ROM */
 #define FW_A_000A4E44            0x000A4B10  /* ROM */
 #define FW_A_000A5804            0x000A54D0  /* ROM: FW_LIST_REVEAL_TOP_141 */
 #define FW_A_000A5EA4            0x000A5B70  /* ROM */
 #define FW_A_000A6D2C            0x000A69F8  /* ROM */
 #define FW_A_000A6FA0            0x000A6C6C  /* ROM: STOCK_PREV */
+#define FW_A_000A965C            0x000A9328  /* ROM: BacklightFilter::on_event+4 */
 #define FW_A_000A9700            0x000A93CC  /* ROM */
 #define FW_A_000AB500            0x000AB1EC  /* ROM */
 #define FW_A_000AB96C            0x000AB658  /* ROM */
@@ -277,13 +303,16 @@
 #define FW_A_000C4084            0x000C3EEC  /* ROM */
 #define FW_A_000C40BC            0x000C3F24  /* ROM */
 #define FW_A_000C4358            0x000C41C0  /* ROM */
+#define FW_A_000C4374            0x000C41DC  /* ROM: Settings::set_home_visible */
 #define FW_A_000C43E8            0x000C4250  /* ROM */
 #define FW_A_000C4574            0x000C43DC  /* ROM */
 #define FW_A_000C4650            0x000C44B8  /* ROM */
+#define FW_A_000C4AA8            0x000C4910  /* ROM: GrafPort::set_blit_mode */
 #define FW_A_000C4BC0            0x000C4A28  /* ROM */
 #define FW_A_000C4C20            0x000C4A88  /* ROM */
 #define FW_A_000C4CBC            0x000C4B24  /* ROM */
 #define FW_A_000C4E74            0x000C4CDC  /* ROM */
+#define FW_A_000C5E40            0x000C5CA8  /* ROM: Settings::set_property_home_bool */
 #define FW_A_000C5EAC            0x000C5D14  /* ROM */
 #define FW_A_000C61E8            0x000C6050  /* ROM */
 #define FW_A_000C62E8            0x000C6150  /* ROM */
@@ -303,8 +332,12 @@
 #define FW_A_000CB918            0x000CB780  /* ROM */
 #define FW_A_000CB96C            0x000CB7D4  /* ROM */
 #define FW_A_000CBA30            0x000CB898  /* ROM: FW_TIMER_START_141, FW_TMR_START */
+#define FW_A_000CC2CC            0x000CC134  /* ROM: MusicQuery::load_itunesdb epilogue */
+#define FW_A_000CC2D0            0x000CC138  /* ROM */
 #define FW_A_000CC7F4            0x000CC65C  /* ROM: FW_TIMER_STOP_141 */
 #define FW_A_000CC98C            0x000CC7F4  /* ROM */
+#define FW_A_000CFBD8            0x000CFA40  /* ROM: on_playback_progress_tick */
+#define FW_A_000CFBDC            0x000CFA44  /* ROM */
 #define FW_A_000D2060            0x000D1EC8  /* ROM */
 #define FW_A_000D2488            0x000D22F0  /* ROM */
 #define FW_A_000D24F4            0x000D235C  /* ROM */
@@ -335,10 +368,14 @@
 #define FW_A_000DAB64            0x000DAA04  /* ROM */
 #define FW_A_000DB3D4            0x000DB274  /* ROM */
 #define FW_A_000DB440            0x000DB2E0  /* ROM */
+#define FW_A_000DB9E4            0x000DB884  /* ROM: Window::draw_dirty_rects+4 */
 #define FW_A_000DC3D8            0x000DC278  /* ROM */
+#define FW_A_000DC410            0x000DC2B0  /* ROM: Event::get_keycode */
 #define FW_A_000DC470            0x000DC310  /* ROM: FW_LIST_IS_VISIBLE_141 */
+#define FW_A_000DD88C            0x000DD72C  /* ROM: Preferences::save */
 #define FW_A_000E9110            0x000E8FB0  /* ROM: FW_NODE_INIT */
 #define FW_A_000E9FF4            0x000E9E94  /* ROM: FW_ACCEL_INIT_141 */
+#define FW_A_000EEEF0            0x000EED90  /* ROM: Pixmap::init_from_bmap */
 #define FW_A_000EEF50            0x000EEDF0  /* ROM: FW_CTX_INIT_141 */
 #define FW_A_000F6F84            0x000F6E24  /* ROM: FW_ACCEL_DESTROY_141 */
 #define FW_A_000F98A4            0x000F9744  /* ROM: FW_CTX_DESTROY_141 */
@@ -393,6 +430,7 @@
 #define FW_A_0014FDB4            0x00150084  /* ROM */
 #define FW_A_00150458            0x00150728  /* ROM */
 #define FW_A_00156E58            0x00157128  /* ROM */
+#define FW_A_10390040            0x10390040  /* SDRAM_CACHED: FW_POST_SLEEP_WAKE_OK */
 #define FW_A_103902A4            0x103902A4  /* SDRAM_CACHED */
 #define FW_A_103902C2            0x103902C2  /* SDRAM_CACHED */
 #define FW_A_1039030C            0x1039030C  /* SDRAM_CACHED */
@@ -462,6 +500,7 @@
 #define FW_A_00030080            0x00030080  /* ROM */
 #define FW_A_0003134C            0x0003134C  /* ROM: FW_STREAM_SKIP_141 */
 #define FW_A_00033D28            0x00033D28  /* ROM */
+#define FW_A_00038680            0x00038680  /* ROM: Screen::begin_batch */
 #define FW_A_000397C8            0x000397C8  /* ROM */
 #define FW_A_0003BEB4            0x0003BEB4  /* ROM */
 #define FW_A_0003C560            0x0003C560  /* ROM */
@@ -474,6 +513,7 @@
 #define FW_A_00046458            0x00046458  /* ROM */
 #define FW_A_00046480            0x00046480  /* ROM */
 #define FW_A_00046FAC            0x00046FAC  /* ROM */
+#define FW_A_00047458            0x00047458  /* ROM: GrafPort::blit_bitmap */
 #define FW_A_00047984            0x00047984  /* ROM */
 #define FW_A_00047A58            0x00047A58  /* ROM */
 #define FW_A_00047A70            0x00047A70  /* ROM */
@@ -498,6 +538,7 @@
 #define FW_A_000514F8            0x000514F8  /* ROM */
 #define FW_A_00051AB8            0x00051AB8  /* ROM */
 #define FW_A_000576B4            0x000576B4  /* ROM: FW_LIST_DRAW_ROW_141 */
+#define FW_A_000585B4            0x000585B4  /* ROM: BitmapView::paint */
 #define FW_A_00058C18            0x00058C18  /* ROM: FW_CTX_DRAW_TEXT_141 */
 #define FW_A_00059490            0x00059490  /* ROM */
 #define FW_A_00059798            0x00059798  /* ROM */
@@ -505,6 +546,7 @@
 #define FW_A_0005B224            0x0005B224  /* ROM */
 #define FW_A_0005D010            0x0005D010  /* ROM */
 #define FW_A_0005E314            0x0005E314  /* ROM */
+#define FW_A_0005E380            0x0005E380  /* ROM: Screen::end_batch */
 #define FW_A_0006019C            0x0006019C  /* ROM: FW_CLICKER_CLICK_141 */
 #define FW_A_000601E4            0x000601E4  /* ROM */
 #define FW_A_00060514            0x00060514  /* ROM */
@@ -513,10 +555,14 @@
 #define FW_A_000623FC            0x000623FC  /* ROM */
 #define FW_A_000630AC            0x000630AC  /* ROM */
 #define FW_A_00064284            0x00064284  /* ROM: FW_RENDERER_FLASH_SONG_141 */
+#define FW_A_00064644            0x00064644  /* ROM: View::setup_ctx */
 #define FW_A_00064848            0x00064848  /* ROM: FW_LIST_SETUP_CTX_141 */
 #define FW_A_00066FC4            0x00066FC4  /* ROM */
 #define FW_A_00067160            0x00067160  /* ROM */
 #define FW_A_000671F0            0x000671F0  /* ROM */
+#define FW_A_00068830            0x00068830  /* ROM: Settings::home_mask */
+#define FW_A_00068840            0x00068840  /* ROM: Settings::home_mask_default */
+#define FW_A_00068954            0x00068954  /* ROM: Settings::home_mask_ret0 */
 #define FW_A_00069038            0x00069038  /* ROM */
 #define FW_A_000690D8            0x000690D8  /* ROM */
 #define FW_A_000691CC            0x000691CC  /* ROM */
@@ -534,6 +580,8 @@
 #define FW_A_0006C354            0x0006C354  /* ROM */
 #define FW_A_0006C708            0x0006C708  /* ROM: FW_UI_INDEXED_PROP_141 */
 #define FW_A_0006D27C            0x0006D27C  /* ROM */
+#define FW_A_0006D2F0            0x0006D2F0  /* ROM: PrefsBridge::get_home_mask */
+#define FW_A_0006D2FC            0x0006D2FC  /* ROM: Settings::is_home_visible */
 #define FW_A_0006E3D0            0x0006E3D0  /* ROM */
 #define FW_A_0006E454            0x0006E454  /* ROM */
 #define FW_A_0006E558            0x0006E558  /* ROM */
@@ -565,16 +613,19 @@
 #define FW_A_000716DC            0x000716DC  /* ROM */
 #define FW_A_00071714            0x00071714  /* ROM */
 #define FW_A_00072D58            0x00072D58  /* ROM: FW_UI_SONGS_COUNT_141 */
+#define FW_A_00073028            0x00073028  /* ROM: StringTable::get_ptr */
 #define FW_A_000731C0            0x000731C0  /* ROM */
 #define FW_A_00073898            0x00073898  /* ROM */
 #define FW_A_00074ADC            0x00074ADC  /* ROM */
 #define FW_A_00074B28            0x00074B28  /* ROM */
+#define FW_A_00074F58            0x00074F58  /* ROM: Track::get_title_ptr */
 #define FW_A_0007593C            0x0007593C  /* ROM */
 #define FW_A_00075DD4            0x00075DD4  /* ROM */
 #define FW_A_00075EFC            0x00075EFC  /* ROM */
 #define FW_A_00076278            0x00076278  /* ROM: FW_MP3_XING_PROBE */
 #define FW_A_00077A78            0x00077A78  /* ROM */
 #define FW_A_00078A44            0x00078A44  /* ROM */
+#define FW_A_00078DA0            0x00078DA0  /* ROM: MediaUI::on_usb_connect+0x2C */
 #define FW_A_0007B278            0x0007B278  /* ROM: FW_LIST_KEY_141 */
 #define FW_A_0007C954            0x0007C954  /* ROM */
 #define FW_A_0007D4C8            0x0007D4C8  /* ROM: FW_LIST_EVENT_141 */
@@ -583,19 +634,23 @@
 #define FW_A_000824F4            0x000824F4  /* ROM */
 #define FW_A_0008255C            0x0008255C  /* ROM */
 #define FW_A_000831D4            0x000831D4  /* ROM */
+#define FW_A_000834C0            0x000834C0  /* ROM: hal_is_hold_locked */
 #define FW_A_0008385C            0x0008385C  /* ROM: FW_NOW_US_141 */
 #define FW_A_00083874            0x00083874  /* ROM */
 #define FW_A_00085498            0x00085498  /* ROM: FW_EARLY_WAKE */
 #define FW_A_00087184            0x00087184  /* ROM: FW_TIMER_INIT_141 */
+#define FW_A_0008A5BC            0x0008A5BC  /* ROM: WheelEvent::get_delta */
 #define FW_A_0008A83C            0x0008A83C  /* ROM */
 #define FW_A_0008C2DC            0x0008C2DC  /* ROM: FW_LIST_INVALIDATE_141 */
 #define FW_A_0008C380            0x0008C380  /* ROM */
 #define FW_A_0008C4FC            0x0008C4FC  /* ROM */
 #define FW_A_0008C524            0x0008C524  /* ROM */
+#define FW_A_0008C664            0x0008C664  /* ROM: Script::dispatch_command */
 #define FW_A_0008CE88            0x0008CE88  /* ROM */
 #define FW_A_0008CF08            0x0008CF08  /* ROM */
 #define FW_A_0008D350            0x0008D350  /* ROM */
 #define FW_A_0008D590            0x0008D590  /* ROM */
+#define FW_A_0008DBF8            0x0008DBF8  /* ROM: Event::get_wheel_delta */
 #define FW_A_0008DC64            0x0008DC64  /* ROM */
 #define FW_A_0008DC80            0x0008DC80  /* ROM */
 #define FW_A_0008DDDC            0x0008DDDC  /* ROM */
@@ -605,6 +660,7 @@
 #define FW_A_0008E9EC            0x0008E9EC  /* ROM */
 #define FW_A_0008EA68            0x0008EA68  /* ROM */
 #define FW_A_0008EAD4            0x0008EAD4  /* ROM */
+#define FW_A_0008EB4C            0x0008EB4C  /* ROM: VFS::unlink_path */
 #define FW_A_0008ECDC            0x0008ECDC  /* ROM */
 #define FW_A_0008FB2C            0x0008FB2C  /* ROM */
 #define FW_A_0008FB80            0x0008FB80  /* ROM */
@@ -625,7 +681,9 @@
 #define FW_A_000966D4            0x000966D4  /* ROM: FW_MALLOC */
 #define FW_A_000976F8            0x000976F8  /* ROM */
 #define FW_A_000978A0            0x000978A0  /* ROM: FW_CTX_MOVE_TO_141 */
+#define FW_A_000979CC            0x000979CC  /* ROM: Event::classify_key */
 #define FW_A_00097B98            0x00097B98  /* ROM */
+#define FW_A_00097F10            0x00097F10  /* ROM: Window::next_dirty_rect */
 #define FW_A_000985C0            0x000985C0  /* ROM */
 #define FW_A_00098E8C            0x00098E8C  /* ROM: STOCK_NEXT */
 #define FW_A_000992B0            0x000992B0  /* ROM */
@@ -642,6 +700,8 @@
 #define FW_A_0009F054            0x0009F054  /* ROM: FW_CTX_FILL_RECT_141 */
 #define FW_A_0009F39C            0x0009F39C  /* ROM: FW_LIST_VISIBILITY_141 */
 #define FW_A_000A1284            0x000A1284  /* ROM */
+#define FW_A_000A16F0            0x000A16F0  /* ROM: play_from_list_pick */
+#define FW_A_000A16F4            0x000A16F4  /* ROM */
 #define FW_A_000A1DA4            0x000A1DA4  /* ROM */
 #define FW_A_000A20FC            0x000A20FC  /* ROM: FW_STAGE_AFTER_BL */
 #define FW_A_000A21C4            0x000A21C4  /* ROM: FW_REQUEST_ALLOC_ERR */
@@ -652,12 +712,14 @@
 #define FW_A_000A2300            0x000A2300  /* ROM */
 #define FW_A_000A235C            0x000A235C  /* ROM */
 #define FW_A_000A2540            0x000A2540  /* ROM */
+#define FW_A_000A2598            0x000A2598  /* ROM: FW_FIND_NEXT_ITEM */
 #define FW_A_000A2CC4            0x000A2CC4  /* ROM: FW_STAGE_RET_2 */
 #define FW_A_000A2E04            0x000A2E04  /* ROM */
 #define FW_A_000A2EC0            0x000A2EC0  /* ROM */
 #define FW_A_000A2EC4            0x000A2EC4  /* ROM */
 #define FW_A_000A2FD0            0x000A2FD0  /* ROM: FW_STAGE_RET_1 */
 #define FW_A_000A2FF4            0x000A2FF4  /* ROM */
+#define FW_A_000A35B0            0x000A35B0  /* ROM: AudioPlayer::set_item */
 #define FW_A_000A3F0C            0x000A3F0C  /* ROM */
 #define FW_A_000A3FCC            0x000A3FCC  /* ROM */
 #define FW_A_000A4008            0x000A4008  /* ROM */
@@ -665,11 +727,13 @@
 #define FW_A_000A4110            0x000A4110  /* ROM */
 #define FW_A_000A4768            0x000A4768  /* ROM */
 #define FW_A_000A4D28            0x000A4D28  /* ROM: FW_ITEM_ELIG */
+#define FW_A_000A4D2C            0x000A4D2C  /* ROM */
 #define FW_A_000A4E44            0x000A4E44  /* ROM */
 #define FW_A_000A5804            0x000A5804  /* ROM: FW_LIST_REVEAL_TOP_141 */
 #define FW_A_000A5EA4            0x000A5EA4  /* ROM */
 #define FW_A_000A6D2C            0x000A6D2C  /* ROM */
 #define FW_A_000A6FA0            0x000A6FA0  /* ROM: STOCK_PREV */
+#define FW_A_000A965C            0x000A965C  /* ROM: BacklightFilter::on_event+4 */
 #define FW_A_000A9700            0x000A9700  /* ROM */
 #define FW_A_000AB500            0x000AB500  /* ROM */
 #define FW_A_000AB96C            0x000AB96C  /* ROM */
@@ -700,13 +764,16 @@
 #define FW_A_000C4084            0x000C4084  /* ROM */
 #define FW_A_000C40BC            0x000C40BC  /* ROM */
 #define FW_A_000C4358            0x000C4358  /* ROM */
+#define FW_A_000C4374            0x000C4374  /* ROM: Settings::set_home_visible */
 #define FW_A_000C43E8            0x000C43E8  /* ROM */
 #define FW_A_000C4574            0x000C4574  /* ROM */
 #define FW_A_000C4650            0x000C4650  /* ROM */
+#define FW_A_000C4AA8            0x000C4AA8  /* ROM: GrafPort::set_blit_mode */
 #define FW_A_000C4BC0            0x000C4BC0  /* ROM */
 #define FW_A_000C4C20            0x000C4C20  /* ROM */
 #define FW_A_000C4CBC            0x000C4CBC  /* ROM */
 #define FW_A_000C4E74            0x000C4E74  /* ROM */
+#define FW_A_000C5E40            0x000C5E40  /* ROM: Settings::set_property_home_bool */
 #define FW_A_000C5EAC            0x000C5EAC  /* ROM */
 #define FW_A_000C61E8            0x000C61E8  /* ROM */
 #define FW_A_000C62E8            0x000C62E8  /* ROM */
@@ -726,8 +793,12 @@
 #define FW_A_000CB918            0x000CB918  /* ROM */
 #define FW_A_000CB96C            0x000CB96C  /* ROM */
 #define FW_A_000CBA30            0x000CBA30  /* ROM: FW_TIMER_START_141, FW_TMR_START */
+#define FW_A_000CC2CC            0x000CC2CC  /* ROM: MusicQuery::load_itunesdb epilogue */
+#define FW_A_000CC2D0            0x000CC2D0  /* ROM */
 #define FW_A_000CC7F4            0x000CC7F4  /* ROM: FW_TIMER_STOP_141 */
 #define FW_A_000CC98C            0x000CC98C  /* ROM */
+#define FW_A_000CFBD8            0x000CFBD8  /* ROM: on_playback_progress_tick */
+#define FW_A_000CFBDC            0x000CFBDC  /* ROM */
 #define FW_A_000D2060            0x000D2060  /* ROM */
 #define FW_A_000D2488            0x000D2488  /* ROM */
 #define FW_A_000D24F4            0x000D24F4  /* ROM */
@@ -758,10 +829,14 @@
 #define FW_A_000DAB64            0x000DAB64  /* ROM */
 #define FW_A_000DB3D4            0x000DB3D4  /* ROM */
 #define FW_A_000DB440            0x000DB440  /* ROM */
+#define FW_A_000DB9E4            0x000DB9E4  /* ROM: Window::draw_dirty_rects+4 */
 #define FW_A_000DC3D8            0x000DC3D8  /* ROM */
+#define FW_A_000DC410            0x000DC410  /* ROM: Event::get_keycode */
 #define FW_A_000DC470            0x000DC470  /* ROM: FW_LIST_IS_VISIBLE_141 */
+#define FW_A_000DD88C            0x000DD88C  /* ROM: Preferences::save */
 #define FW_A_000E9110            0x000E9110  /* ROM: FW_NODE_INIT */
 #define FW_A_000E9FF4            0x000E9FF4  /* ROM: FW_ACCEL_INIT_141 */
+#define FW_A_000EEEF0            0x000EEEF0  /* ROM: Pixmap::init_from_bmap */
 #define FW_A_000EEF50            0x000EEF50  /* ROM: FW_CTX_INIT_141 */
 #define FW_A_000F6F84            0x000F6F84  /* ROM: FW_ACCEL_DESTROY_141 */
 #define FW_A_000F98A4            0x000F98A4  /* ROM: FW_CTX_DESTROY_141 */
@@ -816,6 +891,7 @@
 #define FW_A_0014FDB4            0x0014FDB4  /* ROM */
 #define FW_A_00150458            0x00150458  /* ROM */
 #define FW_A_00156E58            0x00156E58  /* ROM */
+#define FW_A_10390040            0x10390040  /* SDRAM_CACHED: FW_POST_SLEEP_WAKE_OK */
 #define FW_A_103902A4            0x103902A4  /* SDRAM_CACHED */
 #define FW_A_103902C2            0x103902C2  /* SDRAM_CACHED */
 #define FW_A_1039030C            0x1039030C  /* SDRAM_CACHED */

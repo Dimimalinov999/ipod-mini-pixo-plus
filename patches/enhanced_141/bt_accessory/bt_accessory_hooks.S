@@ -34,6 +34,9 @@ bt_acc_power_hook:
 bt_acc_do_sleep_hook:
     push    {r0-r3, r12, lr}
     bl      bt_acc_on_sleep
+#ifdef BT_ACC_WITH_UP_NEXT
+    bl      up_next_on_sleep
+#endif
     pop     {r0-r3, r12, lr}
 #ifdef BT_ACC_WITH_SLEEP_EOT
     b       sleep_eot_do_sleep_hook
@@ -66,6 +69,9 @@ bt_acc_deep_sleep_hook:
 bt_acc_wake_hook:
     push    {r0-r3, r12, lr}
     bl      bt_acc_on_wake
+#ifdef BT_ACC_WITH_SCREEN_LOCK
+    bl      screen_lock_on_wake
+#endif
     pop     {r0-r3, r12, lr}
     ldr     pc, =FW_A_00099D4C
     .ltorg

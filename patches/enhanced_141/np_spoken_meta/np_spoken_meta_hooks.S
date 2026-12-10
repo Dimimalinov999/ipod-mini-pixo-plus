@@ -86,6 +86,10 @@ np_meta_refresh_hook:
     bl      .Lnp_stock_caae0
     mov     r0, r4
     bl      np_meta_on_refresh
+#ifdef NP_META_WITH_UP_NEXT
+    mov     r0, r4
+    bl      up_next_on_playback_active
+#endif
     pop     {r4, pc}
 .Lnp_stock_caae0:
     push    {r3, r4, r5, lr}

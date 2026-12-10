@@ -148,7 +148,7 @@ header_battery_settings_get_hook:
     ldr r3, =0x00000B43
     ldrb r11, [r12, r3]
 .Lhb_sget_val:
-    cmp r11, #0
+    tst r11, #1
     ldr r11, =0x000027A2
     subne r11, r11, #1
     ldr r12, =0x70724944

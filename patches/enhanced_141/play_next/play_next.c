@@ -14,6 +14,8 @@ typedef unsigned int u32;
 
 #define PLAY_NEXT_MAX_QUEUE 16384u
 #define PN_CTX_VALID        0x80000000u
+#define UN_OP_SAVE_OTG      ((int)0xFB000001u)
+#define UN_OP_LEAVE         ((int)0xFB000002u)
 
 #ifdef PLAY_NEXT_WITH_GAPLESS
 extern volatile u32 gapless_handoff_state[];
@@ -188,6 +190,7 @@ static u8 *detach_otg_queue(u8 *query, u8 *audio, u8 *otg, u8 *cur_item, u8 **ou
             FW_DESTROY_PLAYLIST(new_q, 0u);
             return 0;
         }
+        BYTE(cloned, 0x1D) = (u8)((BYTE(cloned, 0x1D) & ~0x80u) | (BYTE(it, 0x1D) & 0x80u));
         WORD(cloned, 0x24) = WORD(it, 0x24);
         if (it == cur_item)
             new_cur = cloned;
@@ -550,7 +553,7 @@ static int execute_queue_op(u8 *music_ui, u32 kind, u32 row, int is_last) {
     u8 *queue = (u8 *)WORD(audio, 0x2A4);
     u8 *cur_item = (u8 *)WORD(audio, 0x2A8);
 
-    if ((transport == 1u || transport == 2u) &&
+    if ((transport == 1u || transport == 2u || cur_item != 0) &&
         queue && cur_item &&
         WORD(cur_item, 0x00) == (u32)queue &&
         WORD(queue, 0x24) != 0u) {
@@ -628,6 +631,7 @@ static int execute_queue_op(u8 *music_ui, u32 kind, u32 row, int is_last) {
                         FW_DB_UNLOCK(lock);
                     return 0;
                 }
+                BYTE(ni, 0x1D) = (u8)(BYTE(ni, 0x1D) | 0x80u);
                 if (!first_new)
                     first_new = ni;
                 last_new = ni;
@@ -657,6 +661,7 @@ static int execute_queue_op(u8 *music_ui, u32 kind, u32 row, int is_last) {
                         FW_DB_UNLOCK(lock);
                     return 0;
                 }
+                BYTE(ni, 0x1D) = (u8)(BYTE(ni, 0x1D) | 0x80u);
                 if (!first_new)
                     first_new = ni;
                 last_new = ni;
@@ -678,6 +683,7 @@ static int execute_queue_op(u8 *music_ui, u32 kind, u32 row, int is_last) {
                     FW_DB_UNLOCK(lock);
                 return 0;
             }
+            BYTE(ni, 0x1D) = (u8)(BYTE(ni, 0x1D) | 0x80u);
             first_new = ni;
             last_new = ni;
             inserted = 1u;
@@ -759,6 +765,7 @@ static int execute_queue_op(u8 *music_ui, u32 kind, u32 row, int is_last) {
                     FW_DB_UNLOCK(lock);
                 return 0;
             }
+            BYTE(ni, 0x1D) = (u8)(BYTE(ni, 0x1D) | 0x80u);
             if (!first_ins)
                 first_ins = ni;
             ++cloned_cnt;
@@ -800,6 +807,7 @@ static int execute_queue_op(u8 *music_ui, u32 kind, u32 row, int is_last) {
                     FW_DB_UNLOCK(lock);
                 return 0;
             }
+            BYTE(ni, 0x1D) = (u8)(BYTE(ni, 0x1D) | 0x80u);
             if (!first_ins)
                 first_ins = ni;
             ++cloned_cnt;
@@ -834,6 +842,7 @@ static int execute_queue_op(u8 *music_ui, u32 kind, u32 row, int is_last) {
                 FW_DB_UNLOCK(lock);
             return 0;
         }
+        BYTE(first_ins, 0x1D) = (u8)(BYTE(first_ins, 0x1D) | 0x80u);
     }
 
     WORD(query, 0x44) = (u32)new_q;
@@ -1157,7 +1166,7 @@ int play_next_dispatch(u8 *music_ui, int op) {
         return FW_ADD_OTG_SONG(music_ui, op);
 
 #ifdef PLAY_NEXT_WITH_UP_NEXT
-    if (op <= -9 && op >= -15)
+    if ((op <= -9 && op >= -15) || op == UN_OP_SAVE_OTG || op == UN_OP_LEAVE)
         return up_next_dispatch(music_ui, op);
 #endif
 
@@ -1291,7 +1300,7 @@ static int execute_play_next(u8 *music_ui, u32 kind, u32 row) {
     u8 *queue = (u8 *)WORD(audio, 0x2A4);
     u8 *cur_item = (u8 *)WORD(audio, 0x2A8);
 
-    if ((transport == 1u || transport == 2u) &&
+    if ((transport == 1u || transport == 2u || cur_item != 0) &&
         queue && cur_item &&
         WORD(cur_item, 0x00) == (u32)queue &&
         WORD(queue, 0x24) != 0u) {
@@ -1320,6 +1329,7 @@ static int execute_play_next(u8 *music_ui, u32 kind, u32 row) {
                 FW_DB_UNLOCK(lock);
             return 0;
         }
+        BYTE(new_item, 0x1D) = (u8)(BYTE(new_item, 0x1D) | 0x80u);
 
         if ((BYTE(queue, 0xE4) & 0x01u) != 0u) {
             if ((BYTE(queue, 0xE4) & 0x02u) == 0u)
@@ -1373,6 +1383,7 @@ static int execute_play_next(u8 *music_ui, u32 kind, u32 row) {
             FW_DB_UNLOCK(lock);
         return 0;
     }
+    BYTE(ins, 0x1D) = (u8)(BYTE(ins, 0x1D) | 0x80u);
 
     WORD(query, 0x44) = (u32)new_q;
     if (lock)
@@ -1398,7 +1409,7 @@ int play_next_dispatch(u8 *music_ui, int op) {
         return FW_ADD_OTG_SONG(music_ui, op);
 
 #ifdef PLAY_NEXT_WITH_UP_NEXT
-    if (op <= -9 && op >= -15)
+    if ((op <= -9 && op >= -15) || op == UN_OP_SAVE_OTG || op == UN_OP_LEAVE)
         return up_next_dispatch(music_ui, op);
 #endif
 
