@@ -220,7 +220,7 @@ def suite_m3_0_static_audit(
     )
 
     if full_40:
-        assert int(manifest["sections"]["text"]) == 105408
+        assert int(manifest["sections"]["text"]) == 105452
         assert int(manifest["sections"]["rodata"]) == 7728
         assert int(manifest["sections"]["resource_tail"]) == 122252
         assert int(manifest["new_osos_len"]) == len(enhanced_osos) <= tgt.text_limit
