@@ -715,6 +715,7 @@ def suite_3_gapless_behavioral_parity(
         em.stubs[0x00085164] = lambda m: (st.__setitem__("early_wake", st["early_wake"] + 1), em.SENTINEL_LR)[1]
         em.stubs[0x0010DC20] = lambda m: (st.__setitem__("eof_drain", st["eof_drain"] + 1), setattr(m, "regs", [0] + m.regs[1:]))[1]
         em.stubs[0x0014EB88] = lambda m: setattr(m, "regs", [0] + m.regs[1:])
+        em.write32(c["ghs"] + 8, 1)  # CLEAN = 1 (as make_g_emu); else every case below is vacuously suppressed
         return em, c, st
 
     em, c, st = make_prewake()
@@ -757,6 +758,26 @@ def suite_3_gapless_behavioral_parity(
         assert em.read32(c["ghs"] + 44) == ck
         assert st["item_at_calls"][-1] == (39, 0, expected_index)
         assert st["pm_hold"] == [(5, 0)] and st["pm_tmo"] == [(5, 6000)]
+
+    # Repeat All wrap guards fall back to stock drain; Shuffle (E4 bit0) is already rejected
+    # by the linear-eligibility check, so mid-queue Shuffle + Repeat All is suppressed too.
+    for count, rank, e4 in ((1, 0, 0x00), (10, 9, 0x03), (10, 9, 0x04), (10, 0, 0x03)):
+        em, c, st = make_prewake()
+        ck = 9
+        em.write32(c["ghs"] + 0, ck)
+        em.write32(c["ghs"] + 40, c["req"])
+        em.write32(c["getm"] + 0x20, ck)
+        em.write32(c["req"] + 0x2CC, ck)
+        em.write16(em.read32(c["plst"] + 0x24) + 0x2E, count)
+        em.write16(c["plst"] + 0xDC, 1)
+        em.write8(c["plst"] + 0xE4, e4)
+        st["rank"] = rank
+        st["elapsed_ms"] = 238_000
+        em.reset_regs()
+        em.regs[4], em.regs[5], em.regs[6] = c["req"], c["audio"], c["req"] + 0x14
+        em.run(syms["gapless_monitor_request"])
+        assert em.read32(c["ghs"] + 44) == 0 and st["pm_hold"] == [], \
+            f"Repeat All guard (count={count}, rank={rank}, e4={e4:#x}) leaked prewake"
 
     # Real Repeat One state (queue=2, audio repeat-one=1) and Repeat Off's final row drain.
     for repeat_mode, audio_repeat_one, rank in ((2, 1, 0), (0, 0, 9)):

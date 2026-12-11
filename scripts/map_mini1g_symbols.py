@@ -371,6 +371,7 @@ def extract_patch_source_symbols(osos2_len: int) -> dict[int, dict]:
         no_blk = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), txt, flags=re.S)
         rel_path = str(p.relative_to(PATCHES_DIR))
         feature_dir = rel_path.split("/")[0]
+        pp_stack: list[tuple[bool, bool]] = []
 
         for lineno, line in enumerate(no_blk.splitlines(), 1):
             clean = line.split("//")[0]
@@ -378,6 +379,26 @@ def extract_patch_source_symbols(osos2_len: int) -> dict[int, dict]:
                 clean = clean.split("@")[0]
             stripped = clean.strip()
             if not stripped:
+                continue
+
+            if re.match(r"^#\s*(?:ifdef\s+TARGET_MINI1G\b|if\s+defined\s*\(\s*TARGET_MINI1G\s*\))", stripped):
+                pp_stack.append((True, True))
+                continue
+            if re.match(r"^#\s*(?:ifndef\s+TARGET_MINI1G\b|if\s*!\s*defined\s*\(\s*TARGET_MINI1G\s*\))", stripped):
+                pp_stack.append((True, False))
+                continue
+            if re.match(r"^#\s*if(?:def|ndef)?\b", stripped):
+                pp_stack.append((False, False))
+                continue
+            if re.match(r"^#\s*else\b", stripped):
+                if pp_stack and pp_stack[-1][0]:
+                    pp_stack[-1] = (True, not pp_stack[-1][1])
+                continue
+            if re.match(r"^#\s*endif\b", stripped):
+                if pp_stack:
+                    pp_stack.pop()
+                continue
+            if any(skip for _, skip in pp_stack):
                 continue
 
             macro_match = def_re.match(stripped)

@@ -802,8 +802,13 @@ gapless_monitor_request:
     add r3, r0, #1
     cmp r3, r11
     blo .Lmonitor_have_next_index
+    cmp r11, #2             /* Empty or 1-track queue: self-repeat uses stock drain. */
+    blo .Lmonitor_invalidate
+    ldrb r0, [r9, #0xe4]
+    tst r0, #5              /* Bit 0: Shuffle reshuffles at wrap (0x0C996C); Bit 2: 0x6DDB8 no-wrap. */
+    bne .Lmonitor_invalidate
     ldrh r0, [r9, #0xdc]
-    cmp r0, #1                  /* Repeat All wraps the final item to row zero. */
+    cmp r0, #1              /* Repeat All wraps the final item to row zero. */
     bne .Lmonitor_invalidate
     mov r3, #0
 .Lmonitor_have_next_index:

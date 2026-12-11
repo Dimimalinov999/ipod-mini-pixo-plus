@@ -22494,6 +22494,34 @@ def emulate_gapless_prewake_behavior(
             assert st["item_at_calls"][-1] == (39, 0, expected_index)
             assert st["pm_hold"] == [(5, 0)] and st["pm_tmo"] == [(5, 6000)]
 
+        # Test 5b': Repeat All wrap guards (stock-drain fallbacks) + mid-queue Shuffle.
+        # (subcase, count, rank, [plst+0xE4], expect_successor)
+        # Shuffle (E4 bit0) is already rejected by the linear-eligibility check before the wrap block,
+        # so mid-queue Shuffle + Repeat All is suppressed too (no deterministic rank+1 under reshuffle).
+        for subcase, count, rank, e4, expect_pub in (
+            ("repeat_all_single_track", 1, 0, 0x00, False),
+            ("repeat_all_shuffle_wrap", 10, 9, 0x03, False),
+            ("repeat_all_nowrap_flag", 10, 9, 0x04, False),
+            ("repeat_all_shuffle_mid", 10, 0, 0x03, False),
+        ):
+            e, ctx = make_g_emu()
+            ghs, getm, st = ctx["ghs"], ctx["getm"], ctx["st"]
+            cookie = 25
+            e.write32(ghs + 0, cookie)
+            e.write32(ghs + 40, ctx["req"])
+            e.write32(getm + 0x20, cookie)
+            e.write32(ctx["req"] + 0x2CC, cookie)
+            e.write16(e.read32(ctx["plst"] + 0x24) + 0x2E, count)
+            e.write16(ctx["plst"] + 0xDC, 1)  # Repeat All
+            e.write8(ctx["plst"] + 0xE4, e4)
+            st["rank"] = rank
+            st["elapsed_ms"] = 238_000
+            e.reset_regs()
+            e.regs[4], e.regs[5], e.regs[6] = ctx["req"], ctx["audio"], ctx["req"] + 0x14
+            e.run(0x085330 if "sleep_eot" in feat_set else symbols["gapless_monitor_request"], stop_addrs={e.SENTINEL_LR, 0x085334})
+            assert (e.read32(ghs + 44) == (cookie if expect_pub else 0)) and (st["pm_hold"] != []) == expect_pub, \
+                f"{subcase} wrong stock-drain/prewake decision!"
+
         # Test 6: Pre-wake suppressed when >3500ms early OR when already spinning (hdd==1)
         e, ctx = make_g_emu()
         ghs, getm, st = ctx["ghs"], ctx["getm"], ctx["st"]
