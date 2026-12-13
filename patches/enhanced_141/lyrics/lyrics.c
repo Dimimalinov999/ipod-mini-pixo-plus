@@ -28,19 +28,21 @@ typedef signed short s16;
 #define WORD(p, n)       (*(volatile u32 *)((u8 *)(p) + (n)))
 #define PTR(p, n)        (*(void *volatile *)((u8 *)(p) + (n)))
 
-#define LYR_PROP_ID      0x6169u
-#define LYR_VIEW_ID      0x616Au
-#define LYR_BMP_ID       0x616Cu
-#define STOCK_STR_ON     0x27A1u
-#define STOCK_STR_OFF    0x27A2u
-#define STOCK_CMD_TOGGLE 0x283Fu
-#define TAG_PRID         0x70724944u
-#define TAG_STR          0x53747220u
-#define TAG_BMAP         0x424D6170u
-#define TAG_TIME         0x74696D65u
-#define TAG_WHEEL        0x5765656Cu /* 'Weel' */
-#define TAG_WILDCARD     0x2A2A2A2Au
-#define TAG_FILE         0x46494C45u
+#define LYR_PROP_ID       0x6169u
+#define LYR_PROBE_PROP_ID 0x616Bu
+#define LYR_VIEW_ID       0x616Au
+#define LYR_BMP_ID        0x616Cu
+#define STOCK_STR_ON      0x27A1u
+#define STOCK_STR_OFF     0x27A2u
+#define STOCK_CMD_TOGGLE  0x283Fu
+#define TAG_PRID          0x70724944u
+#define TAG_STR           0x53747220u
+#define TAG_BMAP          0x424D6170u
+#define TAG_TIME          0x74696D65u
+#define TAG_WHEEL         0x5765656Cu /* 'Weel' */
+#define TAG_WILDCARD      0x2A2A2A2Au
+#define TAG_FILE          0x46494C45u
+#define TAG_DATA_FORK     0x64617461u /* 'data' */
 
 #define PREFS_LYR_OFF    0x0B22u
 #define PREFS_LYR_MASK   0x40u
@@ -316,9 +318,12 @@ int lyrics_seek64_safe(int fd, u32 off_lo, u32 off_hi) {
 }
 
 static int lyr_vfs_open_ro(const LyrPxPath *px) {
-    if (!px || px->drive < 0)
+    int fd = -1;
+    if (!px || px->drive < 0 || px->path[0] == '\0')
         return -1;
-    return CALL(FW_A_0009DA78, int (*)(int, const char *, int))(px->drive, px->path, 1);
+    if (CALL(FW_A_0008EA68, int (*)(const void *, u32, int, int *))(px, TAG_DATA_FORK, 1, &fd) != 0)
+        return -1;
+    return fd;
 }
 
 static void lyr_vfs_close(int fd) {
@@ -1473,8 +1478,12 @@ u32 lyrics_ensure_loaded(u8 *ui, u8 *trk, int allow_spinup) {
 
     if (lock)
         CALL(FW_A_00093A78, void (*)(u8 *))(lock);
-    if (BYTE(trk, 0x12u) == 1u && WORD(trk, 0x0Cu) == TAG_FILE && BYTE(trk + 0xB0u, 0x25u) != 0u) {
-        if (CALL(FW_A_000D57E8, int (*)(const void *, void *))(trk + 0xB0u, &px) == 0 && px.drive >= 0)
+    if (BYTE(trk, 0x12u) != 1u)
+        (void)CALL(FW_A_000A6D2C, int (*)(u8 *, int))(trk, 0);
+    if (BYTE(trk, 0x12u) == 1u &&
+        (BYTE(trk + 0xB0u, 0x25u) != 0u || BYTE(trk + 0xB0u, 0u) != 0u)) {
+        if (CALL(FW_A_000D57E8, int (*)(const void *, void *))(trk + 0xB0u, &px) == 0 &&
+            px.drive >= 0 && px.path[0] != '\0')
             path_ok = 1;
     }
     if (lock)
@@ -1595,15 +1604,26 @@ static int lyr_next_dispatch(u32 command, void *event) {
 #endif
 }
 
+u32 lyrics_try_prepare(u8 *settings) {
+    u8 *ui = lyr_get_ui();
+    u8 *prefs = lyr_get_prefs(ui);
+    if (!prefs && settings) {
+        u8 *bridge = (u8 *)WORD(settings, 0x58u);
+        prefs = bridge ? (u8 *)WORD(bridge, 0x00u) : (u8 *)0;
+    }
+    if (!ui || (prefs && (BYTE(prefs, PREFS_LYR_OFF) & PREFS_LYR_MASK) != 0u))
+        return STOCK_STR_OFF;
+    u8 *audio = prefs ? (u8 *)WORD(prefs, 0x04u) : lyr_get_audio(ui);
+    u8 *audible = lyrics_get_audible_track(audio);
+    if (!audible || lyrics_ensure_loaded(ui, audible, 1) == LYR_NONE)
+        return STOCK_STR_OFF;
+    return STOCK_STR_ON;
+}
+
 int lyrics_dispatch(u32 command, void *event) {
     if (command == LYR_CMD_TRY_ENTER) {
-        u8 *ui = lyr_get_ui();
-        u8 *audio = lyr_get_audio(ui);
-        u8 *audible = lyrics_get_audible_track(audio);
-        if (!ui || !lyr_is_enabled(ui) || !audible ||
-            lyrics_ensure_loaded(ui, audible, 1) == LYR_NONE) {
+        if (lyrics_try_prepare((u8 *)0) != STOCK_STR_ON)
             return lyr_next_dispatch(LYR_CMD_SKIP_TO_NP, event);
-        }
         return lyr_next_dispatch(LYR_CMD_PUSH_INSTANT, event);
     }
     if (command == LYR_CMD_LEAVE) {

@@ -8504,13 +8504,15 @@ def audit_elf_and_hooks(
         ly_req_syms = (
             "g_lyr", "lyrics_settings_get_hook", "lyrics_settings_set_hook",
             "lyrics_bmpview_paint_hook", "lyrics_progress_tick_hook",
-            "lyrics_settings_get", "lyrics_settings_set", "lyrics_seek64_safe",
-            "lyrics_load_fd", "lyrics_ensure_loaded", "lyrics_get_audible_track",
-            "lyrics_on_progress_tick", "lyrics_dispatch", "lyrics_ui_event",
-            "lyrics_paint", "lyrics_udiv",
+            "lyrics_settings_get", "lyrics_settings_set", "lyrics_try_prepare",
+            "lyrics_seek64_safe", "lyrics_load_fd", "lyrics_ensure_loaded",
+            "lyrics_get_audible_track", "lyrics_on_progress_tick",
+            "lyrics_dispatch", "lyrics_ui_event", "lyrics_paint", "lyrics_udiv",
         )
         ly_pool = "\n".join((
             ly_sg_dis, ly_ss_dis, ly_pt_dis, ly_paint_hk_dis, ly_disp_dis, ly_ui_dis,
+            extract_func_disasm("lyrics_try_prepare"),
+            extract_func_disasm("lyrics_ensure_loaded"),
             extract_func_disasm("lyr_scroll_step"),
             extract_func_disasm("lyrics_paint"), extract_func_disasm("lyrics_seek64_safe"),
             extract_func_disasm("lyrics_load_fd"), extract_func_disasm("lyrics_on_progress_tick"),
@@ -8538,6 +8540,8 @@ def audit_elf_and_hooks(
             and ly_next_p in ly_paint_hk_dis
             and "<lyrics_paint>" in ly_paint_hk_dis
             and "0006019c" in ly_pool
+            and "0008ea68" in ly_pool
+            and "000a6d2c" in ly_pool
             and "00014dcc" not in ly_pool.lower()
             and "00069604" not in ly_pool.lower()
             and not any("__aeabi_" in s and "div" in s for s in symbols)
@@ -29879,7 +29883,7 @@ def verify_lyrics_rom_strict(
     target_name: str = "mini2g",
     manifest: dict | None = None,
 ) -> tuple[bool, list[str]]:
-    """StrictARMv4TEmu + ARMv4TEmu LY-ROM-1..14 torture matrix for Phase 34B/34C lyrics."""
+    """StrictARMv4TEmu + ARMv4TEmu LY-ROM-1..15 torture matrix for Phase 34B/34C/34D lyrics."""
     feat_set = set(features)
     if "lyrics" not in feat_set:
         syms_off = _load_elf_symbols(elf_path) if elf_path.exists() else {}
@@ -29910,17 +29914,22 @@ def verify_lyrics_rom_strict(
             "svc_get": 0x0623FC, "inv": 0x0397C8, "clicker": 0x06019C,
             "now_us": 0x08385C, "timer_init": 0x087184, "timer_set": 0x0C6DB4,
             "timer_start": 0x0CBA30, "timer_stop": 0x0CC7F4,
-            "vfs_open": 0x09DA78, "vfs_seek64": 0x08EB0C, "vfs_read": 0x08EAD4,
+            "vfs_open": 0x09DA78, "vfs_open_pxpath": 0x08EA68, "vfs_seek64": 0x08EB0C, "vfs_read": 0x08EAD4,
             "vfs_get_size": 0x08E9EC, "vfs_close": 0x08E9C8,
             "find_active_req": 0x061E20, "active_tply": 0x0A2540,
             "get_elapsed_ms": 0x0D51C0, "track_offset_ms": 0x0A235C,
-            "hdd_spinning": 0x06B470, "db_lock": 0x093A78, "make_pxpath": 0x0D57E8,
+            "hdd_spinning": 0x06B470, "db_lock": 0x093A78, "make_pxpath": 0x0D57E8, "load_details": 0x0A6D2C,
             "db_unlock": 0x0D8170, "pm_hold": 0x04BC5C, "pm_timeout": 0x04BB8C,
             "send_cmd": 0x08C664, "next_dispatch": 0x097B98, "ui_ev_fallback": 0x07C954,
             "wheel_delta_fn": 0x08A5BC, "ev_wheel_delta_fn": 0x08DBF8,
             "prefs_dirty": 0x0992B0,
             "ui_ev_slot": 0x0257D0, "ui_ev_base": 0x0257AC,
             "bmp_paint_slot": 0x0212C4, "bmp_vt": 0x021260,
+            "script_boot": 0x088070, "script_mgr_global": 0x10419EF0, "script_vm_global": 0x1041B0B8,
+            "script_g_first": 0x1041B08C, "script_g_arr": 0x1041B09C, "script_get_prop": 0x08FC5C,
+            "def_methods": 0x09088C, "new_jsobj": 0x1258C0,
+            "js_malloc": 0x091170, "js_free": 0x0910FC, "js_realloc": 0x09120C,
+            "settings_get_entry": 0x070A30, "settings_get_prid_exit": 0x070440,
         }
     elif target_name == "mini1g":
         data_desc = 0x0202B8
@@ -29940,17 +29949,22 @@ def verify_lyrics_rom_strict(
             "svc_get": 0x0620B0, "inv": 0x039350, "clicker": 0x05FE50,
             "now_us": 0x083528, "timer_init": 0x086E50, "timer_set": 0x0C6C1C,
             "timer_start": 0x0CB898, "timer_stop": 0x0CC65C,
-            "vfs_open": 0x09D744, "vfs_seek64": 0x08E7D8, "vfs_read": 0x08E7A0,
+            "vfs_open": 0x09D744, "vfs_open_pxpath": 0x08E734, "vfs_seek64": 0x08E7D8, "vfs_read": 0x08E7A0,
             "vfs_get_size": 0x08E6B8, "vfs_close": 0x08E694,
             "find_active_req": 0x061AD4, "active_tply": 0x0A220C,
             "get_elapsed_ms": 0x0D5028, "track_offset_ms": 0x0A2028,
-            "hdd_spinning": 0x06B124, "db_lock": 0x093744, "make_pxpath": 0x0D5650,
+            "hdd_spinning": 0x06B124, "db_lock": 0x093744, "make_pxpath": 0x0D5650, "load_details": 0x0A69F8,
             "db_unlock": 0x0D8010, "pm_hold": 0x04B804, "pm_timeout": 0x04B734,
             "send_cmd": 0x08C330, "next_dispatch": 0x097864, "ui_ev_fallback": 0x07C620,
             "wheel_delta_fn": 0x08A288, "ev_wheel_delta_fn": 0x08D8C4,
             "prefs_dirty": 0x098F7C,
             "ui_ev_slot": 0x0253B0, "ui_ev_base": 0x02538C,
             "bmp_paint_slot": 0x020E44, "bmp_vt": 0x020DE0,
+            "script_boot": 0x087D3C, "script_mgr_global": 0x10419F20, "script_vm_global": 0x1041B0E8,
+            "script_g_first": 0x1041B0BC, "script_g_arr": 0x1041B0CC, "script_get_prop": 0x08F928,
+            "def_methods": 0x090558, "new_jsobj": 0x125750,
+            "js_malloc": 0x090E3C, "js_free": 0x090DC8, "js_realloc": 0x090ED8,
+            "settings_get_entry": 0x0706FC, "settings_get_prid_exit": 0x07010C,
         }
     else:
         raise ValueError(f"Unsupported target_name: {target_name}")
@@ -29992,7 +30006,7 @@ def verify_lyrics_rom_strict(
             res.append((ts, _read_cstr_buf(emu, g_lyr + 0x850 + toff)))
         return res
 
-    def _boot_lyr_emu(strict: bool = False):
+    def _boot_lyr_emu(strict: bool = False, unstub_script: bool = False):
         emu = StrictARMv4TEmu(enhanced_osos) if strict else ARMv4TEmu(enhanced_osos)
         if strict:
             for k in range(11):
@@ -30182,10 +30196,46 @@ def verify_lyrics_rom_strict(
             e.write_cstr(e.regs[1] + 4, st["trk_map"].get(e.regs[0], "/dummy.m4a")),
             setattr(e, "regs", [0] + e.regs[1:]),
         )[-1]
+        emu.stubs[A["load_details"]] = lambda e: (
+            st["trace"].append("load_details"),
+            e.write8(e.regs[0] + 0x12, 1),
+            setattr(e, "regs", [0] + e.regs[1:]),
+        )[-1]
         emu.stubs[A["pm_hold"]] = lambda e: (st["trace"].append(("pm_hold", e.regs[0], e.regs[1])), st["pm_holds"].append((e.regs[0], e.regs[1])), setattr(e, "regs", [0] + e.regs[1:]))[-1]
         emu.stubs[A["pm_timeout"]] = lambda e: (st["trace"].append(("pm_timeout", e.regs[0], e.regs[1])), st["pm_timeouts"].append((e.regs[0], e.regs[1])), setattr(e, "regs", [0] + e.regs[1:]))[-1]
-        emu.stubs[A["send_cmd"]] = lambda e: (st["cmds"].append((e.regs[0], e.regs[1])), setattr(e, "regs", [1] + e.regs[1:]))[-1]
-        emu.stubs[A["next_dispatch"]] = lambda e: (st["next_cmds"].append(e.regs[0]), setattr(e, "regs", [1] + e.regs[1:]))[-1]
+        if unstub_script:
+            js_sizes: dict[int, int] = {}
+
+            def _alloc_zero(e: ARMv4TEmu, sz: int) -> int:
+                req = max(1, sz)
+                aligned = max(16, (req + 15) & ~15)
+                addr = heap["ptr"]
+                heap["ptr"] += aligned
+                if isinstance(e, StrictARMv4TEmu):
+                    for pg in range(addr & ~0xFFF, (addr + aligned + 0xFFF) & ~0xFFF, 0x1000):
+                        e._get_page_for_write(pg)
+                e.write_bytes(addr, b"\x00" * aligned)
+                js_sizes[addr] = req
+                return addr
+
+            def _js_malloc(e: ARMv4TEmu) -> None:
+                e.regs[0] = _alloc_zero(e, e.regs[0])
+
+            def _js_realloc(e: ARMv4TEmu) -> None:
+                ptr = e.regs[0]
+                new_sz = e.regs[1]
+                addr = _alloc_zero(e, new_sz)
+                if ptr in js_sizes:
+                    copy_n = min(js_sizes[ptr], max(1, new_sz))
+                    e.write_bytes(addr, bytes(e.read8(ptr + i) for i in range(copy_n)))
+                e.regs[0] = addr
+
+            emu.stubs[A["js_malloc"]] = _js_malloc
+            emu.stubs[A["js_free"]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+            emu.stubs[A["js_realloc"]] = _js_realloc
+        else:
+            emu.stubs[A["send_cmd"]] = lambda e: (st["cmds"].append((e.regs[0], e.regs[1])), setattr(e, "regs", [1] + e.regs[1:]))[-1]
+            emu.stubs[A["next_dispatch"]] = lambda e: (st["next_cmds"].append(e.regs[0]), setattr(e, "regs", [1] + e.regs[1:]))[-1]
         emu.stubs[A["ui_ev_fallback"]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
         emu.stubs[A["svc_get"]] = lambda e: setattr(e, "regs", [owner] + e.regs[1:])
         emu.stubs[A["inv"]] = lambda e: st.__setitem__("inv", int(st["inv"]) + 1)
@@ -30700,6 +30750,273 @@ def verify_lyrics_rom_strict(
     except (AssertionError, RuntimeError) as exc:
         ok = False; details.append(f"FAIL: LY-ROM-14 ({target_name}): {exc}")
 
+    # 15. LY-ROM-15: Real un-stubbed ARM7 C++ ScriptVM Stars (Atom 1894) Select + HFS+ VFS::open_pxpath
+    try:
+        em_vm, st_vm, env_vm = _boot_lyr_emu(strict=True, unstub_script=True)
+        em_vm.write32(A["script_mgr_global"], env_vm["rprov"])
+        assert _call(em_vm, A["script_boot"], max_steps=10_000_000) == 1, "ScriptVM 0x088070 boot failed"
+
+        vm_root = em_vm.read32(A["script_vm_global"] + 0x84)
+        obj_proto = em_vm.read32(vm_root + 0x24) & ~0xC0000001
+        obj_cls = em_vm.read32(obj_proto + 8) if obj_proto else em_vm.read32(vm_root + 8)
+        g_first = em_vm.read32(A["script_g_first"])
+        g_arr = em_vm.read32(A["script_g_arr"])
+
+        atom_to_fn: dict[int, int] = {}
+        fn_to_atom: dict[int, int] = {}
+        tmp_js = em_vm.alloc(8)
+        for aid in (
+            1712, 1865, 1867, 1882, 1892, 1894, 1900,
+            *range(ly_open, ly_open + 13),
+        ):
+            em_vm.write32(tmp_js, 0x80000001)
+            assert _call(em_vm, A["script_get_prop"], vm_root, aid * 4 + 2, tmp_js) == 1
+            fn_obj = em_vm.read32(tmp_js)
+            if fn_obj != 0 and (fn_obj & 0xC0000001) == 0:
+                atom_to_fn[aid] = fn_obj
+                fn_to_atom[fn_obj] = aid
+
+        vm_st: dict[str, object] = {
+            "stack": [], "keys": {}, "leave_cb": {}, "suspend_cb": {},
+            "timers": {}, "view": 0, "rating_commits": 0, "audiobook": False,
+        }
+        vm_stub_pc = 0x17E10000
+        tmp_sget = em_vm.alloc(4)
+
+        def _js_native(fn):
+            nonlocal vm_stub_pc
+            addr = vm_stub_pc
+            vm_stub_pc += 4
+            def _wrap(e: ARMv4TEmu) -> None:
+                argc = e.regs[1]
+                argv = e.regs[2]
+                rval = e.regs[3]
+                args = [e.read32(argv + 4 * i) for i in range(min(argc, 4))] if argv > 0x100000 else []
+                res = fn(e, args)
+                if isinstance(res, bool):
+                    e.write32(rval, 0xC0000002 if res else 0xC0000000)
+                else:
+                    e.write32(rval, ((int(res) << 1) | 1) & 0xFFFFFFFF)
+                e.regs[0] = 1
+            em_vm.stubs[addr] = _wrap
+            return addr
+
+        def _exec_real_cmd(e: ARMv4TEmu, atom_id: int) -> int:
+            saved_r = list(e.regs)
+            sp_cur = saved_r[13]
+            e.reset_regs()
+            e.regs[13] = sp_cur - 0x40
+            e.regs[0] = atom_id * 4 + 2
+            e.regs[1] = 0
+            e.run(A["send_cmd"], max_steps=1_000_000)
+            rc_val = e.regs[0]
+            e.regs = saved_r
+            return rc_val
+
+        def _bind_singleton(sym_id: int, methods: list[tuple[int, int, int]]) -> int:
+            obj = _call(em_vm, A["new_jsobj"], obj_cls, 0, vm_root)
+            assert obj != 0
+            em_vm.write32(g_arr + (sym_id - g_first) * 4, obj)
+            tbl = em_vm.alloc(12 * (len(methods) + 1))
+            for idx, (msym, fn_addr, nargs) in enumerate(methods):
+                em_vm.write16(tbl + 12 * idx + 0, msym)
+                em_vm.write32(tbl + 12 * idx + 4, fn_addr)
+                em_vm.write8(tbl + 12 * idx + 8, nargs)
+            assert _call(em_vm, A["def_methods"], obj, tbl) != 0
+            return obj
+
+        def _fn_aid(e: ARMv4TEmu, val: int) -> int:
+            if val in fn_to_atom:
+                return fn_to_atom[val]
+            if val != 0 and (val & 0xC0000001) == 0:
+                priv = e.read32(val + 0x2C)
+                fun = priv & ~1
+                if (priv & 1) and fun >= 0x18000000:
+                    atom_v = e.read32(fun + 0x44)
+                    if (atom_v & 3) == 2:
+                        return (atom_v >> 2) & 0xFFFF
+            return 0
+
+        def _app_push(e: ARMv4TEmu, args: list[int]) -> bool:
+            aid = _fn_aid(e, args[0]) if args else 0
+            vm_st["stack"].append(aid)
+            if aid:
+                _exec_real_cmd(e, aid)
+            return True
+
+        def _app_pop(e: ARMv4TEmu, args: list[int]) -> bool:
+            del args
+            if vm_st["stack"]:
+                popped_aid = vm_st["stack"].pop()
+                laid = vm_st["leave_cb"].pop(popped_aid, 0)
+                if laid:
+                    _exec_real_cmd(e, laid)
+            return True
+
+        def _app_istop(e: ARMv4TEmu, args: list[int]) -> bool:
+            return bool(vm_st["stack"] and args and vm_st["stack"][-1] == _fn_aid(e, args[0]))
+
+        def _app_top_raw(e: ARMv4TEmu) -> None:
+            rval = e.regs[3]
+            top_aid = vm_st["stack"][-1] if vm_st["stack"] else 0
+            e.write32(rval, atom_to_fn.get(top_aid, 0x80000001))
+            e.regs[0] = 1
+
+        app_top_stub = vm_stub_pc
+        vm_stub_pc += 4
+        em_vm.stubs[app_top_stub] = _app_top_raw
+
+        def _app_bind_key(e: ARMv4TEmu, args: list[int]) -> bool:
+            if len(args) >= 3:
+                vm_st["keys"][(args[0] >> 1, args[1] >> 1)] = _fn_aid(e, args[2])
+            return True
+
+        def _app_unbind_key(e: ARMv4TEmu, args: list[int]) -> bool:
+            del e
+            if len(args) >= 2:
+                vm_st["keys"].pop((args[0] >> 1, args[1] >> 1), None)
+            return True
+
+        def _app_set_leave(e: ARMv4TEmu, args: list[int]) -> bool:
+            if vm_st["stack"] and args:
+                vm_st["leave_cb"][vm_st["stack"][-1]] = _fn_aid(e, args[0])
+            return True
+
+        def _view_set(e: ARMv4TEmu, args: list[int]) -> bool:
+            del e
+            if args:
+                vm_st["view"] = args[0] >> 1
+            return True
+
+        def _settings_get_prop(e: ARMv4TEmu, args: list[int]) -> int:
+            prop = (args[0] >> 1) & 0xFFFF if args else 0
+            saved_r = list(e.regs)
+            sp_cur = saved_r[13]
+            e.reset_regs()
+            e.regs[13] = sp_cur - 0x40
+            e.regs[1] = 0x70724944  # 'prID'
+            e.regs[2] = prop
+            e.regs[4] = tmp_sget
+            e.regs[5] = env_vm["settings"]
+            e.run(A["settings_get_entry"], stop_addrs={A["settings_get_prid_exit"]}, max_steps=1_000_000)
+            res = e.regs[11]
+            e.regs = saved_r
+            return res
+
+        _bind_singleton(0x8A9, [
+            (0x62, _js_native(lambda e, a: (vm_st["timers"].__setitem__(_fn_aid(e, a[1]), a[0] >> 1) if len(a) >= 2 else None, True)[-1]), 2),
+            (0x63, _js_native(lambda e, a: (vm_st["timers"].pop(_fn_aid(e, a[0]), None) if a else None, True)[-1]), 1),
+            (0x64, _js_native(lambda e, a: False), 1),
+            (0x68, _js_native(_app_bind_key), 3),
+            (0x69, _js_native(_app_unbind_key), 2),
+            (0x6B, _js_native(lambda e, a: True), 2),
+            (0x6D, _js_native(lambda e, a: (vm_st["keys"].clear(), True)[-1]), 1),
+            (0x74, _js_native(_app_push), 1),
+            (0x76, app_top_stub, 0),
+            (0x77, _js_native(_app_set_leave), 1),
+            (0x78, _js_native(lambda e, a: True), 1),
+            (0x79, _js_native(_app_pop), 0),
+            (0x7C, _js_native(lambda e, a: False), 0),
+            (0x7F, _js_native(_app_istop), 1),
+        ])
+        _bind_singleton(0x8AA, [
+            (0x88, _js_native(_view_set), 1),
+            (0x89, _js_native(lambda e, a: False), 0),
+            (0x8C, _js_native(lambda e, a: True), 1),
+            (0x8D, _js_native(lambda e, a: True), 1),
+            (0x8F, _js_native(_view_set), 1),
+            (0x97, _js_native(lambda e, a: True), 4),
+            (0x98, _js_native(_view_set), 4),
+        ])
+        _bind_singleton(0x8B8, [
+            (0xD9, _js_native(lambda e, a: True), 0),
+            (0xDA, _js_native(lambda e, a: True), 0),
+            (0xDC, _js_native(lambda e, a: True), 0),
+        ])
+        _bind_singleton(0x8B9, [
+            (0x109, _js_native(lambda e, a: True), 0),
+            (0x10A, _js_native(lambda e, a: False), 0),
+            (0x10D, _js_native(lambda e, a: False), 0),
+            (0x112, _js_native(lambda e, a: True), 0),
+            (0x113, _js_native(lambda e, a: False), 0),
+            (0x116, _js_native(lambda e, a: (vm_st.__setitem__("rating_commits", int(vm_st["rating_commits"]) + 1), False)[-1]), 0),
+            (0x118, _js_native(lambda e, a: False), 1),
+            (0x136, _js_native(lambda e, a: bool(vm_st["audiobook"])), 0),
+            (0x137, _js_native(lambda e, a: False), 0),
+            (0x13A, _js_native(lambda e, a: True), 0),
+        ])
+        _bind_singleton(0x8C6, [
+            (0x13F, _js_native(_settings_get_prop), 2),
+        ])
+        em_vm.write32(g_arr + (0x8AB - g_first) * 4, 0xC0000000)
+
+        # HFS+ MacPod (iOpenPod) Track*: BYTE(trk, 0x12) == 0 initially (lazy 0x0A6D2C), 'MFIL' at +0x0C, BYTE(+0xB0+0x25)==0
+        trk_hfs = em_vm.alloc(0x100)
+        em_vm.write8(trk_hfs + 0x12, 0)
+        em_vm.write32(trk_hfs + 0x0C, 0x4D46494C)  # 'MFIL'
+        em_vm.write_cstr(trk_hfs + 0xB0, "F00\\ALAC.M4A")
+        st_vm["trk_map"][trk_hfs + 0xB0] = "/hfs_alac.m4a"
+        st_vm["files"]["/hfs_alac.m4a"] = {"bytes": lrc_sync_blob, "size": len(lrc_sync_blob), "traps": ()}
+        item_hfs = em_vm.alloc(0x40); em_vm.write32(item_hfs + 0x20, trk_hfs)
+
+        trk_none15 = _make_trk(em_vm, st_vm, "/untagged15.m4a")
+        st_vm["files"]["/untagged15.m4a"] = {"bytes": lrc_untagged, "size": len(lrc_untagged), "traps": ()}
+        item_none15 = em_vm.alloc(0x40); em_vm.write32(item_none15 + 0x20, trk_none15)
+
+        def _enter_np_then_stars() -> None:
+            vm_st["stack"] = [1867]
+            vm_st["keys"].clear(); vm_st["leave_cb"].clear(); vm_st["timers"].clear()
+            assert _call(em_vm, A["send_cmd"], 1882 * 4 + 2, 0) in (0, 1)
+            assert vm_st["view"] == 0x2634
+            assert _fn_aid(em_vm, em_vm.read32(g_arr + (0x8B1 - g_first) * 4)) == 1865
+            assert _call(em_vm, A["send_cmd"], 1894 * 4 + 2, 0) == 1
+            assert vm_st["view"] == 0x263A
+            assert _fn_aid(em_vm, em_vm.read32(g_arr + (0x8B0 - g_first) * 4)) == ly_from_rating
+            assert ly_rating_timeout in vm_st["timers"]
+
+        # (a) Stars Select with Lyrics == On + HFS+ MFIL tagged track -> View 0x616A, then Select -> View 0x2634 + Atom 1865
+        _zero_lyr(em_vm); st_vm["trace"].clear(); st_vm["open_cnt"] = 0
+        em_vm.write8(env_vm["prefs"] + 0xB22, 0x00)
+        em_vm.write32(env_vm["audio"] + 0x2768, 0)
+        em_vm.write32(env_vm["audio"] + 0x2A8, item_hfs)
+        _enter_np_then_stars()
+        sel_stars_cmd = _fn_aid(em_vm, em_vm.read32(g_arr + (0x8B0 - g_first) * 4)) * 4 + 2
+        assert _call(em_vm, A["send_cmd"], sel_stars_cmd, 0) == 1
+        assert "load_details" in st_vm["trace"] and st_vm["open_cnt"] == 1
+        assert em_vm.read8(g_lyr + 0x3D) == 1 and vm_st["view"] == 0x616A and vm_st["stack"][-1] == ly_screen, (
+            f"Stars Select failed: vis={em_vm.read8(g_lyr+0x3D)} view=0x{vm_st['view']:X}"
+        )
+        assert vm_st["keys"].get((3, 0x6F)) == ly_exit_np
+        assert _call(em_vm, A["send_cmd"], ly_exit_np * 4 + 2, 0) == 1
+        assert em_vm.read8(g_lyr + 0x3D) == 0 and vm_st["view"] == 0x2634 and vm_st["stack"][-1] == 1867
+        assert _fn_aid(em_vm, em_vm.read32(g_arr + (0x8B1 - g_first) * 4)) == 1865, "Volume Atom 1865 not restored after Select exit"
+
+        # (b1) Stars Select with LYR_NONE (untagged) -> skips straight to Play Status (0x2634) + Atom 1865
+        _zero_lyr(em_vm); em_vm.write32(env_vm["audio"] + 0x2A8, item_none15)
+        _enter_np_then_stars()
+        assert _call(em_vm, A["send_cmd"], ly_from_rating * 4 + 2, 0) == 1
+        assert em_vm.read8(g_lyr + 0x3D) == 0 and vm_st["view"] == 0x2634 and vm_st["stack"][-1] == 1867
+        assert _fn_aid(em_vm, em_vm.read32(g_arr + (0x8B1 - g_first) * 4)) == 1865
+
+        # (b2) Stars Select with Lyrics == Off -> skips straight to Play Status (0x2634) + Atom 1865
+        _zero_lyr(em_vm); em_vm.write32(env_vm["audio"] + 0x2A8, item_hfs)
+        em_vm.write8(env_vm["prefs"] + 0xB22, 0x40)
+        _enter_np_then_stars()
+        assert _call(em_vm, A["send_cmd"], ly_from_rating * 4 + 2, 0) == 1
+        assert em_vm.read8(g_lyr + 0x3D) == 0 and vm_st["view"] == 0x2634 and vm_st["stack"][-1] == 1867
+        assert _fn_aid(em_vm, em_vm.read32(g_arr + (0x8B1 - g_first) * 4)) == 1865
+
+        # (c) Atom 1893 5s timeout callback (ly_rating_timeout) -> commits rating & reverts to Play Status (0x2634)
+        _zero_lyr(em_vm); em_vm.write8(env_vm["prefs"] + 0xB22, 0x00); vm_st["rating_commits"] = 0
+        _enter_np_then_stars()
+        assert _call(em_vm, A["send_cmd"], ly_rating_timeout * 4 + 2, 0) == 1
+        assert int(vm_st["rating_commits"]) == 1 and em_vm.read8(g_lyr + 0x3D) == 0 and vm_st["view"] == 0x2634
+        assert _fn_aid(em_vm, em_vm.read32(g_arr + (0x8B1 - g_first) * 4)) == 1865
+
+        details.append(f"PASS: LY-ROM-15 ({target_name}) un-stubbed ARM7 C++ ScriptVM Stars Select (On/Off/untagged/5s timeout) + HFS+ VFS::open_pxpath verified.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: LY-ROM-15 ({target_name}): {exc}")
+
     return ok, details
 
 
@@ -30880,7 +31197,7 @@ def run_verification(
                 + (388 if "hold_menu" in feat_set else 0)
                 + (2280 if "stopwatch" in feat_set else 0)
                 + (2544 if "screen_lock" in feat_set else 0)
-                + (1112 if "lyrics" in feat_set else 0)
+                + (1160 if "lyrics" in feat_set else 0)
             )
             n_feat_label = f"{len(feat_set)}-feature"
             if res_tail != exp_full_tail:

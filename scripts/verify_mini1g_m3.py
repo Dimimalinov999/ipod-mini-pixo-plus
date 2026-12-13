@@ -221,11 +221,11 @@ def suite_m3_0_static_audit(
     )
 
     if full_40:
-        assert int(manifest["sections"]["text"]) == 121592
+        assert int(manifest["sections"]["text"]) == 121816
         assert int(manifest["sections"]["rodata"]) == 8152
-        assert int(manifest["sections"]["resource_tail"]) == 123752
+        assert int(manifest["sections"]["resource_tail"]) == 123800
         assert int(manifest["new_osos_len"]) == len(enhanced_osos) <= tgt.text_limit
-        assert int(manifest["remaining_tail_bytes"]) > 77 * 1024
+        assert int(manifest["remaining_tail_bytes"]) > 76 * 1024
         assert heap_start == 0x10538340, f"Unexpected heap_floor 0x{heap_start:08X}"
         assert heap_size > 26 * 1024 * 1024
     assert enhanced_osos[-4:] == b141.END_MARKER and len(enhanced_osos) % 4 == 0
@@ -1197,14 +1197,22 @@ def suite_m3_2_scriptvm(
         vm.calls.clear(); vm.call(ly_exit_menu)
         assert ("atom", (1720, (1712,))) in vm.calls and ("atom", (1712, (0,))) in vm.calls
         vm.atom_handlers[1900] = lambda *a: 0
-        vm.atom_handlers[ly_try_enter] = lambda *a: 0
         vm.method_handlers[(0x8A9, 0x7F)] = lambda sel: 1
+        vm.method_handlers[(0x8B9, 0x116)] = lambda: 0
         vm.method_handlers[(0x8B9, 0x136)] = lambda: 1
         vm.calls.clear(); vm.call(ly_from_rat)
         assert ("method", (0x8B9, 0x116, ())) in vm.calls and ("atom", (1900, ())) in vm.calls
         vm.method_handlers[(0x8B9, 0x136)] = lambda: 0
+        vm.method_handlers[(0x8C6, 0x13F)] = lambda p, s: 0x27A1
         vm.calls.clear(); vm.call(ly_from_rat)
-        assert ("atom", (ly_try_enter, ())) in vm.calls
+        assert ("atom", (1720, (ly_open,))) in vm.calls
+        vm.method_handlers[(0x8C6, 0x13F)] = lambda p, s: 0x27A2
+        vm.calls.clear(); vm.call(ly_try_enter)
+        assert ("atom", (1882, (1,))) in vm.calls
+        vm.method_handlers[(0x8B9, 0x116)] = lambda: 1
+        vm.method_handlers[(0x8B9, 0x136)] = lambda: 1
+        vm.calls.clear(); vm.call(ly_from_rat)
+        assert ("atom", (1900, ())) not in vm.calls and ("atom", (ly_try_enter, ())) in vm.calls
         vm.calls.clear(); vm.call(ly_from_spd)
         assert ("method", (0x8A9, 0x63, (1901,))) in vm.calls and ("atom", (ly_try_enter, ())) in vm.calls
         vm.calls.clear(); vm.call(ly_r_tmo)
@@ -1430,8 +1438,9 @@ def suite_m3_3_settings_prefs_chain(
     assert em.read8(prefs + 0xB43) == 0x00 and em.read32(syms["g_hold_menu_mode"]) == 0
     assert _sset(0x610B, 0x610D) == 1 and em.read8(prefs + 0xB43) == 0x02
 
-    # (0b) lyrics (0x6169 -> prefs[0xB22] bit 6 = 0x40: 0=On, 1=Off, preserving display_opts)
+    # (0b) lyrics (0x6169 -> prefs[0xB22] bit 6 = 0x40: 0=On, 1=Off; 0x616B probe preserves 0xB22)
     assert _sget(0x6169) == (1, 0x27A1)
+    assert _sget(0x616B)[0] == 1 and em.read8(prefs + 0xB22) == 0x00
     assert _sset(0x6169, 0x283F) == 1 and _sget(0x6169) == (1, 0x27A2) and em.read8(prefs + 0xB22) == 0x40
     assert _sset(0x6169, 0x27A1) == 1 and _sget(0x6169) == (1, 0x27A1) and em.read8(prefs + 0xB22) == 0x00
 

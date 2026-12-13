@@ -13,7 +13,20 @@
 lyrics_settings_get_hook:
     ldr     r12, =0x00006169
     cmp     r2, r12
+    beq     .Llyr_sget_pref
+    add     r12, r12, #2                /* 0x0000616B: ScriptVM lyrics_try_prepare probe */
+    cmp     r2, r12
     bne     .Llyr_sget_next
+    push    {r0-r3, r12, lr}
+    mov     r0, r5
+    bl      lyrics_try_prepare
+    mov     r11, r0
+    pop     {r0-r3, r12, lr}
+    ldr     r12, =0x70724944             /* 'prID' */
+    cmp     r1, r12
+    ldreq   pc, =FW_A_00070440
+    ldr     pc, =FW_A_00070A28
+.Llyr_sget_pref:
     push    {r0-r3, r12, lr}
     mov     r0, r5
     bl      lyrics_settings_get

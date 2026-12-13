@@ -1507,6 +1507,18 @@ def mutate_lyrics_resources(composer: PixoResourceComposer) -> dict:
     )
     code_push_instant = tcmd_call(1720, tcmd_sym(lyr_open)) + finish
     code_skip_to_np = tcmd_call(1882, b"\x43") + finish
+    te_then = tcmd_call(1720, tcmd_sym(lyr_open))
+    te_else = tcmd_call(1882, b"\x43")
+    code_try_enter = (
+        tcmd_method(0x13F, tcmd_int(0x616B), tcmd_int(0x2780), owner=0x8C6, keep=True)
+        + tcmd_int(0x27A1)
+        + b"\x12"
+        + tcmd_op(0x07, 3 + len(te_then) + 3)
+        + te_then
+        + tcmd_op(0x06, 3 + len(te_else))
+        + te_else
+        + finish
+    )
     code_exit_np = (
         tcmd_call(1720, tcmd_sym(1712))
         + tcmd_call(1882, b"\x42")
@@ -1528,32 +1540,37 @@ def mutate_lyrics_resources(composer: PixoResourceComposer) -> dict:
     code_rating_timeout = tcmd_method(0x7F, tcmd_sym(1867), owner=0x8A9, keep=True) + tcmd_op(0x07, 3 + len(rt_body)) + rt_body + finish
     then_b = tcmd_call(1900)
     else_b = tcmd_call(lyr_try_enter)
-    fr_body = (
-        tcmd_method(0x63, tcmd_sym(lyr_rating_timeout), owner=0x8A9)
-        + tcmd_method(0x116, owner=0x8B9)
-        + tcmd_method(0x136, owner=0x8B9, keep=True)
+    check_ab = (
+        tcmd_method(0x136, owner=0x8B9, keep=True)
         + tcmd_op(0x07, 3 + len(then_b) + 3)
         + then_b
         + tcmd_op(0x06, 3 + len(else_b))
+    )
+    fr_body = (
+        tcmd_method(0x63, tcmd_sym(lyr_rating_timeout), owner=0x8A9)
+        + tcmd_method(0x116, owner=0x8B9, keep=True)
+        + b"\x20"
+        + tcmd_op(0x07, 3 + len(check_ab))
+        + check_ab
         + else_b
     )
     code_from_rating = tcmd_method(0x7F, tcmd_sym(1867), owner=0x8A9, keep=True) + tcmd_op(0x07, 3 + len(fr_body)) + fr_body + finish
     code_from_speed = tcmd_method(0x63, tcmd_sym(1901), owner=0x8A9) + tcmd_call(lyr_try_enter) + finish
 
     added = [
-        (lyr_open, 0, 0, 3, code_open),
-        (lyr_screen, 0, 0, 5, code_screen),
-        (lyr_leave, 0, 0, 5, code_leave),
-        (lyr_try_enter, 0, 0, 3, finish),
-        (lyr_push_instant, 0, 0, 3, code_push_instant),
-        (lyr_skip_to_np, 0, 0, 3, code_skip_to_np),
-        (lyr_wheel, 1, 0, 3, finish),
-        (lyr_exit_np, 0, 0, 5, code_exit_np),
-        (lyr_exit_menu, 0, 0, 4, code_exit_menu),
-        (lyr_hold_select, 0, 0, 5, code_hold_select),
-        (lyr_rating_timeout, 0, 0, 3, code_rating_timeout),
-        (lyr_from_rating, 0, 0, 3, code_from_rating),
-        (lyr_from_speed, 0, 0, 3, code_from_speed),
+        (lyr_open, 1, 0, 6, code_open),
+        (lyr_screen, 1, 0, 6, code_screen),
+        (lyr_leave, 1, 0, 6, code_leave),
+        (lyr_try_enter, 1, 0, 6, code_try_enter),
+        (lyr_push_instant, 1, 0, 6, code_push_instant),
+        (lyr_skip_to_np, 1, 0, 6, code_skip_to_np),
+        (lyr_wheel, 1, 0, 6, finish),
+        (lyr_exit_np, 1, 0, 6, code_exit_np),
+        (lyr_exit_menu, 1, 0, 6, code_exit_menu),
+        (lyr_hold_select, 1, 0, 6, code_hold_select),
+        (lyr_rating_timeout, 1, 0, 6, code_rating_timeout),
+        (lyr_from_rating, 1, 0, 6, code_from_rating),
+        (lyr_from_speed, 1, 0, 6, code_from_speed),
     ]
     new_explicit = explicit_ids + tuple(range(lyr_base, lyr_base + 13))
     new_tcmd = tcmd_serialize(
