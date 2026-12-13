@@ -176,6 +176,7 @@
 #define FW_A_000834C0            0x0008318C  /* ROM: hal_is_hold_locked */
 #define FW_A_0008385C            0x00083528  /* ROM: FW_NOW_US_141 */
 #define FW_A_00083874            0x00083540  /* ROM */
+#define FW_A_00085344            0x00085010  /* ROM: FW_MONITOR_PLAYING */
 #define FW_A_00085498            0x00085164  /* ROM: FW_EARLY_WAKE */
 #define FW_A_00087184            0x00086E50  /* ROM: FW_TIMER_INIT_141 */
 #define FW_A_0008A5BC            0x0008A288  /* ROM: WheelEvent::get_delta */
@@ -343,6 +344,7 @@
 #define FW_A_000D24F4            0x000D235C  /* ROM */
 #define FW_A_000D254C            0x000D23B4  /* ROM: FW_UI_MALLOC_141 */
 #define FW_A_000D3E1C            0x000D3C84  /* ROM: FW_MP3_PROBE_RET */
+#define FW_A_000D4C68            0x000D4AD0  /* ROM: FW_DISPATCH_FILE_FALLBACK */
 #define FW_A_000D4CB8            0x000D4B20  /* ROM: FW_STAGE_TAIL */
 #define FW_A_000D51C0            0x000D5028  /* ROM: FW_TPLY_ELAPSED_MS */
 #define FW_A_000D5504            0x000D536C  /* ROM: FW_TPLY_DISPOSE */
@@ -377,6 +379,7 @@
 #define FW_A_000E9FF4            0x000E9E94  /* ROM: FW_ACCEL_INIT_141 */
 #define FW_A_000EEEF0            0x000EED90  /* ROM: Pixmap::init_from_bmap */
 #define FW_A_000EEF50            0x000EEDF0  /* ROM: FW_CTX_INIT_141 */
+#define FW_A_000F4ABC            0x000F495C  /* ROM: FW_STR_RELEASE */
 #define FW_A_000F6F84            0x000F6E24  /* ROM: FW_ACCEL_DESTROY_141 */
 #define FW_A_000F98A4            0x000F9744  /* ROM: FW_CTX_DESTROY_141 */
 #define FW_A_000FB7B0            0x000FB650  /* ROM: FW_NODE_ALLOC */
@@ -637,6 +640,7 @@
 #define FW_A_000834C0            0x000834C0  /* ROM: hal_is_hold_locked */
 #define FW_A_0008385C            0x0008385C  /* ROM: FW_NOW_US_141 */
 #define FW_A_00083874            0x00083874  /* ROM */
+#define FW_A_00085344            0x00085344  /* ROM: FW_MONITOR_PLAYING */
 #define FW_A_00085498            0x00085498  /* ROM: FW_EARLY_WAKE */
 #define FW_A_00087184            0x00087184  /* ROM: FW_TIMER_INIT_141 */
 #define FW_A_0008A5BC            0x0008A5BC  /* ROM: WheelEvent::get_delta */
@@ -804,6 +808,7 @@
 #define FW_A_000D24F4            0x000D24F4  /* ROM */
 #define FW_A_000D254C            0x000D254C  /* ROM: FW_UI_MALLOC_141 */
 #define FW_A_000D3E1C            0x000D3E1C  /* ROM: FW_MP3_PROBE_RET */
+#define FW_A_000D4C68            0x000D4C68  /* ROM: FW_DISPATCH_FILE_FALLBACK */
 #define FW_A_000D4CB8            0x000D4CB8  /* ROM: FW_STAGE_TAIL */
 #define FW_A_000D51C0            0x000D51C0  /* ROM: FW_TPLY_ELAPSED_MS */
 #define FW_A_000D5504            0x000D5504  /* ROM: FW_TPLY_DISPOSE */
@@ -838,6 +843,7 @@
 #define FW_A_000E9FF4            0x000E9FF4  /* ROM: FW_ACCEL_INIT_141 */
 #define FW_A_000EEEF0            0x000EEEF0  /* ROM: Pixmap::init_from_bmap */
 #define FW_A_000EEF50            0x000EEF50  /* ROM: FW_CTX_INIT_141 */
+#define FW_A_000F4ABC            0x000F4ABC  /* ROM: FW_STR_RELEASE */
 #define FW_A_000F6F84            0x000F6F84  /* ROM: FW_ACCEL_DESTROY_141 */
 #define FW_A_000F98A4            0x000F98A4  /* ROM: FW_CTX_DESTROY_141 */
 #define FW_A_000FB7B0            0x000FB7B0  /* ROM: FW_NODE_ALLOC */
