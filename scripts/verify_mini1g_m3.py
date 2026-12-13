@@ -214,18 +214,18 @@ def suite_m3_0_static_audit(
     stock_1g = (ROOT / "baselines" / "mini1g" / "stock_mini1g_osos.bin").read_bytes()
     stock_2g = (ROOT / "extracted" / "stock_osos.bin").read_bytes()
 
-    expected_bss = 25396 if full_40 else None
+    expected_bss = 25404 if full_40 else None
     syms, heap_start, heap_size = _audit_mini1g_elf_and_osos(
         elf_path, enhanced_osos, manifest, expected_bss, "Suite M3-0"
     )
 
     if full_40:
-        assert int(manifest["sections"]["text"]) == 105452
+        assert int(manifest["sections"]["text"]) == 106232
         assert int(manifest["sections"]["rodata"]) == 7728
-        assert int(manifest["sections"]["resource_tail"]) == 122252
+        assert int(manifest["sections"]["resource_tail"]) == 122640
         assert int(manifest["new_osos_len"]) == len(enhanced_osos) <= tgt.text_limit
-        assert int(manifest["remaining_tail_bytes"]) > 94 * 1024
-        assert heap_start == 0x105366E0, f"Unexpected heap_floor 0x{heap_start:08X}"
+        assert int(manifest["remaining_tail_bytes"]) > 93 * 1024
+        assert heap_start == 0x105366F0, f"Unexpected heap_floor 0x{heap_start:08X}"
         assert heap_size > 26 * 1024 * 1024
     assert enhanced_osos[-4:] == b141.END_MARKER and len(enhanced_osos) % 4 == 0
 
@@ -429,12 +429,12 @@ def suite_m3_1_pixo_i18n_and_parity(
     loc_s = _pixo_locale_directory_1g(stock_1g)
 
     if full_40:
-        exp_counts = {"BMap": 97, "LDTm": 1, "Menu": 38, "Str ": 597, "TCmd": 1, "Type": 116, "View": 360}
+        exp_counts = {"BMap": 97, "LDTm": 1, "Menu": 38, "Str ": 600, "TCmd": 1, "Type": 116, "View": 360}
         got_counts = {k: len(v) for k, v in main_e.items()}
         assert got_counts == exp_counts, f"MAIN counts {got_counts} != {exp_counts}"
         m278d_off, m278d_sz = main_e["Menu"][0x278D]
         m278d_rows = b141.pixo_records(enhanced_osos[m278d_off : m278d_off + m278d_sz])
-        assert len(m278d_rows) == 25, f"Menu 0x278D rows={len(m278d_rows)} != 25"
+        assert len(m278d_rows) == 26, f"Menu 0x278D rows={len(m278d_rows)} != 26"
 
     if "up_next" in feat_set:
         v61f3_o, v61f3_s = main_e["View"][0x61F3]
@@ -556,6 +556,7 @@ def suite_m3_1_pixo_i18n_and_parity(
             assert extra_keys == set(expected_tr), f"Locale {code} custom keys mismatch"
             exp_loc_cnt = (
                 495
+                + (3 if "hold_menu" in feat_set else 0)
                 + (11 if "stopwatch" in feat_set else 0)
                 + (8 if "screen_lock" in feat_set else 0)
             )
@@ -589,6 +590,9 @@ def suite_m3_1_pixo_i18n_and_parity(
                 if sid in toggle_keys:
                     gap = 0 if (code == "esES" and sid == 0x6147) else 6
                     assert w10 + gap + on_off_max <= 114, f"{code} toggle 0x{sid:04X} > 114"
+                if sid == 0x610B:
+                    hm_max = max(f10.measure(expected_tr[vid])[0] for vid in (0x610C, 0x610D))
+                    assert w10 + 6 + hm_max <= 114, f"{code} Hold Menu 0x610B ({text!r}) > 114"
                 if sid == 0x61FE:
                     w7l, miss7l = f7b.measure(f"16384 {text} \u00b7 999h 59m")
                     assert not miss7l and w7l <= 126, f"{code} 0x61FE Pixo7B w={w7l}>126 miss={miss7l}"
@@ -939,11 +943,17 @@ def suite_m3_2_scriptvm(
         return vm
 
     if "hold_menu" in feat_set:
-        for is_main in (1, 0):
+        for mode_val, is_main, exp_bl in (
+            (0x610C, 1, True),
+            (0x610C, 0, False),
+            (0x610D, 0, True),
+            (0x610D, 1, True),
+        ):
             vm = _new_vm()
+            vm.method_handlers[(0x8C6, 0x13F)] = lambda prop, dft, mv=mode_val: mv
             vm.method_handlers[(0x8A9, 0x7F)] = lambda sel, im=is_main: im
             vm.call(1972, 42)
-            if is_main:
+            if exp_bl:
                 assert ("method", (0x8B8, 0xCB, (42,))) in vm.calls
                 assert ("atom", (1720, (1707,))) not in vm.calls
             else:
@@ -1276,7 +1286,7 @@ def suite_m3_3_settings_prefs_chain(
     em.write8(prefs + 0xB22, 0xFF)  # invalid mode -> sanitizes to 0xF1 (preserves bits 4..7, clears bits 1..3)
     em.write8(prefs + 0xB23, 0x42)  # valid BCD PIN d0=4, d1=2 -> preserves bit 7
     em.write8(prefs + 0xB29, 0x19)  # valid BCD PIN d2=1, d3=9
-    em.write8(prefs + 0xB43, 0xFB)  # unowned (preserved)
+    em.write8(prefs + 0xB43, 0xFB)  # bit 1=1 (Light), bit 0 + other bits preserved
     em.write8(prefs + 0xB39, 0xFF)  # bt_accessory sanitizes to 0x03
     em.write8(prefs + 0xB3A, 0xFF)  # iem_audio sanitizes
     em.write8(prefs + 0xB3B, 0xFF)
@@ -1290,7 +1300,7 @@ def suite_m3_3_settings_prefs_chain(
     assert em.regs[0] == 1
     assert em.read8(prefs + 0xB22) == 0xF1
     assert em.read8(prefs + 0xB23) == 0x42 and em.read8(prefs + 0xB29) == 0x19
-    assert em.read8(prefs + 0xB43) == 0xFB  # no 0xB43 owner: stock byte preserved
+    assert em.read8(prefs + 0xB43) == 0xFB and em.read32(syms["g_hold_menu_mode"]) == 1
     assert em.read32(syms["g_display_opts"]) == 0xF1
     assert em.read8(prefs + 0xB39) == 0x03
     assert em.read32(syms["g_iem_prefs_raw"]) == 0x0003  # 0xFF gain clamped >=13 -> 0
@@ -1313,6 +1323,7 @@ def suite_m3_3_settings_prefs_chain(
     em.run(_a1g(0x00088CCC))
     for off in (0xB22, 0xB23, 0xB29, 0xB39, 0xB3A, 0xB3B, 0xB3D, 0xB3E):
         assert em.read8(prefs + off) == 0, f"reset_defaults missed prefs[0x{off:X}]"
+    assert em.read8(prefs + 0xB43) == 0x01 and em.read32(syms["g_hold_menu_mode"]) == 0
     assert em.read32(syms["g_display_opts"]) == 0
     _assert_canaries()
 
@@ -1348,7 +1359,17 @@ def suite_m3_3_settings_prefs_chain(
     assert _sset(0x61FF, 0x27A1) == 0
     assert _sget(0x61FF)[0] == 0
 
-    # Walk all 10 chained modules head-to-tail:
+    # (0) hold_menu (0x610B -> prefs[0xB43] bit 1 = 0x02, coexisting with header_battery bit 0)
+    em.write8(prefs + 0xB43, 0)
+    assert _sget(0x610B) == (1, 0x610C) and _sget(0x610B, 0x53747220) == (1, 0x610C)
+    assert _sset(0x610B, 0x9999) == 0
+    assert _sset(0x610B, 0x283F) == 1 and _sget(0x610B) == (1, 0x610D)
+    assert em.read8(prefs + 0xB43) == 0x02 and em.read32(syms["g_hold_menu_mode"]) == 1
+    assert _sset(0x610B, 0x610C) == 1 and _sget(0x610B) == (1, 0x610C)
+    assert em.read8(prefs + 0xB43) == 0x00 and em.read32(syms["g_hold_menu_mode"]) == 0
+    assert _sset(0x610B, 0x610D) == 1 and em.read8(prefs + 0xB43) == 0x02
+
+    # Walk all 11 chained modules head-to-tail:
     # (1) display_opts (0x61BE / 0x61BF -> 0xB22)
     assert _sset(0x61BE, 0x618D) == 1 and _sget(0x61BE) == (1, 0x618D)
     assert _sset(0x61BF, 0x61C2) == 1 and _sget(0x61BF) == (1, 0x61C2)
@@ -1383,10 +1404,11 @@ def suite_m3_3_settings_prefs_chain(
     assert _sset(0x61D4, 0x61D6) == 1 and _sget(0x61D4) == (1, 0x61D6) and em.read8(prefs + 0xB3F) == 1
     assert _sset(0x61D4, 0x27A2) == 1 and _sget(0x61D4) == (1, 0x27A2) and em.read8(prefs + 0xB3F) == 2
 
-    # (7) header_battery (0x61B0 / 0x61B1 -> 0xB43)
-    em.write8(prefs + 0xB43, 0)
+    # (7) header_battery (0x61B0 / 0x61B1 -> 0xB43 bit 0, preserving hold_menu bit 1)
     assert _sset(0x61B0, 0x27A1) == 1 and _sget(0x61B0) == (1, 0x27A1)
-    assert em.read8(prefs + 0xB43) == 1
+    assert em.read8(prefs + 0xB43) == 0x03
+    assert _sset(0x610B, 0x283F) == 1 and em.read8(prefs + 0xB43) == 0x01
+    assert _sset(0x610B, 0x610D) == 1 and em.read8(prefs + 0xB43) == 0x03
 
     # (8) skip_guard (0x6178 -> 0xB41, 0x6179 -> 0xB42)
     assert _sset(0x6178, 0x617B) == 1 and _sget(0x6178) == (1, 0x617B) and em.read8(prefs + 0xB41) == 2
@@ -1423,7 +1445,7 @@ def suite_m3_3_settings_prefs_chain(
     assert em.read8(prefs + 0xB3C) == 2
     assert em.read8(prefs + 0xB3F) == 2
     assert em.read8(prefs + 0xB41) == 2 and em.read8(prefs + 0xB42) == 3
-    assert em.read8(prefs + 0xB43) == 1
+    assert em.read8(prefs + 0xB43) == 0x03
 
     # (13) screen_lock Main Menu pin (0x6151 -> bit 26 = 0x04000000, prop 0x6159) + Reset Main Menu 0x0B8078
     em.reset_regs(); em.regs[0] = 0x6151; em.run(_a1g(0x00068830)); assert em.regs[0] == 0x04000000
@@ -1438,7 +1460,7 @@ def suite_m3_3_settings_prefs_chain(
     em.assert_no_pp5022_ext_gpio()
 
     return True, [
-        "PASS [Suite M3-3]: Full 13-module Preferences::load (0x0AEF14), reset_defaults (0x088998), "
+        "PASS [Suite M3-3]: Full 14-module Preferences::load (0x0AEF14), reset_defaults (0x088998), "
         "Settings::get/set_property (0x0706FC/0x0C5D10) chain verified end-to-end (0xB22..0xB43 bit isolation + "
         "0xB34 bits 24..26 + 0x6168; 0 cross-clobbers; 0xB21/0xB38/0xB40 canaries intact)."
     ]
@@ -2739,7 +2761,9 @@ def suite_m3_5_spoken_display_sleep_clock_perf_scrobble(
     sw_cmd_play_1g = (sw_open_1g + 4) * 4 + 2
     sw_cmd_hold_reset_1g = (sw_open_1g + 6) * 4 + 2
     sw_cmd_wheel_1g = (sw_open_1g + 7) * 4 + 2
-    sw_st = {"ms": 500, "starts": 0, "stops": 0}
+    sw_st = {"ms": 500, "starts": 0, "stops": 0, "clicks": 0}
+    # FW_UI_CLICKER_TICK on 1G (0x06019C -> 0x05FE50): native Settings-honoring piezo clicker, counted at entry
+    em_sw.stubs[_a1g(0x0006019C)] = lambda m: sw_st.__setitem__("clicks", sw_st["clicks"] + 1)
     em_sw.stubs[_a1g(0x00069604)] = lambda m: setattr_reg0(m, sw_st["ms"])
     em_sw.stubs[_a1g(0x000623FC)] = lambda m: setattr_reg0(m, sw_owner)
     em_sw.stubs[_a1g(0x000397C8)] = lambda m: None
@@ -2785,13 +2809,26 @@ def suite_m3_5_spoken_display_sleep_clock_perf_scrobble(
     assert _sw_disp(sw_cmd_wheel_1g, sw_wheel_ev) == 1 and em_sw.read32(g_sw + 56) == 65
     em_sw.write32(sw_wheel_ev + 20, (-100) & 0xFFFFFFFF)
     assert _sw_disp(sw_cmd_wheel_1g, sw_wheel_ev) == 1 and em_sw.read32(g_sw + 56) == 0
+    assert sw_st["clicks"] == 2
+
+    # SW-2 lap-scroll clicker on 1G: 1 native click per effective row step, 0 at the 0 / max_scroll (65) stops
+    def _sw_wheel_1g(step: int) -> tuple[int, int]:
+        c0 = sw_st["clicks"]
+        em_sw.write32(sw_wheel_ev + 20, step & 0xFFFFFFFF)
+        assert _sw_disp(sw_cmd_wheel_1g, sw_wheel_ev) == 1
+        return em_sw.read32(g_sw + 56), sw_st["clicks"] - c0
+    assert _sw_wheel_1g(-1) == (0, 0)
+    assert [_sw_wheel_1g(+1) for _ in range(3)] == [(1, 1), (2, 1), (3, 1)]
+    assert [_sw_wheel_1g(-1) for _ in range(4)] == [(2, 1), (1, 1), (0, 1), (0, 0)]
+    assert _sw_wheel_1g(+100) == (65, 1) and _sw_wheel_1g(+1) == (65, 0) and _sw_wheel_1g(+4) == (65, 0)
+    assert _sw_wheel_1g(-1) == (64, 1) and _sw_wheel_1g(-100) == (0, 1)
     assert _sw_disp(sw_cmd_play_1g, sw_other) == 1 and _sw_disp(sw_cmd_hold_reset_1g, sw_other) == 1
     assert _sw_disp(sw_cmd_select_1g, sw_other) == 1 and em_sw.read32(g_sw + 0) == 0
 
     return True, [
         "PASS [Suite M3-5]: media_filter, skip_guard (-15s/+30s & fallbacks), media_restart, np_spoken_meta "
         "(Podcast date + Ch. 2 of 4 in 3L/2L), display_opts (3L<->2L, 0x0DC274 reload, 5 scroll speeds + Slow step=4), "
-        "sleep_eot, clock_pomodoro (lcd/alarm/pomo/timer_recovery), stopwatch (SW-1/SW-2 USEC_TIMER, 75m wrap, 64 laps), "
+        "sleep_eot, clock_pomodoro (lcd/alarm/pomo/timer_recovery), stopwatch (SW-1/SW-2 USEC_TIMER, 75m wrap, 64 laps, lap-scroll native clicker 1/step & 0 at stops), "
         "perf_fixes ('1.4.1 Plus' & globals), smart_scrobble (90s/180s, 240s cap, skip/podcast suppress, seek restart) "
         "verified on board_id==4."
     ]
@@ -2958,8 +2995,8 @@ def suite_m3_6_containers_slices_and_ipepatch(
                 elf_s, osos_s, man_s = _build_temp_mini1g(tmp_dir, tag, feats)
                 exp_slice_bss = (
                     356 if tag == "stopwatch_solo" else
-                    84 if tag == "screen_lock_solo" else
-                    440 if tag == "stopwatch_screen_lock" else None
+                    88 if tag == "screen_lock_solo" else
+                    444 if tag == "stopwatch_screen_lock" else None
                 )
                 _audit_mini1g_elf_and_osos(
                     elf_s,

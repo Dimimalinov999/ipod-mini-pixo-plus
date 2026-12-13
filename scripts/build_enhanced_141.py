@@ -94,7 +94,6 @@ PIXO_TAG_EMIT_ORDER = ("BMap", "View", "Menu", "Str ", "TCmd")
 CANONICAL_RESOURCE_STAGE_ORDER = (
     "album_view",
     "menu_scroll",
-    "hold_menu",
     "volume_limit",
     "np_actions",
     "sleep_shortcut",
@@ -121,6 +120,7 @@ CANONICAL_RESOURCE_STAGE_ORDER = (
     "playlist_actions",
     "bt_accessory",
     "display_opts",
+    "hold_menu",
     "stopwatch",
     "screen_lock",
     "i18n",
@@ -302,7 +302,7 @@ def _default_mini1g_input() -> Path:
 
 
 MINI1G_SYMBOL_MAP_SHA256 = (
-    "767e2d1d6d138ff23af7e3538399f24feb697d6f9470ac020b006dcc2d9fe410"
+    "5d57d36891465798637225e0119c3560481f8e3a2832d9069e8acdd4afc019e0"
 )
 MINI1G_BUILD_DIR = BUILD_DIR / "mini1g"
 
@@ -1243,13 +1243,34 @@ def mutate_menu_scroll_resources(composer: PixoResourceComposer) -> dict:
 
 
 def mutate_hold_menu_resources(composer: PixoResourceComposer) -> dict:
-    """Patch TCmd 0x2380 atom 1972 (0x07B4) to toggle backlight on Main Menu (1734), else goHome."""
+    """Patch TCmd 0x2380 atom 1972 (0x07B4) and add Settings -> Hold Menu (Home / Light) toggle row."""
+    for key in (0x610B, 0x610C, 0x610D):
+        for tag in ("View", "Menu", "Str "):
+            if composer.has_key(tag, key):
+                raise ValueError(f"hold_menu key {tag} 0x{key:04X} already allocated")
+        for code in composer.locales:
+            if composer.has_locale_str(code, key):
+                raise ValueError(f"hold_menu locale {code!r} Str 0x{key:04X} already allocated")
+
     old_code = bytes.fromhex("3b08b83500cb395400003a0001024305")
-    new_code = bytes.fromhex(
-        "3b08a935007f393b06c63a0001070013"
-        "3b08b83500cb395400003a0001024305"
-        "3b06b8393b06ab3a000102430500"
+    backlight_branch = tcmd_method(0xCB, tcmd_op(0x54, 0), owner=0x8B8) + b"\x43\x05"
+    go_home_branch = tcmd_call(1720, tcmd_sym(1707)) + b"\x43\x05"
+    check_main = (
+        tcmd_method(0x7F, tcmd_sym(1734), owner=0x8A9, keep=True)
+        + tcmd_op(0x07, 3 + len(backlight_branch))
     )
+    new_code = (
+        tcmd_method(0x13F, tcmd_int(0x610B), tcmd_int(0x2780), owner=0x8C6, keep=True)
+        + tcmd_int(0x610C)
+        + b"\x12"
+        + tcmd_op(0x07, 3 + len(check_main))
+        + check_main
+        + backlight_branch
+        + go_home_branch
+    )
+    if len(new_code) != 68:
+        raise ValueError(f"Unexpected hold_menu atom 1972 len {len(new_code)}")
+
     blob = composer.get("TCmd", 0x2380)
     max_atom, head, _, _, explicit_ids, footer, funcs = tcmd_parse(blob)
     patched = False
@@ -1258,14 +1279,58 @@ def mutate_hold_menu_resources(composer: PixoResourceComposer) -> dict:
         if atom == 1972:
             if code != old_code:
                 raise ValueError(f"Unexpected 1.4.1 atom 1972 bytecode: {code.hex()}")
-            new_funcs.append((atom, argc, local, stack, new_code))
+            new_funcs.append((atom, argc, local, max(stack, 4), new_code))
             patched = True
         else:
             new_funcs.append((atom, argc, local, stack, code))
     if not patched:
         raise ValueError("Missing TCmd 0x2380 atom 1972")
-    composer.put("TCmd", 0x2380, tcmd_serialize(blob, max_atom, head, explicit_ids, footer, new_funcs))
-    info = {"feature": "hold_menu", "tcmd_atom": 1972}
+    new_tcmd = tcmd_serialize(blob, max_atom, head, explicit_ids, footer, new_funcs)
+    validate_tcmd_profile(composer.base_osos, new_tcmd, target=composer.target)
+    composer.put("TCmd", 0x2380, new_tcmd)
+
+    # Insert Hold Menu (0x610B) inline toggle row into Settings Menu 0x278D
+    rows = pixo_records(composer.get("Menu", 0x278D))
+    anchor_idx = None
+    for anchor_key in (0x61BF, 0x61BE, 0x6150, 0x27A3):
+        matches = [i for i, r in enumerate(rows) if len(r) == 40 and word(r, 24) == anchor_key]
+        if len(matches) == 1:
+            anchor_idx = matches[0]
+            break
+        if len(matches) > 1:
+            raise ValueError(f"Duplicate anchor 0x{anchor_key:04X} in Menu 0x278D")
+    if anchor_idx is None:
+        raise ValueError("Missing anchor in Menu 0x278D for hold_menu")
+    repeat_matches = [r for r in rows if len(r) == 40 and word(r, 24) == 0x27B9]
+    if len(repeat_matches) != 1:
+        raise ValueError(f"Unexpected Settings Menu 0x278D Repeat count ({len(repeat_matches)})")
+    template = repeat_matches[0]
+    if (word(template, 4), word(template, 8), word(template, 12), word(template, 28)) != (
+        0x26,
+        0x1B42,
+        2007 * 4 + 2,
+        0x2780,
+    ):
+        raise ValueError("Unexpected Settings Menu 0x278D Repeat template row")
+    hm_row = bytearray(template)
+    for off, val in ((16, 0), (20, 0x610B), (24, 0x610B), (32, 0x610B)):
+        struct.pack_into("<I", hm_row, off, val)
+    insert_at = anchor_idx + 1
+    new_rows = rows[:insert_at] + [bytes(hm_row)] + rows[insert_at:]
+    composer.put("Menu", 0x278D, struct.pack("<I", len(new_rows)) + b"".join(new_rows))
+
+    for key, txt in ((0x610B, b"Hold Menu\x00"), (0x610C, b"Home\x00"), (0x610D, b"Light\x00")):
+        composer.put("Str ", key, txt, require_new=True)
+
+    info = {
+        "feature": "hold_menu",
+        "tcmd_atom": 1972,
+        "menu": "0x278D",
+        "insert_at": insert_at,
+        "menu_278d_rows": len(new_rows),
+        "prop_id": "0x610B",
+        "str_ids": ["0x610B", "0x610C", "0x610D"],
+    }
     composer.change_log.append(info)
     return info
 
@@ -5585,10 +5650,73 @@ def build_media_filter_feature(
     )
 
 
-def build_hold_menu_feature() -> FeatureSpec:
-    """Return the modular FeatureSpec for 1.4.1 Hold Menu -> Main Menu."""
+def build_hold_menu_feature(
+    with_screen_lock: bool = False,
+    with_stopwatch: bool = False,
+    with_display_opts: bool = False,
+    with_bt_accessory: bool = False,
+    with_iem_audio: bool = False,
+    with_artist_chrono: bool = False,
+    with_hw_tone: bool = False,
+    with_jack_resume: bool = False,
+    with_header_battery: bool = False,
+    with_skip_guard: bool = False,
+    with_media_actions: bool = False,
+    with_alarm_light: bool = False,
+) -> FeatureSpec:
+    """Return the modular FeatureSpec for toggleable Hold MENU (Home vs. stock Light)."""
+    hdir = PATCHES_DIR / "hold_menu"
+    defines: list[str] = []
+    for cname, enabled in (
+        ("SCREEN_LOCK", with_screen_lock),
+        ("DISPLAY_OPTS", with_display_opts),
+        ("BT_ACC", with_bt_accessory),
+        ("IEM_AUDIO", with_iem_audio),
+        ("HW_TONE", with_hw_tone),
+    ):
+        if enabled:
+            defines.append(f"HM_NEXT_PREFS_{cname}")
+            break
+    for cname, enabled in (
+        ("SCREEN_LOCK", with_screen_lock),
+        ("STOPWATCH", with_stopwatch),
+        ("DISPLAY_OPTS", with_display_opts),
+        ("BT_ACC", with_bt_accessory),
+        ("IEM_AUDIO", with_iem_audio),
+        ("ARTIST_CHRONO", with_artist_chrono),
+        ("HW_TONE", with_hw_tone),
+        ("JACK_RESUME", with_jack_resume),
+        ("HEADER_BATTERY", with_header_battery),
+        ("SKIP_GUARD", with_skip_guard),
+        ("MEDIA_ACTIONS", with_media_actions),
+        ("ALARM_LIGHT", with_alarm_light),
+    ):
+        if enabled:
+            defines.append(f"HM_NEXT_{cname}")
+            break
     return FeatureSpec(
         name="hold_menu",
+        c_sources=(hdir / "hold_menu.c",),
+        asm_sources=(hdir / "hold_menu_hooks.S",),
+        include_dirs=(hdir,),
+        defines=tuple(defines),
+        keep_symbols=(
+            "hold_menu_prefs_load_hook",
+            "hold_menu_prefs_reset_hook",
+            "hold_menu_settings_get_hook",
+            "hold_menu_settings_set_hook",
+            "hold_menu_sync_prefs",
+            "hold_menu_reset_prefs",
+            "hold_menu_get",
+            "hold_menu_set",
+            "g_hold_menu_mode",
+        ),
+        branch_hooks=(
+            BranchHook(0x0AF228, 0xE8BD8070, "hold_menu_prefs_load_hook", "b"),
+            BranchHook(0x088CCC, 0xE8BD8038, "hold_menu_prefs_reset_hook", "b"),
+            BranchHook(0x070A30, 0xE3A00000, "hold_menu_settings_get_hook", "b"),
+            BranchHook(0x0C5EA8, 0xE3A08000, "hold_menu_settings_set_hook", "b"),
+        ),
         resource_mutator=mutate_hold_menu_resources,
     )
 
@@ -5883,6 +6011,7 @@ def build_alarm_light_feature(
     with_skip_guard: bool = False,
     with_stopwatch: bool = False,
     with_screen_lock: bool = False,
+    with_hold_menu: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 1.4.1 Alarm Backlight wake illumination & Settings toggle."""
     cdir = PATCHES_DIR / "clock_pomodoro"
@@ -5891,7 +6020,7 @@ def build_alarm_light_feature(
         BranchHook(0x15051C, 0x1BFD1141, "alarm_wake", "blne"),
         BranchHook(0x0B8078, 0xE5900058, "alarm_home_reset", "b"),
     ]
-    if not (with_media_actions or with_skip_guard or with_stopwatch or with_screen_lock):
+    if not (with_media_actions or with_skip_guard or with_stopwatch or with_screen_lock or with_hold_menu):
         branch_hooks[2:2] = [
             BranchHook(0x070A30, 0xE3A00000, "alarm_get_hook", "b"),
             BranchHook(0x0C5EA8, 0xE3A08000, "alarm_set_hook", "b"),
@@ -5918,6 +6047,7 @@ def build_media_actions_feature(
     with_skip_guard: bool = False,
     with_stopwatch: bool = False,
     with_screen_lock: bool = False,
+    with_hold_menu: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 1.4.1 Podcast & Audiobook Hold-Center sheets + Repeat One."""
     mdir = PATCHES_DIR / "media_actions"
@@ -5939,7 +6069,7 @@ def build_media_actions_feature(
         ),
         branch_hooks=(
             ()
-            if (with_skip_guard or with_stopwatch or with_screen_lock)
+            if (with_skip_guard or with_stopwatch or with_screen_lock or with_hold_menu)
             else (
                 BranchHook(0x070A30, 0xE3A00000, "repeat_one_get_hook", "b"),
                 BranchHook(0x0C5EA8, 0xE3A08000, "repeat_one_set_hook", "b"),
@@ -5956,6 +6086,7 @@ def build_skip_guard_feature(
     with_header_battery: bool = False,
     with_stopwatch: bool = False,
     with_screen_lock: bool = False,
+    with_hold_menu: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for Podcast & Audiobook fixed-interval Skip Guard."""
     sdir = PATCHES_DIR / "skip_guard"
@@ -5978,7 +6109,7 @@ def build_skip_guard_feature(
         ),
         branch_hooks=(
             ()
-            if (with_header_battery or with_stopwatch or with_screen_lock)
+            if (with_header_battery or with_stopwatch or with_screen_lock or with_hold_menu)
             else (
                 BranchHook(0x070A30, 0xE3A00000, "skip_guard_get_hook", "b"),
                 BranchHook(0x0C5EA8, 0xE3A08000, "skip_guard_set_hook", "b"),
@@ -6248,6 +6379,7 @@ def build_header_battery_feature(
     with_display_opts: bool = False,
     with_stopwatch: bool = False,
     with_screen_lock: bool = False,
+    with_hold_menu: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 1.4.1 live header-bar battery percentage."""
     hdir = PATCHES_DIR / "header_battery"
@@ -6277,6 +6409,7 @@ def build_header_battery_feature(
         and not with_stopwatch
        
         and not with_screen_lock
+        and not with_hold_menu
     ):
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "header_battery_settings_get_hook", "b"),
@@ -6386,6 +6519,7 @@ def build_jack_resume_feature(
     with_display_opts: bool = False,
     with_stopwatch: bool = False,
     with_screen_lock: bool = False,
+    with_hold_menu: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 3-state Headphone Jack Mode & auto-resume."""
     jdir = PATCHES_DIR / "jack_resume"
@@ -6416,6 +6550,7 @@ def build_jack_resume_feature(
         and not with_stopwatch
        
         and not with_screen_lock
+        and not with_hold_menu
     ):
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "jack_resume_settings_get_hook", "b"),
@@ -6494,6 +6629,7 @@ def build_hw_tone_feature(
     with_display_opts: bool = False,
     with_stopwatch: bool = False,
     with_screen_lock: bool = False,
+    with_hold_menu: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for PP5022 COP Shelving Biquad EQ & zero-clipping Tone Control."""
     hdir = PATCHES_DIR / "hw_tone"
@@ -6517,7 +6653,7 @@ def build_hw_tone_feature(
         BranchHook(0x14E8B8, 0xE92D4070, "hw_tone_output_stop_hook", "b"),
         BranchHook(0x13B504, 0xE59F1010, "hw_tone_reset_outptrs_hook", "b"),
     ]
-    if not with_iem_audio and not with_bt_accessory and not with_display_opts and not with_screen_lock:
+    if not with_iem_audio and not with_bt_accessory and not with_display_opts and not with_screen_lock and not with_hold_menu:
         branch_hooks.extend([
             BranchHook(0x0AF228, 0xE8BD8070, "hw_tone_prefs_load_hook", "b"),
             BranchHook(0x088CCC, 0xE8BD8038, "hw_tone_prefs_reset_hook", "b"),
@@ -6530,6 +6666,7 @@ def build_hw_tone_feature(
         and not with_stopwatch
        
         and not with_screen_lock
+        and not with_hold_menu
     ):
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "hw_tone_settings_get_hook", "b"),
@@ -6588,6 +6725,7 @@ def build_artist_chrono_feature(
     with_display_opts: bool = False,
     with_stopwatch: bool = False,
     with_screen_lock: bool = False,
+    with_hold_menu: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 1.4.1 chronological Artist albums & All-songs ordering."""
     adir = PATCHES_DIR / "artist_chrono"
@@ -6617,7 +6755,7 @@ def build_artist_chrono_feature(
         BranchHook(0x047980, 0xE92D4FFF, "artist_chrono_copy_matching_hook", "b"),
         BranchHook(0x0463F8, 0xE92D4FF8, "artist_chrono_copy_nth_hook", "b"),
     ]
-    if not with_iem_audio and not with_bt_accessory and not with_display_opts and not with_stopwatch and not with_screen_lock:
+    if not with_iem_audio and not with_bt_accessory and not with_display_opts and not with_stopwatch and not with_screen_lock and not with_hold_menu:
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "artist_chrono_settings_get_hook", "b"),
             BranchHook(0x0C5EA8, 0xE3A08000, "artist_chrono_settings_set_hook", "b"),
@@ -6831,6 +6969,7 @@ def build_iem_audio_feature(
     with_display_opts: bool = False,
     with_stopwatch: bool = False,
     with_screen_lock: bool = False,
+    with_hold_menu: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 1.4.1 WM8711LG + PP5022 COP Audio Output engine."""
     idir = PATCHES_DIR / "iem_audio"
@@ -6881,12 +7020,12 @@ def build_iem_audio_feature(
     ]
     if not with_bt_accessory:
         branch_hooks.insert(0, BranchHook(0x146440, 0xE92D407C, "iem_audio_wm8711_vol_hook", "b"))
-    if not with_bt_accessory and not with_display_opts and not with_screen_lock:
+    if not with_bt_accessory and not with_display_opts and not with_screen_lock and not with_hold_menu:
         branch_hooks.extend([
             BranchHook(0x0AF228, 0xE8BD8070, "iem_audio_prefs_load_hook", "b"),
             BranchHook(0x088CCC, 0xE8BD8038, "iem_audio_prefs_reset_hook", "b"),
         ])
-    if not with_bt_accessory and not with_display_opts and not with_stopwatch and not with_screen_lock:
+    if not with_bt_accessory and not with_display_opts and not with_stopwatch and not with_screen_lock and not with_hold_menu:
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "iem_audio_settings_get_hook", "b"),
             BranchHook(0x0C5EA8, 0xE3A08000, "iem_audio_settings_set_hook", "b"),
@@ -6923,6 +7062,7 @@ def build_bt_accessory_feature(
     with_stopwatch: bool = False,
     with_up_next: bool = False,
     with_screen_lock: bool = False,
+    with_hold_menu: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 1.4.1 30-pin Bluetooth adapter power & digital Line-Out volume."""
     bdir = PATCHES_DIR / "bt_accessory"
@@ -6982,12 +7122,12 @@ def build_bt_accessory_feature(
         BranchHook(0x0CC330, 0xEBFF3685, "bt_acc_wake_hook", "bl"),
         BranchHook(0x146440, 0xE92D407C, "bt_acc_wm8711_vol_hook", "b"),
     ]
-    if not with_display_opts and not with_screen_lock:
+    if not with_display_opts and not with_screen_lock and not with_hold_menu:
         branch_hooks.extend([
             BranchHook(0x0AF228, 0xE8BD8070, "bt_acc_prefs_load_hook", "b"),
             BranchHook(0x088CCC, 0xE8BD8038, "bt_acc_prefs_reset_hook", "b"),
         ])
-    if not with_display_opts and not with_stopwatch and not with_screen_lock:
+    if not with_display_opts and not with_stopwatch and not with_screen_lock and not with_hold_menu:
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "bt_acc_settings_get_hook", "b"),
             BranchHook(0x0C5EA8, 0xE3A08000, "bt_acc_settings_set_hook", "b"),
@@ -7026,6 +7166,7 @@ def build_display_opts_feature(
     with_alarm_light: bool = False,
     with_stopwatch: bool = False,
     with_screen_lock: bool = False,
+    with_hold_menu: bool = False,
 ) -> FeatureSpec:
     """Return the internal FeatureSpec for Display Options (Now Playing 3/2-Line & 5-speed Text Speed)."""
     ddir = PATCHES_DIR / "display_opts"
@@ -7069,12 +7210,12 @@ def build_display_opts_feature(
         "g_display_opts",
     ]
     branch_hooks: list[BranchHook] = []
-    if not with_screen_lock:
+    if not with_screen_lock and not with_hold_menu:
         branch_hooks.extend([
             BranchHook(0x0AF228, 0xE8BD8070, "display_opts_prefs_load_hook", "b"),
             BranchHook(0x088CCC, 0xE8BD8038, "display_opts_prefs_reset_hook", "b"),
         ])
-    if not with_stopwatch and not with_screen_lock:
+    if not with_stopwatch and not with_screen_lock and not with_hold_menu:
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "display_opts_settings_get_hook", "b"),
             BranchHook(0x0C5EA8, 0xE3A08000, "display_opts_settings_set_hook", "b"),
@@ -7125,6 +7266,7 @@ def build_stopwatch_feature(
     with_alarm_light: bool = False,
     with_up_next: bool = False,
     with_screen_lock: bool = False,
+    with_hold_menu: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for Phase 32A Extras -> Stopwatch & extensible Main Menu pin."""
     sdir = PATCHES_DIR / "stopwatch"
@@ -7157,7 +7299,7 @@ def build_stopwatch_feature(
     ]
     if not with_screen_lock:
         branch_hooks.append(BranchHook(0x08C678, 0xEB002D46, "stopwatch_dispatch", "bl"))
-    if not with_screen_lock:
+    if not with_screen_lock and not with_hold_menu:
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "stopwatch_settings_get_hook", "b"),
             BranchHook(0x0C5EA8, 0xE3A08000, "stopwatch_settings_set_hook", "b"),
@@ -7213,6 +7355,7 @@ def build_screen_lock_feature(
     with_media_actions: bool = False,
     with_alarm_light: bool = False,
     with_browse_backstack: bool = False,
+    with_hold_menu: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for Phase 33 Extras -> Screen Lock."""
     ldir = PATCHES_DIR / "screen_lock"
@@ -7287,14 +7430,18 @@ def build_screen_lock_feature(
         "g_screen_locked",
         "g_sl",
     ]
-    branch_hooks = [
-        BranchHook(0x0AF228, 0xE8BD8070, "screen_lock_prefs_load_hook", "b"),
-        BranchHook(0x088CCC, 0xE8BD8038, "screen_lock_prefs_reset_hook", "b"),
-        BranchHook(0x070A30, 0xE3A00000, "screen_lock_settings_get_hook", "b"),
-        BranchHook(0x0C5EA8, 0xE3A08000, "screen_lock_settings_set_hook", "b"),
+    branch_hooks = []
+    if not with_hold_menu:
+        branch_hooks.extend([
+            BranchHook(0x0AF228, 0xE8BD8070, "screen_lock_prefs_load_hook", "b"),
+            BranchHook(0x088CCC, 0xE8BD8038, "screen_lock_prefs_reset_hook", "b"),
+            BranchHook(0x070A30, 0xE3A00000, "screen_lock_settings_get_hook", "b"),
+            BranchHook(0x0C5EA8, 0xE3A08000, "screen_lock_settings_set_hook", "b"),
+        ])
+    branch_hooks.extend([
         BranchHook(0x0A9658, 0xE92D4038, "screen_lock_input_hook", "b"),
         BranchHook(0x08C678, 0xEB002D46, "screen_lock_dispatch", "bl"),
-    ]
+    ])
     rel_vtable_edits = [
         RelVtableEdit(0x0257D0, 0x0257AC, 0x000571A8, "screen_lock_ui_event"),
     ]
@@ -7551,7 +7698,8 @@ def compile_and_link_features(
         + ((8 if "iem_audio" in feat_names else 12) if "bt_accessory" in feat_names else 0)
         + (4 if ("album_view" in feat_names or "menu_scroll" in feat_names) else 0)
         + (356 if "stopwatch" in feat_names else 0)
-        + (84 if "screen_lock" in feat_names else 0)
+        + (88 if "screen_lock" in feat_names else 0)
+        + (4 if "hold_menu" in feat_names else 0)
     )
     if bss_size != expected_bss:
         raise ValueError(f"Unexpected .bss size {bss_size}B (expected {expected_bss}B)")
@@ -8455,6 +8603,21 @@ def main() -> int:
             return build_otg_actions_feature(
                 with_media_actions=("media_actions" in feature_set),
             )
+        if name == "hold_menu":
+            return build_hold_menu_feature(
+                with_screen_lock=("screen_lock" in feature_set),
+                with_stopwatch=("stopwatch" in feature_set),
+                with_display_opts=has_display_opts,
+                with_bt_accessory=("bt_accessory" in feature_set),
+                with_iem_audio=("iem_audio" in feature_set),
+                with_artist_chrono=("artist_chrono" in feature_set),
+                with_hw_tone=("hw_tone" in feature_set),
+                with_jack_resume=("jack_resume" in feature_set),
+                with_header_battery=("header_battery" in feature_set),
+                with_skip_guard=("skip_guard" in feature_set),
+                with_media_actions=("media_actions" in feature_set),
+                with_alarm_light=("alarm_light" in feature_set),
+            )
         if name == "alarm_light":
             return build_alarm_light_feature(
                 with_media_actions=("media_actions" in feature_set),
@@ -8470,6 +8633,7 @@ def main() -> int:
                 ),
                 with_stopwatch=("stopwatch" in feature_set),
                 with_screen_lock=("screen_lock" in feature_set),
+                with_hold_menu=("hold_menu" in feature_set),
             )
         if name == "media_actions":
             return build_media_actions_feature(
@@ -8487,6 +8651,7 @@ def main() -> int:
                 ),
                 with_stopwatch=("stopwatch" in feature_set),
                 with_screen_lock=("screen_lock" in feature_set),
+                with_hold_menu=("hold_menu" in feature_set),
             )
         if name == "skip_guard":
             return build_skip_guard_feature(
@@ -8503,6 +8668,7 @@ def main() -> int:
                 ),
                 with_stopwatch=("stopwatch" in feature_set),
                 with_screen_lock=("screen_lock" in feature_set),
+                with_hold_menu=("hold_menu" in feature_set),
             )
         if name == "about_battery":
             return build_about_battery_feature(
@@ -8522,6 +8688,7 @@ def main() -> int:
                 with_display_opts=has_display_opts,
                 with_stopwatch=("stopwatch" in feature_set),
                 with_screen_lock=("screen_lock" in feature_set),
+                with_hold_menu=("hold_menu" in feature_set),
             )
         if name == "jack_resume":
             return build_jack_resume_feature(
@@ -8536,6 +8703,7 @@ def main() -> int:
                 with_display_opts=has_display_opts,
                 with_stopwatch=("stopwatch" in feature_set),
                 with_screen_lock=("screen_lock" in feature_set),
+                with_hold_menu=("hold_menu" in feature_set),
             )
         if name == "hw_tone":
             return build_hw_tone_feature(
@@ -8550,6 +8718,7 @@ def main() -> int:
                 with_display_opts=has_display_opts,
                 with_stopwatch=("stopwatch" in feature_set),
                 with_screen_lock=("screen_lock" in feature_set),
+                with_hold_menu=("hold_menu" in feature_set),
             )
         if name == "artist_chrono":
             return build_artist_chrono_feature(
@@ -8567,6 +8736,7 @@ def main() -> int:
                 with_display_opts=has_display_opts,
                 with_stopwatch=("stopwatch" in feature_set),
                 with_screen_lock=("screen_lock" in feature_set),
+                with_hold_menu=("hold_menu" in feature_set),
             )
         if name == "iem_audio":
             return build_iem_audio_feature(
@@ -8582,6 +8752,7 @@ def main() -> int:
                 with_display_opts=has_display_opts,
                 with_stopwatch=("stopwatch" in feature_set),
                 with_screen_lock=("screen_lock" in feature_set),
+                with_hold_menu=("hold_menu" in feature_set),
             )
         if name == "browse_backstack":
             return build_browse_backstack_feature(
@@ -8603,6 +8774,7 @@ def main() -> int:
                 with_stopwatch=("stopwatch" in feature_set),
                 with_up_next=("up_next" in feature_set),
                 with_screen_lock=("screen_lock" in feature_set),
+                with_hold_menu=("hold_menu" in feature_set),
             )
         if name == "letters_scroll":
             return build_letters_scroll_feature(
@@ -8639,6 +8811,7 @@ def main() -> int:
                 with_alarm_light=("alarm_light" in feature_set),
                 with_up_next=("up_next" in feature_set),
                 with_screen_lock=("screen_lock" in feature_set),
+                with_hold_menu=("hold_menu" in feature_set),
             )
         if name == "screen_lock":
             return build_screen_lock_feature(
@@ -8657,6 +8830,7 @@ def main() -> int:
                 with_media_actions=("media_actions" in feature_set),
                 with_alarm_light=("alarm_light" in feature_set),
                 with_browse_backstack=("browse_backstack" in feature_set),
+                with_hold_menu=("hold_menu" in feature_set),
             )
         if name == "play_next":
             return build_play_next_feature(
@@ -8713,6 +8887,7 @@ def main() -> int:
                 with_alarm_light=("alarm_light" in feature_set),
                 with_stopwatch=("stopwatch" in feature_set),
                 with_screen_lock=("screen_lock" in feature_set),
+                with_hold_menu=("hold_menu" in feature_set),
             )
         )
 

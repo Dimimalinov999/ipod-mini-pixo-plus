@@ -164,13 +164,21 @@ void stopwatch_reset(void) {
     g_sw.scroll_top = 0u;
 }
 
-void stopwatch_scroll(i32 delta) {
+/* Returns 1 (and fires the native Settings-honoring clicker once) only when the clamped
+ * viewport actually moved; hitting the 0 / max_top stops or spinning with no scrollable
+ * laps produces 0 clicks and no repaint. */
+int stopwatch_scroll(i32 delta) {
     u32 total_rows = g_sw.lap_count ? (4u + g_sw.lap_count) : 0u;
     u32 max_top = total_rows > 3u ? (total_rows - 3u) : 0u;
-    i32 next = (i32)g_sw.scroll_top + delta;
+    u32 old_top = g_sw.scroll_top;
+    i32 next = (i32)old_top + delta;
     if (next < 0) next = 0;
     if ((u32)next > max_top) next = (i32)max_top;
     g_sw.scroll_top = (u32)next;
+    if ((u32)next == old_top)
+        return 0;
+    FN(FW_UI_CLICKER_TICK, void (*)(u32))(1u);
+    return 1;
 }
 
 static char *sw_append_2d(char *dst, u32 val) {
@@ -532,10 +540,8 @@ int stopwatch_dispatch(u32 command, void *event) {
     }
     if (command == SW_CMD_WHEEL) {
         short delta = 0;
-        if (sw_extract_wheel_delta(event, &delta) && delta != 0) {
-            stopwatch_scroll((i32)delta);
+        if (sw_extract_wheel_delta(event, &delta) && delta != 0 && stopwatch_scroll((i32)delta))
             sw_invalidate(sw_renderer());
-        }
         return 1;
     }
 
@@ -565,10 +571,8 @@ int stopwatch_ui_event(void *owner, void *event) {
     if (g_sw.visible && event && WORD(event, 4) == WHEEL_4CC
     ) {
         short delta = 0;
-        if (sw_extract_wheel_delta(event, &delta) && delta != 0) {
-            stopwatch_scroll((i32)delta);
+        if (sw_extract_wheel_delta(event, &delta) && delta != 0 && stopwatch_scroll((i32)delta))
             sw_invalidate(owner);
-        }
         return 1;
     }
 #ifdef STOPWATCH_WITH_UP_NEXT

@@ -929,4 +929,10 @@
 #define FW_A_4001DEAC            0x4001DEAC  /* IRAM */
 
 #endif /* TARGET_MINI1G */
+
+/* Native Pixo UI clicker tick (0x06019C 2G / 0x05FE50 1G -> 0x0DD724): the same helper stock
+ * ListView wheel scroll calls (0x082248/0x082334/0x082388/0x082454/0x082558) only after an
+ * effective move. It reads the Settings -> Clicker mask (bit0 piezo/speaker, bit1 headphones),
+ * so Off/Speaker/Headphones/Both is honored natively. Argument is ignored by the ROM body. */
+#define FW_UI_CLICKER_TICK       FW_A_0006019C
 #endif /* ENHANCED_141_COMMON_FW_ADDRS_H */

@@ -95,9 +95,18 @@ typedef struct {
     u8  digits[4];      /* +0x20 */
     u8  draft[4];       /* +0x24 */
     u32 ui_timer[10];   /* +0x28: 40 B native Pixo Timer */
-} ScreenLockState;      /* 80 bytes */
+    signed char wheel_accum; /* +0x50: de-accelerated signed detent accumulator */
+    u8  wheel_pad[3];   /* +0x51 */
+} ScreenLockState;      /* 84 bytes */
 
-_Static_assert(sizeof(ScreenLockState) == 80u, "ScreenLockState must be 80 bytes");
+_Static_assert(sizeof(ScreenLockState) == 84u, "ScreenLockState must be 84 bytes");
+
+/* WheelEvent::get_delta (0x08A5BC -> 0x0601E4/0x0601A0) returns the post-divider Pixo
+ * scroll-step counter delta (one stock ListView row per step, ~20 steps/rev), not raw
+ * 96-tick angular deltas. Stock Pixo fires no clicker before the view handles 'Weel'
+ * (the clicker 0x06019C is only called by ListView after an effective move), so each
+ * event is clamped to +/-1 and SL_WHEEL_DIV clamped events make one digit detent. */
+#define SL_WHEEL_DIV 3
 
 typedef struct {
     int  drive;
@@ -117,6 +126,7 @@ static void sl_zero_words(volatile u32 *dst, u32 nwords) {
 static void sl_zero_digits(void) {
     for (u32 i = 0u; i < 4u; ++i)
         g_sl.digits[i] = 0u;
+    g_sl.wheel_accum = 0;
 }
 
 static void *sl_renderer(void) {
@@ -392,6 +402,31 @@ static void sl_roll_digit(i32 delta) {
     g_sl.digits[g_sl.slot] = (u8)d;
 }
 
+/* Returns 1 only when the displayed digit actually changed (1 detent = 1 click). */
+static int sl_wheel_input(i32 delta) {
+    if (delta == 0 || g_sl.slot >= 4u) return 0;
+    if (g_sl.flash_kind == SL_FLASH_SAVED) {
+        g_sl.wheel_accum = 0;
+        return 0;
+    }
+    i32 step = (delta > 0) ? 1 : -1; /* strip velocity acceleration spikes */
+    i32 acc = (i32)g_sl.wheel_accum;
+    if ((acc > 0 && step < 0) || (acc < 0 && step > 0))
+        acc = 0; /* zero dead-zone direction reversal */
+    acc += step;
+    if (acc < SL_WHEEL_DIV && acc > -SL_WHEEL_DIV) {
+        g_sl.wheel_accum = (signed char)acc;
+        return 0;
+    }
+    g_sl.wheel_accum = 0;
+    u8 before = g_sl.digits[g_sl.slot];
+    sl_roll_digit(step);
+    if (g_sl.digits[g_sl.slot] == before)
+        return 0;
+    CALL(FW_UI_CLICKER_TICK, void (*)(u32))(1u);
+    return 1;
+}
+
 static int sl_extract_wheel_delta(void *event, short *out_delta) {
     if (!event || !out_delta)
         return 0;
@@ -463,6 +498,7 @@ int screen_lock_on_event(void *bf, void *app, void *ev) {
 }
 
 static void sl_commit_slot(void *owner) {
+    g_sl.wheel_accum = 0;
     if (g_sl.flash_kind == SL_FLASH_SAVED) {
         sl_stop_timer();
         g_sl.flash_kind = SL_FLASH_NONE;
@@ -575,6 +611,7 @@ static void sl_commit_slot(void *owner) {
 }
 
 static void sl_step_back(void *owner, int allow_pop) {
+    g_sl.wheel_accum = 0;
     if (g_sl.flash_kind == SL_FLASH_SAVED) {
         sl_stop_timer();
         g_sl.flash_kind = SL_FLASH_NONE;
@@ -647,10 +684,8 @@ int screen_lock_dispatch(u32 command, void *event) {
     }
     if (command == SL_CMD_WHEEL) {
         short delta = 0;
-        if (sl_extract_wheel_delta(event, &delta) && delta != 0) {
-            sl_roll_digit((i32)delta);
+        if (sl_extract_wheel_delta(event, &delta) && sl_wheel_input((i32)delta))
             sl_invalidate(sl_renderer());
-        }
         return 1;
     }
     if (command == SL_CMD_NOOP)
@@ -659,6 +694,7 @@ int screen_lock_dispatch(u32 command, void *event) {
     int result = sl_next_dispatch(command, event);
     if (command == SL_CMD_LOCK_SCREEN && result) {
         g_sl.view_visible = 1u;
+        g_sl.wheel_accum = 0;
         g_sl.pending_push = 0u;
         sl_invalidate(sl_renderer());
     }
@@ -690,10 +726,8 @@ int screen_lock_ui_event(void *owner, void *event) {
 
     if (g_sl.view_visible != 0u && event && WORD(event, 4u) == SL_WHEEL_4CC) {
         short delta = 0;
-        if (sl_extract_wheel_delta(event, &delta) && delta != 0) {
-            sl_roll_digit((i32)delta);
+        if (sl_extract_wheel_delta(event, &delta) && sl_wheel_input((i32)delta))
             sl_invalidate(owner);
-        }
         return 1;
     }
 
@@ -748,11 +782,12 @@ static void sl_blit_padlock(void *ctx, i32 top, i32 left) {
     CALL(FW_A_000F98A4, void (*)(void *, u32))(src_ctx, 0u);
 }
 
+#define SL_DIGIT_BASELINE 57
+
 void screen_lock_paint(void *view) {
     static const u32 style_espy10b[4] = {0x252Fu, 10u, 0u, 1u};
     static const u32 style_chic12[4]  = {0x2528u, 12u, 0u, 0u};
     u32 white = 0x00FFFFFFu;
-    u32 grey  = 0x00AAAAAAu;
     u32 black = 0x00000000u;
     u8 align = 0u;
     u32 ctx[17];
@@ -798,13 +833,17 @@ void screen_lock_paint(void *view) {
         i32 by = 40;
         int is_active = (g_sl.flash_kind == SL_FLASH_NONE && i == g_sl.slot) ? 1 : 0;
 
+        /* Same outer 22x24 rect for every box: solid black (3) border, pure-white (0)
+         * interior (no 2bpp grey fills); active border is 2 px (inset inward). */
+        i32 bw = is_active ? 2 : 1;
         CALL(FW_A_000C4AA8, void (*)(void *, i32))(ctx, 0);
         CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
         sl_fill_box(ctx, by, bx, by + 24, bx + 22);
+        CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &white);
+        sl_fill_box(ctx, by + bw, bx + bw, by + 24 - bw, bx + 22 - bw);
 
         if (is_active) {
-            CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &grey);
-            sl_fill_box(ctx, by + 2, bx + 2, by + 22, bx + 20);
+            /* Symmetric black carets (cols bx+8..bx+13), 2 px clear of the border. */
             CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
             i32 cx = bx + 11;
             sl_fill_box(ctx, by - 5, cx - 1, by - 4, cx + 1);
@@ -813,9 +852,6 @@ void screen_lock_paint(void *view) {
             sl_fill_box(ctx, by + 26, cx - 3, by + 27, cx + 3);
             sl_fill_box(ctx, by + 27, cx - 2, by + 28, cx + 2);
             sl_fill_box(ctx, by + 28, cx - 1, by + 29, cx + 1);
-        } else {
-            CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &white);
-            sl_fill_box(ctx, by + 1, bx + 1, by + 23, bx + 21);
         }
 
         char dbuf[2];
@@ -823,11 +859,16 @@ void screen_lock_paint(void *view) {
         if (digit > 9u) digit = 0u;
         dbuf[0] = (char)('0' + digit);
         dbuf[1] = '\0';
+        /* Black ink, srcOr transfer so the glyph cell never paints a background
+         * rectangle; baseline SL_DIGIT_BASELINE optically centers the cap-height
+         * digits (no descenders) inside the box. */
         CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
         i32 dw = CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, dbuf);
         i32 dx = bx + ((22 - dw) / 2);
-        CALL(FW_A_000978A0, void (*)(void *, i32, i32))(ctx, dx, 57);
+        CALL(FW_A_000C4AA8, void (*)(void *, i32))(ctx, 1);
+        CALL(FW_A_000978A0, void (*)(void *, i32, i32))(ctx, dx, SL_DIGIT_BASELINE);
         CALL(FW_A_00058C18, void (*)(void *, const char *, i32, u32))(ctx, dbuf, 20, (u32)align);
+        CALL(FW_A_000C4AA8, void (*)(void *, i32))(ctx, 0);
     }
 
     CALL(FW_A_000F98A4, void (*)(void *, u32))(ctx, 0u);
