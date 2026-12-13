@@ -38,6 +38,7 @@ from verify_build_141 import (  # noqa: E402
     PixoFont,
     _load_elf_symbols,
     resolve_pixo_138x91_geometry,
+    verify_lyrics_rom_strict,
     verify_screen_lock_rom_strict,
     verify_unstubbed_phase32d_rom,
     verify_unstubbed_sw_rom,
@@ -214,31 +215,31 @@ def suite_m3_0_static_audit(
     stock_1g = (ROOT / "baselines" / "mini1g" / "stock_mini1g_osos.bin").read_bytes()
     stock_2g = (ROOT / "extracted" / "stock_osos.bin").read_bytes()
 
-    expected_bss = 25404 if full_40 else None
+    expected_bss = 32652 if full_40 else None
     syms, heap_start, heap_size = _audit_mini1g_elf_and_osos(
         elf_path, enhanced_osos, manifest, expected_bss, "Suite M3-0"
     )
 
     if full_40:
-        assert int(manifest["sections"]["text"]) == 106732
-        assert int(manifest["sections"]["rodata"]) == 7728
-        assert int(manifest["sections"]["resource_tail"]) == 122640
+        assert int(manifest["sections"]["text"]) == 121592
+        assert int(manifest["sections"]["rodata"]) == 8152
+        assert int(manifest["sections"]["resource_tail"]) == 123752
         assert int(manifest["new_osos_len"]) == len(enhanced_osos) <= tgt.text_limit
-        assert int(manifest["remaining_tail_bytes"]) > 93 * 1024
-        assert heap_start == 0x105366F0, f"Unexpected heap_floor 0x{heap_start:08X}"
+        assert int(manifest["remaining_tail_bytes"]) > 77 * 1024
+        assert heap_start == 0x10538340, f"Unexpected heap_floor 0x{heap_start:08X}"
         assert heap_size > 26 * 1024 * 1024
     assert enhanced_osos[-4:] == b141.END_MARKER and len(enhanced_osos) % 4 == 0
 
-    # Verify mini1g_symbol_map.json integrity & full 217-site inventory
+    # Verify mini1g_symbol_map.json integrity & full 218-site inventory
     raw_map = tgt.symbol_map_path.read_bytes()
     assert hashlib.sha256(raw_map).hexdigest() == b141.MINI1G_SYMBOL_MAP_SHA256
     sym_map = json.loads(raw_map.decode("utf-8"))
     hook_records = sym_map["hook_records"]
-    assert len(hook_records) == 217, f"Expected 217 hook records, got {len(hook_records)}"
+    assert len(hook_records) == 218, f"Expected 218 hook records, got {len(hook_records)}"
     by_kind: dict[str, list[dict]] = {}
     for rec in hook_records:
         by_kind.setdefault(rec["kind"], []).append(rec)
-    assert len(by_kind["branch_hook"]) == 156
+    assert len(by_kind["branch_hook"]) == 157
     assert len(by_kind["overlay_jump"]) == 4
     assert len(by_kind["inline_block"]) == 3
     assert len(by_kind["insn_edit"]) == 31
@@ -376,7 +377,7 @@ def suite_m3_0_static_audit(
         assert len(applied["ptr_edits"]) == 12
         assert len(applied["rel_vtable_edits"]) == 11
         assert len(applied["overlay_jumps"]) == 4
-        assert len(applied["branch_hooks"]) == 156
+        assert len(applied["branch_hooks"]) == 157
 
     # Validate ELF sections directly for 0 data, 0 BLX, 0 MUL Rd==Rm, 0 IRAM >= 0x40018000
     assert len(stock_symbols_1g) > 300
@@ -397,7 +398,7 @@ def suite_m3_0_static_audit(
         f"0 collisions & 100% decoded match across {len(applied['branch_hooks'])} BranchHooks, "
         f"{len(applied['overlay_jumps'])} OverlayJumps, {len(applied['inline_blocks'])} InlineBlocks, "
         f"{len(applied['insn_edits'])} InsnEdits, {len(applied['ptr_edits'])} PtrEdits, "
-        f"{len(applied['rel_vtable_edits'])} RelVtableEdits (217-site map SHA verified)."
+        f"{len(applied['rel_vtable_edits'])} RelVtableEdits (218-site map SHA verified)."
     ], syms
 
 
@@ -429,12 +430,12 @@ def suite_m3_1_pixo_i18n_and_parity(
     loc_s = _pixo_locale_directory_1g(stock_1g)
 
     if full_40:
-        exp_counts = {"BMap": 97, "LDTm": 1, "Menu": 38, "Str ": 600, "TCmd": 1, "Type": 116, "View": 360}
+        exp_counts = {"BMap": 97, "LDTm": 1, "Menu": 38, "Str ": 601, "TCmd": 1, "Type": 116, "View": 361}
         got_counts = {k: len(v) for k, v in main_e.items()}
         assert got_counts == exp_counts, f"MAIN counts {got_counts} != {exp_counts}"
         m278d_off, m278d_sz = main_e["Menu"][0x278D]
         m278d_rows = b141.pixo_records(enhanced_osos[m278d_off : m278d_off + m278d_sz])
-        assert len(m278d_rows) == 26, f"Menu 0x278D rows={len(m278d_rows)} != 26"
+        assert len(m278d_rows) == 27, f"Menu 0x278D rows={len(m278d_rows)} != 27"
 
     if "up_next" in feat_set:
         v61f3_o, v61f3_s = main_e["View"][0x61F3]
@@ -474,6 +475,24 @@ def suite_m3_1_pixo_i18n_and_parity(
         m278f_o, m278f_s = main_e["Menu"][0x278F]
         assert any(_word(r, 20) == 0x6151 for r in b141.pixo_records(enhanced_osos[m2512_o : m2512_o + m2512_s]))
         assert any(_word(r, 24) == 0x6159 and _word(r, 20) == 0x6151 for r in b141.pixo_records(enhanced_osos[m278f_o : m278f_o + m278f_s]))
+
+    if "lyrics" in feat_set:
+        assert 0x616A in main_e["View"]
+        v616a_o, v616a_s = main_e["View"][0x616A]
+        v616a_recs = b141.pixo_records(enhanced_osos[v616a_o : v616a_o + v616a_s])
+        assert len(v616a_recs) == 1 and _word(v616a_recs[0], 4) == 0x1280 and _word(v616a_recs[0], 12) == 0x616C and _word(v616a_recs[0], 16) == 0x2500
+        assert _word(v616a_recs[0], 0x3C) == 91 and _word(v616a_recs[0], 0x48) == 138
+        v250d_o, v250d_s = main_e["View"][0x250D]
+        v250d_r = b141.pixo_records(enhanced_osos[v250d_o : v250d_o + v250d_s])
+        assert v250d_r and _word(v250d_r[-1], 12) == 0x616A
+        s6169_o, s6169_s = main_e["Str "][0x6169]
+        assert enhanced_osos[s6169_o : s6169_o + s6169_s] == b"Lyrics\x00"
+        m278d_o2, m278d_s2 = main_e["Menu"][0x278D]
+        m278d_r2 = b141.pixo_records(enhanced_osos[m278d_o2 : m278d_o2 + m278d_s2])
+        lyr_m_idxs = [i for i, r in enumerate(m278d_r2) if _word(r, 24) == 0x6169]
+        assert len(lyr_m_idxs) == 1 and _word(m278d_r2[lyr_m_idxs[0]], 32) == 0x6169
+        if "hold_menu" in feat_set:
+            assert _word(m278d_r2[lyr_m_idxs[0] - 1], 24) == 0x610B
 
     # 2. Reserved-ID leak & UTF-8 integrity across MAIN Str
     data = json.loads((b141.PATCHES_DIR / "i18n" / "translations.json").read_text(encoding="utf-8"))
@@ -532,7 +551,7 @@ def suite_m3_1_pixo_i18n_and_parity(
             0x6172, *range(0x6173, 0x6177), 0x6186, 0x6196, 0x6197, 0x61A3, 0x61A4, 0x61A5, 0x61A9, 0x61AA,
             0x61C0, 0x61D0, 0x61E5, 0x61F5, 0x61F6, 0x61F7, 0x61FD,
         }
-        toggle_keys = {0x6147, 0x6148, 0x6149, 0x614A, 0x6150, 0x6168, 0x6183, 0x6184, 0x61B0, 0x61BA, 0x61BB}
+        toggle_keys = {0x6147, 0x6148, 0x6149, 0x614A, 0x6150, 0x6168, 0x6169, 0x6183, 0x6184, 0x61B0, 0x61BA, 0x61BB}
         manifest_locales = manifest.get("applied", {}).get("resources", {}).get("locales", {})
         assert set(manifest_locales) == set(configured_locales)
 
@@ -559,6 +578,7 @@ def suite_m3_1_pixo_i18n_and_parity(
                 + (3 if "hold_menu" in feat_set else 0)
                 + (11 if "stopwatch" in feat_set else 0)
                 + (8 if "screen_lock" in feat_set else 0)
+                + (1 if "lyrics" in feat_set else 0)
             )
             if full_40:
                 assert len(eloc["entries"]) == exp_loc_cnt, f"Locale {code} count {len(eloc['entries'])} != {exp_loc_cnt}"
@@ -628,11 +648,11 @@ def suite_m3_1_pixo_i18n_and_parity(
                 assert enhanced_osos[o1 : o1 + s1] == enh_2g[o2 : o2 + s2], (
                     f"MAIN {grp} 0x{key:04X} payload mismatch vs Mini 2G"
                 )
-        parity_msg = "100% byte-exact Menu 0x278D (26 rows), BMap, Str, View & TCmd parity vs Mini 2G"
+        parity_msg = "100% byte-exact Menu 0x278D (27 rows), BMap, Str, View & TCmd parity vs Mini 2G"
 
     return True, [
         f"PASS [Suite M3-1]: ALBUM_VIEW_SPANS ({len(span_diffs)} diff bytes), MAIN ({len(main_e['Str '])} Str, "
-        f"{len(main_e['Menu'])} Menu, {len(main_e['View'])} View), 4 locales (511 Str each) & 14 untouched "
+        f"{len(main_e['Menu'])} Menu, {len(main_e['View'])} View), 4 locales (518 Str each) & 14 untouched "
         f"locales (399 Str, 0 diffs), 0 glyph gaps across 4 fonts, Settings <=114px, {parity_msg}."
     ]
 
@@ -861,7 +881,7 @@ def suite_m3_2_scriptvm(
     # 2. Static DFS over all rewritten/added TCmd atoms using Mini 1G 0x319A18 table
     targets = sorted(
         {aid for aid in (1731, 1867, 1871, 1917, 1930, 1931, 1946, 1972) if aid in funcs}
-        | {aid for aid in (1755, 1825, 1826, 1830, 1831, 1909, 1982) if aid in funcs and funcs[aid] != s_funcs.get(aid)}
+        | {aid for aid in (1755, 1825, 1826, 1830, 1831, 1868, 1893, 1894, 1900, 1909, 1982) if aid in funcs and funcs[aid] != s_funcs.get(aid)}
         | {aid for aid in explicit_ids if aid >= 2287 and aid in funcs}
     )
     rel_noop = b141.tcmd_method(0x68, b141.tcmd_int(3), b141.tcmd_int(0x6F), b141.tcmd_sym(1740), owner=0x8A9)
@@ -1150,6 +1170,47 @@ def suite_m3_2_scriptvm(
         assert ("atom", (1712, (0,))) in vm.calls
         executed_flows.append("screen_lock")
 
+    if "lyrics" in feat_set:
+        res_dir_ly = manifest["applied"]["resources"]
+        ly_entry = next(x for x in res_dir_ly["mutations"] if x["feature"] == "lyrics")
+        ly_open = int(ly_entry["tcmd_atoms"][0])
+        (
+            ly_screen, ly_leave, ly_try_enter, ly_push_inst, ly_skip_np,
+            ly_wheel, ly_exit_np, ly_exit_menu, ly_hold_sel,
+            ly_r_tmo, ly_from_rat, ly_from_spd,
+        ) = range(ly_open + 1, ly_open + 13)
+        assert ly_from_spd == int(ly_entry["tcmd_atoms"][-1]) and len(ly_entry["tcmd_atoms"]) == 13
+        vm = _new_vm()
+        vm.call(ly_open)
+        assert ("method", (0x8A9, 0x74, (ly_screen,))) in vm.calls
+        vm.calls.clear(); vm.call(ly_screen)
+        assert ("atom", (1718, (0x616A,))) in vm.calls and ("atom", (1741, (ly_wheel,))) in vm.calls
+        assert ("method", (0x8A9, 0x68, (3, 0x6F, ly_exit_np))) in vm.calls
+        assert ("method", (0x8A9, 0x68, (3, 0x6E, ly_exit_menu))) in vm.calls
+        assert ("method", (0x8A9, 0x68, (2, 0x6E, 1972))) in vm.calls
+        assert ("method", (0x8A9, 0x77, (ly_leave,))) in vm.calls and ("method", (0x8A9, 0x78, (ly_leave,))) in vm.calls
+        vm.calls.clear(); vm.call(ly_leave)
+        assert ("method", (0x8A9, 0x6D, (9,))) in vm.calls and ("method", (0x8A9, 0x68, (2, 0x6E, 1972))) in vm.calls
+        assert all(("atom", (aid, ())) in vm.calls for aid in (1775, 1802, 1779, 1744))
+        vm.calls.clear(); vm.call(ly_exit_np)
+        assert ("atom", (1720, (1712,))) in vm.calls and ("atom", (1882, (0,))) in vm.calls
+        vm.calls.clear(); vm.call(ly_exit_menu)
+        assert ("atom", (1720, (1712,))) in vm.calls and ("atom", (1712, (0,))) in vm.calls
+        vm.atom_handlers[1900] = lambda *a: 0
+        vm.atom_handlers[ly_try_enter] = lambda *a: 0
+        vm.method_handlers[(0x8A9, 0x7F)] = lambda sel: 1
+        vm.method_handlers[(0x8B9, 0x136)] = lambda: 1
+        vm.calls.clear(); vm.call(ly_from_rat)
+        assert ("method", (0x8B9, 0x116, ())) in vm.calls and ("atom", (1900, ())) in vm.calls
+        vm.method_handlers[(0x8B9, 0x136)] = lambda: 0
+        vm.calls.clear(); vm.call(ly_from_rat)
+        assert ("atom", (ly_try_enter, ())) in vm.calls
+        vm.calls.clear(); vm.call(ly_from_spd)
+        assert ("method", (0x8A9, 0x63, (1901,))) in vm.calls and ("atom", (ly_try_enter, ())) in vm.calls
+        vm.calls.clear(); vm.call(ly_r_tmo)
+        assert ("atom", (1882, (1,))) in vm.calls
+        executed_flows.append("lyrics")
+
     if "up_next" in feat_set:
         res_dir = manifest["applied"]["resources"]
         un_entry = next(x for x in res_dir["mutations"] if x["feature"] == "up_next")
@@ -1369,11 +1430,18 @@ def suite_m3_3_settings_prefs_chain(
     assert em.read8(prefs + 0xB43) == 0x00 and em.read32(syms["g_hold_menu_mode"]) == 0
     assert _sset(0x610B, 0x610D) == 1 and em.read8(prefs + 0xB43) == 0x02
 
-    # Walk all 11 chained modules head-to-tail:
+    # (0b) lyrics (0x6169 -> prefs[0xB22] bit 6 = 0x40: 0=On, 1=Off, preserving display_opts)
+    assert _sget(0x6169) == (1, 0x27A1)
+    assert _sset(0x6169, 0x283F) == 1 and _sget(0x6169) == (1, 0x27A2) and em.read8(prefs + 0xB22) == 0x40
+    assert _sset(0x6169, 0x27A1) == 1 and _sget(0x6169) == (1, 0x27A1) and em.read8(prefs + 0xB22) == 0x00
+
+    # Walk all chained modules head-to-tail:
     # (1) display_opts (0x61BE / 0x61BF -> 0xB22)
     assert _sset(0x61BE, 0x618D) == 1 and _sget(0x61BE) == (1, 0x618D)
     assert _sset(0x61BF, 0x61C2) == 1 and _sget(0x61BF) == (1, 0x61C2)
     assert em.read8(prefs + 0xB22) == 0x03
+    assert _sset(0x6169, 0x283F) == 1 and em.read8(prefs + 0xB22) == 0x43
+    assert _sset(0x6169, 0x283F) == 1 and em.read8(prefs + 0xB22) == 0x03
 
     # (2) bt_accessory (0x61B9 summary; 0x61BA / 0x61BB settable -> 0xB39)
     assert _sset(0x61BA, 0x27A1) == 1 and _sget(0x61BA) == (1, 0x27A1)
@@ -2182,8 +2250,9 @@ def suite_m3_4_queue_backstack_browse_sort(
     eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = 0xFB000001; eu.run(pn_disp)
     assert eu.regs[0] == 0
 
-    # UPN-DUR-1..3: start/stop, 1000m folding >2^32ms, 0x0CFA40 stock + 1000ms UI timer + TrackPlay + ping-pong + UN_OP_LEAVE
-    assert _word(enhanced_osos, _a1g(0x000CFBD8)) == 0xE92D4038
+    # UPN-DUR-1..3: start/stop, 1000m folding >2^32ms, 0x0CFA40 stock (unless lyrics enabled) + 1000ms UI timer + TrackPlay + ping-pong + UN_OP_LEAVE
+    if "lyrics_progress_tick_hook" not in syms:
+        assert _word(enhanced_osos, _a1g(0x000CFBD8)) == 0xE92D4038
     eu, us = _mk_un_1g()
     td1 = eu.alloc(0x100); eu.write32(td1 + 0x5C, 300000); eu.write32(td1 + 0x60, 60000); eu.write32(td1 + 0x64, 240000)
     td2 = eu.alloc(0x100); eu.write32(td2 + 0x5C, 240000)
@@ -2990,13 +3059,17 @@ def suite_m3_6_containers_slices_and_ipepatch(
                 ("stopwatch_solo", ["stopwatch"]),
                 ("screen_lock_solo", ["screen_lock"]),
                 ("stopwatch_screen_lock", ["stopwatch", "screen_lock"]),
+                ("lyrics_solo", ["lyrics"]),
+                ("lyrics_screen_lock", ["lyrics", "screen_lock"]),
             )
             for tag, feats in slices:
                 elf_s, osos_s, man_s = _build_temp_mini1g(tmp_dir, tag, feats)
                 exp_slice_bss = (
                     356 if tag == "stopwatch_solo" else
                     88 if tag == "screen_lock_solo" else
-                    444 if tag == "stopwatch_screen_lock" else None
+                    444 if tag == "stopwatch_screen_lock" else
+                    7248 if tag == "lyrics_solo" else
+                    7336 if tag == "lyrics_screen_lock" else None
                 )
                 _audit_mini1g_elf_and_osos(
                     elf_s,
@@ -3010,6 +3083,13 @@ def suite_m3_6_containers_slices_and_ipepatch(
                 elif tag == "screen_lock_solo":
                     assert int(man_s["sections"]["resource_tail"]) > 0
                     assert int(man_s["sections"]["rodata"]) < 512
+                elif tag == "lyrics_solo":
+                    assert int(man_s["sections"]["resource_tail"]) > 0
+                    assert int(man_s["sections"]["rodata"]) < 1024
+                    ly_s_ok, ly_s_det = verify_lyrics_rom_strict(
+                        osos_s, elf_s, feats, target_name="mini1g", manifest=man_s
+                    )
+                    assert ly_s_ok, f"lyrics_solo LY-ROM failed: {ly_s_det}"
                 slice_count += 1
 
         # 3. /tmp .ipepatch Zero-ROM-Leak Dry-Run
@@ -3168,6 +3248,15 @@ def run_verification(
         details.extend(det)
     else:
         details.append("SKIP [SL-ROM]: Partial feature slice omits screen_lock.")
+
+    if "lyrics" in feat_set:
+        ok, det = verify_lyrics_rom_strict(
+            enhanced_osos, elf_path, list(manifest["features"]), target_name="mini1g", manifest=manifest
+        )
+        all_ok = all_ok and ok
+        details.extend(det)
+    else:
+        details.append("SKIP [LY-ROM]: Partial feature slice omits lyrics.")
 
     ok, det = suite_m3_6_containers_slices_and_ipepatch(
         enhanced_osos, manifest, run_modular_slices=full_40

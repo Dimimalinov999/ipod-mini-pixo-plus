@@ -200,6 +200,7 @@
 #define FW_A_0008E9EC            0x0008E6B8  /* ROM */
 #define FW_A_0008EA68            0x0008E734  /* ROM */
 #define FW_A_0008EAD4            0x0008E7A0  /* ROM */
+#define FW_A_0008EB0C            0x0008E7D8  /* ROM: VFS::seek64 (ADS 1.2: r0=fd, r1=off_lo, r2=off_hi) */
 #define FW_A_0008EB4C            0x0008E818  /* ROM: VFS::unlink_path */
 #define FW_A_0008ECDC            0x0008E9A8  /* ROM */
 #define FW_A_0008FB2C            0x0008F7F8  /* ROM */
@@ -664,6 +665,7 @@
 #define FW_A_0008E9EC            0x0008E9EC  /* ROM */
 #define FW_A_0008EA68            0x0008EA68  /* ROM */
 #define FW_A_0008EAD4            0x0008EAD4  /* ROM */
+#define FW_A_0008EB0C            0x0008EB0C  /* ROM: VFS::seek64 (ADS 1.2: r0=fd, r1=off_lo, r2=off_hi) */
 #define FW_A_0008EB4C            0x0008EB4C  /* ROM: VFS::unlink_path */
 #define FW_A_0008ECDC            0x0008ECDC  /* ROM */
 #define FW_A_0008FB2C            0x0008FB2C  /* ROM */

@@ -402,9 +402,9 @@ def verify_container_and_bounds(
         if _word(enhanced_osos, off) != exp:
             ok = False
             details.append(f"FAIL: CT-1 startup word @0x{off:05X} = 0x{_word(enhanced_osos, off):08X} != 0x{exp:08X}")
-    if b141.BSS_BASE + bss_size >= 0x145365B0:
+    if b141.BSS_BASE + bss_size >= 0x1453A000:
         ok = False
-        details.append(f"FAIL: CT-1 .bss end 0x{b141.BSS_BASE + bss_size:08X} >= heap floor 0x145365B0")
+        details.append(f"FAIL: CT-1 .bss end 0x{b141.BSS_BASE + bss_size:08X} >= heap floor 0x1453A000")
 
     # Verify every kept non-soso entry's 512B pre-header + payload + non-overlap
     base_by_tag_id = {(e.tag, e.entry_id): e for e in base_parsed["entries"] if e.tag not in (b"soso", b"osos", b"ebih", b"hibe")}

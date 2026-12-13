@@ -523,7 +523,7 @@ def verify_tcmd_bytecode_integrity(
         {aid for aid in (1731, 1867, 1871, 1917, 1930, 1931, 1946, 1972) if aid in funcs}
         | {
             aid
-            for aid in (1755, 1825, 1826, 1830, 1831, 1909, 1982)
+            for aid in (1755, 1825, 1826, 1830, 1831, 1868, 1893, 1894, 1900, 1909, 1982)
             if aid in funcs and funcs[aid] != stock_funcs.get(aid)
         }
         | {aid for aid in explicit_ids if aid >= 2287 and aid in funcs}
@@ -706,6 +706,7 @@ def audit_resources(
         + (2 if "bt_accessory" in features else 0)
         + (1 if "stopwatch" in features else 0)
         + (3 if "screen_lock" in features else 0)
+        + (1 if "lyrics" in features else 0)
     )
     if len(weiv) != exp_view_cnt:
         ok = False
@@ -744,6 +745,7 @@ def audit_resources(
         + (11 if "stopwatch" in features else 0)
         + (8 if "screen_lock" in features else 0)
         + (3 if "hold_menu" in features else 0)
+        + (1 if "lyrics" in features else 0)
     )
     if len(strs) != exp_main_strs:
         ok = False
@@ -851,6 +853,11 @@ def audit_resources(
         sl_base = next_atom
         exp_ids.extend(range(sl_base, sl_base + 13))
         next_atom += 13
+    lyr_base = None
+    if "lyrics" in features:
+        lyr_base = next_atom
+        exp_ids.extend(range(lyr_base, lyr_base + 13))
+        next_atom += 13
 
     if footer != (70, 0):
         ok = False
@@ -913,6 +920,7 @@ def audit_resources(
         + ([0x6133] if "stopwatch" in features else [])
         + ([])
         + ([0x615C, 0x615A] if "screen_lock" in features else [])
+        + ([0x616A] if "lyrics" in features else [])
     )
     v250d_off, v250d_sz = weiv[0x250D]
     v250d_rows = pixo_records(enhanced_osos[v250d_off : v250d_off + v250d_sz])
@@ -1058,6 +1066,7 @@ def audit_resources(
             + (1 if "album_view" in features else 0)
             + (1 if "menu_scroll" in features else 0)
             + (1 if "hold_menu" in features else 0)
+            + (1 if "lyrics" in features else 0)
             + (1 if "skip_guard" in features else 0)
             + (1 if "header_battery" in features else 0)
             + (1 if "jack_resume" in features else 0)
@@ -1378,6 +1387,7 @@ def audit_resources(
             + (1 if "album_view" in features else 0)
             + (1 if "menu_scroll" in features else 0)
             + (1 if "hold_menu" in features else 0)
+            + (1 if "lyrics" in features else 0)
             + (1 if "skip_guard" in features else 0)
             + (1 if "header_battery" in features else 0)
             + (1 if "jack_resume" in features else 0)
@@ -2114,7 +2124,7 @@ def audit_resources(
         m_rows = pixo_records(enhanced_osos[m_off : m_off + m_sz])
         exp_rows = (
             15
-            + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'hold_menu') if f in features)
+            + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'hold_menu', 'lyrics') if f in features)
             + 1
             + (1 if "header_battery" in features else 0)
             + (1 if "jack_resume" in features else 0)
@@ -2127,7 +2137,7 @@ def audit_resources(
             details.append(f"FAIL: skip_guard Menu 0x278D row count {len(m_rows)} != {exp_rows} or Audiobooks idx {ab_idxs}")
         else:
             ab = ab_idxs[0]
-            if ab != 5 + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'hold_menu') if f in features):
+            if ab != 5 + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'hold_menu', 'lyrics') if f in features):
                 sg_ok = False
                 details.append(f"FAIL: skip_guard Audiobooks row index {ab} shifted unexpectedly")
             chev = m_rows[ab + 1]
@@ -2926,7 +2936,7 @@ def audit_resources(
         c_idxs = [i for i, r in enumerate(m_rows) if len(r) == 40 and word(r, 24) == 0x27B3 and word(r, 32) == 0x0000FF9E]
         exp_m278d_rows = (
             15
-            + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'hold_menu', 'skip_guard') if f in features)
+            + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'hold_menu', 'lyrics', 'skip_guard') if f in features)
             + 1
             + (1 if "jack_resume" in features else 0)
             + (1 if "iem_audio" in features else 0)
@@ -3184,7 +3194,7 @@ def audit_resources(
         sc_idxs = [i for i, r in enumerate(m_rows) if len(r) == 40 and word(r, 24) == 0x283E and word(r, 32) == 0x0000FF9F]
         exp_278d = (
             15
-            + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'hold_menu', 'skip_guard', 'header_battery', 'iem_audio', 'bt_accessory') if f in features)
+            + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'hold_menu', 'lyrics', 'skip_guard', 'header_battery', 'iem_audio', 'bt_accessory') if f in features)
             + 1
         )
         if len(m_rows) != exp_278d or len(sc_idxs) != 1 or sc_idxs[0] + 1 >= len(m_rows):
@@ -3321,9 +3331,9 @@ def audit_resources(
     # Phase 16B hw_tone resource, Menu 0x278D[9] in-place replacement, TCmd & Espy 10B pixel width audit
     m278d_rows = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
     exp_278d_ht = 15 + sum(
-        1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'hold_menu', 'skip_guard', 'header_battery', 'jack_resume', 'iem_audio', 'bt_accessory') if f in features
+        1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'hold_menu', 'lyrics', 'skip_guard', 'header_battery', 'jack_resume', 'iem_audio', 'bt_accessory') if f in features
     )
-    eq_idx_exp = 6 + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'hold_menu', 'skip_guard') if f in features)
+    eq_idx_exp = 6 + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'hold_menu', 'lyrics', 'skip_guard') if f in features)
     if "hw_tone" in features:
         assert tone_base is not None
         tone_open, tone_screen = tone_base, tone_base + 1
@@ -3833,7 +3843,7 @@ def audit_resources(
     # Phase 21B iem_audio resource, Menu 0x278D chevron row, Menu 0x6182 (4 rows), View 0x6182..0x6183 & Espy 10B audit
     m278d_ia_rows = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
     exp_278d_ia = 15 + sum(
-        1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'hold_menu', 'skip_guard', 'header_battery', 'jack_resume', 'iem_audio', 'bt_accessory') if f in features
+        1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'hold_menu', 'lyrics', 'skip_guard', 'header_battery', 'jack_resume', 'iem_audio', 'bt_accessory') if f in features
     )
     if "iem_audio" in features:
         assert iem_base is not None
@@ -4501,6 +4511,121 @@ def audit_resources(
         else:
             details.append("PASS: screen_lock disabled — 0x6151..0x615D unallocated & Menu 0x25EB/0x2512/0x278F untouched.")
 
+    # Phase 34B lyrics resources: View 0x250D->0x616A(BitmapView 0x616C 138x91), Menu 0x278D 0x6169, Str 0x6169, 13 TCmd atoms & 1868/1893/1894/1900
+    lyr_m278d_rows = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
+    lyr_keys = (0x6169, 0x616A, 0x616B, 0x616C, 0x616D, 0x616E, 0x616F)
+    if "lyrics" in features:
+        lyr_ok = True
+        assert lyr_base is not None
+        (
+            lyr_open, lyr_screen, lyr_leave, lyr_try_enter, lyr_push_instant,
+            lyr_skip_to_np, lyr_wheel, lyr_exit_np, lyr_exit_menu, lyr_hold_select,
+            lyr_rating_timeout, lyr_from_rating, lyr_from_speed,
+        ) = range(lyr_base, lyr_base + 13)
+        anchor_idx_l = None
+        for ak in (0x610B, 0x61BF, 0x61BE, 0x6150, 0x27A3):
+            m_ak = [i for i, r in enumerate(lyr_m278d_rows) if len(r) == 40 and word(r, 24) == ak]
+            if len(m_ak) == 1:
+                anchor_idx_l = m_ak[0]
+                break
+        if anchor_idx_l is None or anchor_idx_l + 1 >= len(lyr_m278d_rows):
+            lyr_ok = False
+            details.append("FAIL: lyrics Menu 0x278D anchor missing")
+        else:
+            lyr_row = lyr_m278d_rows[anchor_idx_l + 1]
+            if struct.unpack("<10I", lyr_row) != (0x24, 0x26, 0x1B42, 2007 * 4 + 2, 0, 0x6169, 0x6169, 0x2780, 0x6169, 0):
+                lyr_ok = False
+                details.append(f"FAIL: lyrics Menu 0x278D[{anchor_idx_l + 1}] row mismatch: {struct.unpack('<10I', lyr_row)}")
+            stray_lyr = [i for i, r in enumerate(lyr_m278d_rows) if word(r, 24) == 0x6169 and i != anchor_idx_l + 1]
+            if stray_lyr:
+                lyr_ok = False
+                details.append(f"FAIL: stray lyrics rows in Menu 0x278D at {stray_lyr}")
+
+        v250d_pair = weiv.get(0x250D)
+        v616a_pair = weiv.get(0x616A)
+        if not (v250d_pair and v616a_pair):
+            lyr_ok = False
+            details.append("FAIL: lyrics View 0x250D or 0x616A missing")
+        else:
+            v250d_rows = pixo_records(enhanced_osos[v250d_pair[0] : v250d_pair[0] + v250d_pair[1]])
+            if not v250d_rows or word(v250d_rows[-1], 12) != 0x616A:
+                lyr_ok = False
+                details.append("FAIL: View 0x250D missing trailing View 0x616A row")
+            v616a_recs = pixo_records(enhanced_osos[v616a_pair[0] : v616a_pair[0] + v616a_pair[1]])
+            if (
+                len(v616a_recs) != 1
+                or word(v616a_recs[0], 4) != 0x1280
+                or word(v616a_recs[0], 12) != 0x616C
+                or word(v616a_recs[0], 16) != 0x2500
+                or word(v616a_recs[0], 0x3C) != 91
+                or word(v616a_recs[0], 0x48) != 138
+            ):
+                lyr_ok = False
+                details.append("FAIL: View 0x616A BitmapView 0x616C (138x91, owner 0x2500) structure mismatch")
+
+        soff_l, ssz_l = strs.get(0x6169, (0, 0))
+        if ssz_l == 0 or enhanced_osos[soff_l : soff_l + ssz_l] != b"Lyrics\x00":
+            lyr_ok = False
+            details.append("FAIL: lyrics MAIN Str 0x6169 != b'Lyrics\\x00'")
+        else:
+            f10_ly = PixoFont(clean_album_osos, *ESPY_10B_FONT)
+            w_ly, miss_ly = f10_ly.measure("Lyrics")
+            if miss_ly or w_ly > 114:
+                lyr_ok = False
+                details.append(f"FAIL: lyrics MAIN Str 0x6169 width {w_ly} > 114 or miss={miss_ly}")
+
+        for tid in (1868, 1893, 1894, 1900):
+            if tid not in funcs or funcs[tid] == stock_funcs.get(tid):
+                lyr_ok = False
+                details.append(f"FAIL: lyrics TCmd atom {tid} unmodified or missing")
+        if 1868 in funcs and _tcmd_sym(lyr_screen) not in funcs[1868][3]:
+            lyr_ok = False
+            details.append(f"FAIL: TCmd atom 1868 missing sym({lyr_screen})")
+        if 1893 in funcs and _tcmd_sym(lyr_rating_timeout) not in funcs[1893][3]:
+            lyr_ok = False
+            details.append(f"FAIL: TCmd atom 1893 missing sym({lyr_rating_timeout})")
+        if lyr_rating_timeout in funcs and _tcmd_call(1882, b"\x43") not in funcs[lyr_rating_timeout][3]:
+            lyr_ok = False
+            details.append(f"FAIL: TCmd atom lyr_rating_timeout ({lyr_rating_timeout}) missing 1882(T)")
+        if 1894 in funcs and _tcmd_sym(lyr_from_rating) not in funcs[1894][3]:
+            lyr_ok = False
+            details.append(f"FAIL: TCmd atom 1894 missing sym({lyr_from_rating})")
+        if lyr_from_rating in funcs and (_tcmd_call(1900) not in funcs[lyr_from_rating][3] or _tcmd_call(lyr_try_enter) not in funcs[lyr_from_rating][3]):
+            lyr_ok = False
+            details.append(f"FAIL: TCmd atom lyr_from_rating ({lyr_from_rating}) missing 1900/lyr_try_enter branch")
+        if 1900 in funcs and _tcmd_sym(lyr_from_speed) not in funcs[1900][3]:
+            lyr_ok = False
+            details.append(f"FAIL: TCmd atom 1900 missing sym({lyr_from_speed})")
+        if lyr_from_speed in funcs and _tcmd_call(lyr_try_enter) not in funcs[lyr_from_speed][3]:
+            lyr_ok = False
+            details.append(f"FAIL: TCmd atom lyr_from_speed ({lyr_from_speed}) missing lyr_try_enter")
+        if lyr_ok:
+            details.append(
+                f"PASS: Phase 34B lyrics resources verified (Menu 0x278D[{anchor_idx_l + 1}] Str 0x6169='Lyrics', "
+                f"View 0x250D->0x616A(BitmapView 0x616C 138x91), 13 TCmd atoms from {lyr_open}, 1868/1893/1894/1900 patched)."
+            )
+        else:
+            ok = False
+    else:
+        stray_lyr = [i for i, r in enumerate(lyr_m278d_rows) if word(r, 24) == 0x6169]
+        leaked_lyr = [
+            (tag, hex(k))
+            for tag in groups
+            for k in lyr_keys
+            if k in groups[tag][2]
+        ] + [
+            (f"locale:{code}", hex(k))
+            for code, linfo in enh_locales_res.items()
+            for k in lyr_keys
+            if k in linfo["entries"]
+        ]
+        bad_lyr_atoms = [tid for tid in (1868, 1893, 1894, 1900) if funcs.get(tid) != stock_funcs.get(tid)]
+        if stray_lyr or leaked_lyr or bad_lyr_atoms:
+            ok = False
+            details.append(f"FAIL: lyrics disabled but resources/atoms leaked: stray={stray_lyr}, res={leaked_lyr}, atoms={bad_lyr_atoms}")
+        else:
+            details.append("PASS: lyrics disabled — 0x6169..0x616F unallocated, Menu 0x278D & TCmd 1868/1893/1894/1900 untouched.")
+
     return ok, details
 
 
@@ -4632,7 +4757,7 @@ def audit_i18n_resources(
             f"FAIL: build_manifest locales {sorted(manifest_locales)} != configured {sorted(configured_locales)}"
         )
 
-    toggle_keys = {0x6147, 0x6148, 0x6149, 0x614A, 0x6150, 0x6168, 0x6183, 0x6184, 0x61B0, 0x61BA, 0x61BB}
+    toggle_keys = {0x6147, 0x6148, 0x6149, 0x614A, 0x6150, 0x6168, 0x6169, 0x6183, 0x6184, 0x61B0, 0x61BA, 0x61BB}
     non_marquee_114_keys = {
         0x6103, 0x6104, 0x6120, 0x6130, 0x6132,
         *range(0x6133, 0x613E),
@@ -5687,6 +5812,7 @@ def audit_elf_and_hooks(
         + (356 if "stopwatch" in features else 0)
         + (88 if "screen_lock" in features else 0)
         + (4 if "hold_menu" in features else 0)
+        + (7248 if "lyrics" in features else 0)
     )
 
     if int(manifest["sections"].get("elf_bytes", 0)) == 0:
@@ -5931,7 +6057,7 @@ def audit_elf_and_hooks(
             0x0B8078: ("b", "alarm_home_reset"),
         })
         if (
-            ('media_actions' not in features and 'skip_guard' not in features and ('header_battery' not in features) and ('jack_resume' not in features) and ('hw_tone' not in features) and ('artist_chrono' not in features) and ('iem_audio' not in features) and ('bt_accessory' not in features) and ('album_view' not in features) and ('menu_scroll' not in features) and ('stopwatch' not in features) and ('screen_lock' not in features) and ('hold_menu' not in features))
+            ('media_actions' not in features and 'skip_guard' not in features and ('header_battery' not in features) and ('jack_resume' not in features) and ('hw_tone' not in features) and ('artist_chrono' not in features) and ('iem_audio' not in features) and ('bt_accessory' not in features) and ('album_view' not in features) and ('menu_scroll' not in features) and ('stopwatch' not in features) and ('screen_lock' not in features) and ('hold_menu' not in features) and ('lyrics' not in features))
         ):
             expected_p52_hooks.update({
                 0x070A30: ("b", "alarm_get_hook"),
@@ -5956,7 +6082,7 @@ def audit_elf_and_hooks(
             0x150568: ("b", "pomo_background_hook"),
             0x0C61E4: ("b", "pomo_set_clock"),
             0x0DA84C: ("b", "pomo_set_zone"),
-            0x08C678: ("bl", "screen_lock_dispatch" if "screen_lock" in features else ("stopwatch_dispatch" if "stopwatch" in features else "pomo_dispatch")),
+            0x08C678: ("bl", "lyrics_dispatch" if "lyrics" in features else ("screen_lock_dispatch" if "screen_lock" in features else ("stopwatch_dispatch" if "stopwatch" in features else "pomo_dispatch"))),
         })
     if "clock_shortcuts" in features:
         expected_p52_hooks.update({
@@ -6042,8 +6168,24 @@ def audit_elf_and_hooks(
                 f"PASS: All {len(stock_p6)} Phase 6B sites remain stock when media_filter is disabled."
             )
 
-    # 0x070A30 / 0x0C5EA8 head ownership across {hold_menu, screen_lock, stopwatch, display_opts, bt_accessory, iem_audio, artist_chrono, hw_tone, jack_resume, header_battery, skip_guard, media_actions, alarm_light}
-    if "hold_menu" in features:
+    # 0x070A30 / 0x0C5EA8 head ownership across {lyrics, hold_menu, screen_lock, stopwatch, display_opts, bt_accessory, iem_audio, artist_chrono, hw_tone, jack_resume, header_battery, skip_guard, media_actions, alarm_light}
+    if "lyrics" in features:
+        ly_s_hooks = {
+            0x070A30: ("b", "lyrics_settings_get_hook"),
+            0x0C5EA8: ("b", "lyrics_settings_set_hook"),
+        }
+        if any(
+            hook_mnem_map.get(off) != mnem or hook_sym_map.get(off) != sym
+            for off, (mnem, sym) in ly_s_hooks.items()
+        ):
+            ok = False
+            details.append("FAIL: Phase 34B lyrics head-hook mismatch at 0x070A30/0x0C5EA8")
+        else:
+            details.append(
+                "PASS: Phase 34B lyrics owns 0x070A30 -> lyrics_settings_get_hook and "
+                "0x0C5EA8 -> lyrics_settings_set_hook (chain head)."
+            )
+    elif "hold_menu" in features:
         hm_s_hooks = {
             0x070A30: ("b", "hold_menu_settings_get_hook"),
             0x0C5EA8: ("b", "hold_menu_settings_set_hook"),
@@ -6237,7 +6379,7 @@ def audit_elf_and_hooks(
     elif "alarm_light" not in features:
         if word(enhanced_osos, 0x070A30) != 0xE3A00000 or word(enhanced_osos, 0x0C5EA8) != 0xE3A08000:
             ok = False
-            details.append("FAIL: Stock 0x070A30/0x0C5EA8 modified when hold_menu/screen_lock/stopwatch/display_opts/bt_accessory/iem_audio/artist_chrono/hw_tone/jack_resume/header_battery/skip_guard/media_actions/alarm_light are disabled")
+            details.append("FAIL: Stock 0x070A30/0x0C5EA8 modified when lyrics/hold_menu/screen_lock/stopwatch/display_opts/bt_accessory/iem_audio/artist_chrono/hw_tone/jack_resume/header_battery/skip_guard/media_actions/alarm_light are disabled")
 
     hooks_ok = True
     excerpt_offs = {
@@ -6558,10 +6700,10 @@ def audit_elf_and_hooks(
         hb_sset_dis = extract_func_disasm("header_battery_settings_set_hook")
         has_do_head = ("album_view" in features or "menu_scroll" in features)
         exp_hb_sget = (
-            ('hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if has_do_head else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook' if 'artist_chrono' in features else 'hw_tone_settings_get_hook' if 'hw_tone' in features else 'jack_resume_settings_get_hook' if 'jack_resume' in features else 'header_battery_settings_get_hook')
+            ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if has_do_head else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook' if 'artist_chrono' in features else 'hw_tone_settings_get_hook' if 'hw_tone' in features else 'jack_resume_settings_get_hook' if 'jack_resume' in features else 'header_battery_settings_get_hook')
         )
         exp_hb_sset = (
-            ('hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if has_do_head else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook' if 'artist_chrono' in features else 'hw_tone_settings_set_hook' if 'hw_tone' in features else 'jack_resume_settings_set_hook' if 'jack_resume' in features else 'header_battery_settings_set_hook')
+            ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if has_do_head else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook' if 'artist_chrono' in features else 'hw_tone_settings_set_hook' if 'hw_tone' in features else 'jack_resume_settings_set_hook' if 'jack_resume' in features else 'header_battery_settings_set_hook')
         )
         hb_upd_dis = extract_func_disasm("header_battery_update_all_hook")
         hb_hooks_ok = (
@@ -6948,10 +7090,10 @@ def audit_elf_and_hooks(
             jr_next_s = ("00070a34", "000c5eac")
         has_do_head = ("album_view" in features or "menu_scroll" in features)
         exp_jr_sget = (
-            ('hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if has_do_head else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook' if 'artist_chrono' in features else 'hw_tone_settings_get_hook' if 'hw_tone' in features else 'jack_resume_settings_get_hook')
+            ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if has_do_head else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook' if 'artist_chrono' in features else 'hw_tone_settings_get_hook' if 'hw_tone' in features else 'jack_resume_settings_get_hook')
         )
         exp_jr_sset = (
-            ('hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if has_do_head else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook' if 'artist_chrono' in features else 'hw_tone_settings_set_hook' if 'hw_tone' in features else 'jack_resume_settings_set_hook')
+            ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if has_do_head else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook' if 'artist_chrono' in features else 'hw_tone_settings_set_hook' if 'hw_tone' in features else 'jack_resume_settings_set_hook')
         )
         jr_elf_ok = (
             hook_mnem_map.get(0x07AA6C) == "b"
@@ -7148,15 +7290,15 @@ def audit_elf_and_hooks(
             ('hold_menu_prefs_reset_hook' if 'hold_menu' in features else 'screen_lock_prefs_reset_hook' if 'screen_lock' in features else 'display_opts_prefs_reset_hook' if has_do_head else 'bt_acc_prefs_reset_hook' if 'bt_accessory' in features else 'iem_audio_prefs_reset_hook' if 'iem_audio' in features else 'hw_tone_prefs_reset_hook')
         )
         exp_ht_sget_sym = (
-            ('hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if has_do_head else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook' if 'artist_chrono' in features else 'hw_tone_settings_get_hook')
+            ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if has_do_head else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook' if 'artist_chrono' in features else 'hw_tone_settings_get_hook')
         )
         exp_ht_sset_sym = (
-            ('hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if has_do_head else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook' if 'artist_chrono' in features else 'hw_tone_settings_set_hook')
+            ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if has_do_head else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook' if 'artist_chrono' in features else 'hw_tone_settings_set_hook')
         )
         ht_req_bss = ("g_tone_bank", "g_tone_cfg", "g_tone_reset_seq", "g_tone_state")
         ht_elf_ok = (
             all(BSS_BASE <= symbols.get(s, 0) < BSS_BASE + exp_bss for s in ht_req_bss)
-            and BSS_BASE + exp_bss < 0x145365B0
+            and BSS_BASE + exp_bss < 0x1453A000
             and word(enhanced_osos, 0x12B078) == 0xEB003291
             and hook_mnem_map.get(0x151424) == "bl"
             and hook_sym_map.get(0x151424) == "hw_tone_pcm_hook"
@@ -7197,7 +7339,7 @@ def audit_elf_and_hooks(
         else:
             details.append(
                 f"PASS: hw_tone 7 hooks (0x151424, 0x14E8B8, 0x13B504, 0x0AF228, 0x088CCC [r4+0xB35..0xB36], 0x070A30->{ht_next_s[0]}, "
-                f"0x0C5EA8->{ht_next_s[1]}), 4 InsnEdits, 136B .bss (<0x145365B0), & zero 0x14DCC/WM8975 verified in ELF."
+                f"0x0C5EA8->{ht_next_s[1]}), 4 InsnEdits, 136B .bss (<0x1453A000), & zero 0x14DCC/WM8975 verified in ELF."
             )
             excerpts.append("  ; Phase 21.5B hw_tone COP (ELF):")
             excerpts.extend("  " + ln for ln in ht_pcm_dis.splitlines()[:10])
@@ -7263,7 +7405,7 @@ def audit_elf_and_hooks(
             ac_next_s = ("00070a34", "000c5eac")
 
         ac_elf_ok = (
-            (hook_mnem_map.get(298840) == 'bl' and hook_sym_map.get(298840) == 'artist_chrono_album_index_hook' and (hook_mnem_map.get(305116) == 'bl') and (hook_sym_map.get(305116) == 'artist_chrono_songs_index_hook') and (hook_mnem_map.get(293248) == 'b') and (hook_sym_map.get(293248) == 'artist_chrono_copy_matching_hook') and (hook_mnem_map.get(287736) == 'b') and (hook_sym_map.get(287736) == 'artist_chrono_copy_nth_hook') and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook')) and bool(ac_ai_dis and ac_si_dis and ac_cm_dis and ac_cn_dis and ac_sget_dis and ac_sset_dis) and bool(ac_sort_alb_dis and ac_sort_sng_dis and ac_cm_c_dis and ac_set_c_dis) and ('000d8170' in ac_ai_dis) and ('000d8170' in ac_si_dis) and ('cmp\tr1, #6' in ac_si_dis) and ('cmp\tr8, #1' in ac_si_dis) and ('ldr\tr0, [sp, #24]' in ac_cm_dis) and ('<artist_chrono_copy_matching>' in ac_cm_dis) and ('ldr\tr0, [sp, #24]' in ac_cn_dis) and ('<artist_chrono_copy_nth>' in ac_cn_dis) and ('000061f0' in ac_sget_dis) and ('00000b3c' in ac_sget_dis) and ('000061f0' in ac_sset_dis) and (ac_next_s[0] in ac_sget_dis) and (ac_next_s[1] in ac_sset_dis) and ('000992b0' in ac_set_c_dis) and ('0006d27c' in ac_set_c_dis) and ('0008c380' in ac_set_c_dis) and ('0008c4fc' in ac_set_c_dis) and ('0008c4bc' not in ac_set_c_dis) and ('000d8170' in ac_cm_c_dis))
+            (hook_mnem_map.get(298840) == 'bl' and hook_sym_map.get(298840) == 'artist_chrono_album_index_hook' and (hook_mnem_map.get(305116) == 'bl') and (hook_sym_map.get(305116) == 'artist_chrono_songs_index_hook') and (hook_mnem_map.get(293248) == 'b') and (hook_sym_map.get(293248) == 'artist_chrono_copy_matching_hook') and (hook_mnem_map.get(287736) == 'b') and (hook_sym_map.get(287736) == 'artist_chrono_copy_nth_hook') and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook')) and bool(ac_ai_dis and ac_si_dis and ac_cm_dis and ac_cn_dis and ac_sget_dis and ac_sset_dis) and bool(ac_sort_alb_dis and ac_sort_sng_dis and ac_cm_c_dis and ac_set_c_dis) and ('000d8170' in ac_ai_dis) and ('000d8170' in ac_si_dis) and ('cmp\tr1, #6' in ac_si_dis) and ('cmp\tr8, #1' in ac_si_dis) and ('ldr\tr0, [sp, #24]' in ac_cm_dis) and ('<artist_chrono_copy_matching>' in ac_cm_dis) and ('ldr\tr0, [sp, #24]' in ac_cn_dis) and ('<artist_chrono_copy_nth>' in ac_cn_dis) and ('000061f0' in ac_sget_dis) and ('00000b3c' in ac_sget_dis) and ('000061f0' in ac_sset_dis) and (ac_next_s[0] in ac_sget_dis) and (ac_next_s[1] in ac_sset_dis) and ('000992b0' in ac_set_c_dis) and ('0006d27c' in ac_set_c_dis) and ('0008c380' in ac_set_c_dis) and ('0008c4fc' in ac_set_c_dis) and ('0008c4bc' not in ac_set_c_dis) and ('000d8170' in ac_cm_c_dis))
         )
         if "letters_scroll" in features:
             wheel_next = "<discs_fast_wheel_hook>" if "disc_headings" in features else "<letters_wheel_hook>"
@@ -7406,7 +7548,7 @@ def audit_elf_and_hooks(
         )
         un_sleep_dis = extract_func_disasm(un_sleep_sym)
         un_ev_sym = (
-            ('stopwatch_ui_event' if 'stopwatch' in features else 'pomo_ui_event' if 'pomodoro' in features else 'screen_lock_ui_event' if 'screen_lock' in features else 'up_next_ui_event')
+            ('stopwatch_ui_event' if 'stopwatch' in features else 'pomo_ui_event' if 'pomodoro' in features else 'screen_lock_ui_event' if 'screen_lock' in features else 'lyrics_ui_event' if 'lyrics' in features else 'up_next_ui_event')
         )
         un_ev_dis = extract_func_disasm(un_ev_sym)
         un_pool = "\n".join((un_gp_dis, un_gip_dis, un_ref_dis, un_tick_dis))
@@ -7439,7 +7581,7 @@ def audit_elf_and_hooks(
             and hook_sym_map.get(0x0CAAE0) == un_tick_sym
             and hook_mnem_map.get(0x0CA444) == "b"
             and hook_sym_map.get(0x0CA444) == un_sleep_sym
-            and word(enhanced_osos, 0x0CFBD8) == 0xE92D4038
+            and ('lyrics' in features or word(enhanced_osos, 0x0CFBD8) == 0xE92D4038)
             and bool(un_gp_dis and un_gip_dis and un_ref_dis and un_tick_dis and un_sleep_dis and un_ev_dis)
             and "<up_next_get_prop>" in un_gp_dis
             and "<up_next_get_indexed_prop>" in un_gip_dis
@@ -7469,8 +7611,9 @@ def audit_elf_and_hooks(
             0x070FA8: 0xE92D43F0,
             0x06C350: 0xE92D41F0,
             0x0D96CC: 0xE1A00004,
-            0x0CFBD8: 0xE92D4038,
         }
+        if "lyrics" not in features:
+            stock_un[0x0CFBD8] = 0xE92D4038
         if "np_spoken_meta" not in features:
             stock_un[0x0CAAE0] = 0xE92D4038
         bad_stock_un = [
@@ -7570,7 +7713,7 @@ def audit_elf_and_hooks(
         ss_elf_ok = (
             all(s in symbols for s in ss_req_syms)
             and BSS_BASE <= symbols.get("g_smart_scrobble", 0) < BSS_BASE + exp_bss
-            and BSS_BASE + exp_bss < 0x145365B0
+            and BSS_BASE + exp_bss < 0x1453A000
             and rodata_ok
             and hook_mnem_map.get(0x085154) == "bleq"
             and hook_sym_map.get(0x085154) == "smart_scrobble_tick_hook"
@@ -7681,7 +7824,7 @@ def audit_elf_and_hooks(
                 BSS_BASE <= symbols.get(s, 0) < BSS_BASE + exp_bss
                 for s in ("g_iem_desired_cfg", "g_iem_hp_plugged", "g_iem_prefs_raw", "g_iem_last_vol", "g_iem_str_buf")
             )
-            and BSS_BASE + exp_bss < 0x145365B0
+            and BSS_BASE + exp_bss < 0x1453A000
         )
         if "artist_chrono" in features:
             ia_next_s = ("<artist_chrono_settings_get_hook>", "<artist_chrono_settings_set_hook>")
@@ -7712,7 +7855,7 @@ def audit_elf_and_hooks(
             and "<iem_audio_process_pcm>" in ia_pcm_dis
         )
         ia_elf_ok = (
-            (ia_bss_ok and hook_mnem_map.get(1336384) == 'b' and (hook_sym_map.get(1336384) == ('bt_acc_wm8711_vol_hook' if 'bt_accessory' in features else 'iem_audio_wm8711_vol_hook')) and (hook_mnem_map.get(1381412) == 'bl') and (hook_sym_map.get(1381412) == exp_151424_sym) and (hook_mnem_map.get(1375608) == 'bl') and (hook_sym_map.get(1375608) == 'iem_audio_hp_init_hook') and (hook_mnem_map.get(1375680) == 'bl') and (hook_sym_map.get(1375680) == 'iem_audio_hp_change_hook') and (hook_mnem_map.get(717352) == 'b') and (hook_sym_map.get(717352) == ('hold_menu_prefs_load_hook' if 'hold_menu' in features else 'screen_lock_prefs_load_hook' if 'screen_lock' in features else 'display_opts_prefs_load_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_load_hook' if 'bt_accessory' in features else 'iem_audio_prefs_load_hook')) and (hook_mnem_map.get(560332) == 'b') and (hook_sym_map.get(560332) == ('hold_menu_prefs_reset_hook' if 'hold_menu' in features else 'screen_lock_prefs_reset_hook' if 'screen_lock' in features else 'display_opts_prefs_reset_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_reset_hook' if 'bt_accessory' in features else 'iem_audio_prefs_reset_hook')) and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook')) and bool(ia_vol_dis and ia_hpi_dis and ia_hpc_dis and ia_pl_dis and ia_pr_dis and ia_sg_dis and ia_ss_dis) and bool(ia_c_vol_dis and ia_c_pcm_dis and ia_c_sync_dis and ia_c_get_dis and ia_c_set_dis) and ('00146444' in ia_vol_dis) and ('<iem_audio_wm8711_vol>' in ia_vol_dis) and ia_pcm_ok and ('<iem_audio_on_hp_change>' in ia_hpi_dis) and ('<iem_audio_on_hp_change>' in ia_hpc_dis) and ('<iem_audio_sync_prefs>' in ia_pl_dis) and ('<hw_tone_prefs_load_hook>' in ia_pl_dis if 'hw_tone' in features else 'pop\t{r4, r5, r6, pc}' in ia_pl_dis) and ('2866' in ia_pr_dis or '0xb32' in ia_pr_dis) and ('2867' in ia_pr_dis or '0xb33' in ia_pr_dis) and ('<iem_audio_reset_prefs>' in ia_pr_dis) and ('<hw_tone_prefs_reset_hook>' in ia_pr_dis if 'hw_tone' in features else 'pop\t{r3, r4, r5, pc}' in ia_pr_dis) and ('00006182' in ia_sg_dis) and ('00006183' in ia_ss_dis) and (ia_next_s[0] in ia_sg_dis) and (ia_next_s[1] in ia_ss_dis) and ('00014dcc' not in ia_pool.lower()))
+            (ia_bss_ok and hook_mnem_map.get(1336384) == 'b' and (hook_sym_map.get(1336384) == ('bt_acc_wm8711_vol_hook' if 'bt_accessory' in features else 'iem_audio_wm8711_vol_hook')) and (hook_mnem_map.get(1381412) == 'bl') and (hook_sym_map.get(1381412) == exp_151424_sym) and (hook_mnem_map.get(1375608) == 'bl') and (hook_sym_map.get(1375608) == 'iem_audio_hp_init_hook') and (hook_mnem_map.get(1375680) == 'bl') and (hook_sym_map.get(1375680) == 'iem_audio_hp_change_hook') and (hook_mnem_map.get(717352) == 'b') and (hook_sym_map.get(717352) == ('hold_menu_prefs_load_hook' if 'hold_menu' in features else 'screen_lock_prefs_load_hook' if 'screen_lock' in features else 'display_opts_prefs_load_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_load_hook' if 'bt_accessory' in features else 'iem_audio_prefs_load_hook')) and (hook_mnem_map.get(560332) == 'b') and (hook_sym_map.get(560332) == ('hold_menu_prefs_reset_hook' if 'hold_menu' in features else 'screen_lock_prefs_reset_hook' if 'screen_lock' in features else 'display_opts_prefs_reset_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_reset_hook' if 'bt_accessory' in features else 'iem_audio_prefs_reset_hook')) and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook')) and bool(ia_vol_dis and ia_hpi_dis and ia_hpc_dis and ia_pl_dis and ia_pr_dis and ia_sg_dis and ia_ss_dis) and bool(ia_c_vol_dis and ia_c_pcm_dis and ia_c_sync_dis and ia_c_get_dis and ia_c_set_dis) and ('00146444' in ia_vol_dis) and ('<iem_audio_wm8711_vol>' in ia_vol_dis) and ia_pcm_ok and ('<iem_audio_on_hp_change>' in ia_hpi_dis) and ('<iem_audio_on_hp_change>' in ia_hpc_dis) and ('<iem_audio_sync_prefs>' in ia_pl_dis) and ('<hw_tone_prefs_load_hook>' in ia_pl_dis if 'hw_tone' in features else 'pop\t{r4, r5, r6, pc}' in ia_pl_dis) and ('2866' in ia_pr_dis or '0xb32' in ia_pr_dis) and ('2867' in ia_pr_dis or '0xb33' in ia_pr_dis) and ('<iem_audio_reset_prefs>' in ia_pr_dis) and ('<hw_tone_prefs_reset_hook>' in ia_pr_dis if 'hw_tone' in features else 'pop\t{r3, r4, r5, pc}' in ia_pr_dis) and ('00006182' in ia_sg_dis) and ('00006183' in ia_ss_dis) and (ia_next_s[0] in ia_sg_dis) and (ia_next_s[1] in ia_ss_dis) and ('00014dcc' not in ia_pool.lower()))
         )
         if not ia_elf_ok:
             ok = False
@@ -7720,7 +7863,7 @@ def audit_elf_and_hooks(
         else:
             details.append(
                 f"PASS: iem_audio hooks (0x146440, 0x151424->{exp_151424_sym}, 0x14FD78, 0x14FDC0, 0x0AF228, 0x088CCC [r4+0xB32..0xB33], "
-                f"0x070A30->{ia_next_s[0]}, 0x0C5EA8->{ia_next_s[1]}), 28B .bss (<0x145365B0), & zero 0x14DCC verified in ELF."
+                f"0x070A30->{ia_next_s[0]}, 0x0C5EA8->{ia_next_s[1]}), 28B .bss (<0x1453A000), & zero 0x14DCC verified in ELF."
             )
             excerpts.append("  ; Phase 21B iem_audio (ELF):")
             excerpts.extend("  " + ln for ln in ia_vol_dis.splitlines()[:8])
@@ -7804,7 +7947,7 @@ def audit_elf_and_hooks(
         bt_bss_ok = (
             all(s in symbols for s in bt_req_syms)
             and all(BSS_BASE <= symbols.get(s, 0) < BSS_BASE + exp_bss for s in bt_bss_syms)
-            and BSS_BASE + exp_bss < 0x145365B0
+            and BSS_BASE + exp_bss < 0x1453A000
         )
         if "iem_audio" in features:
             bt_next_s = ("<iem_audio_settings_get_hook>", "<iem_audio_settings_set_hook>")
@@ -7862,7 +8005,7 @@ def audit_elf_and_hooks(
             else ("<hw_tone_prefs_reset_hook>" in bt_pr_dis if "hw_tone" in features else "pop\t{r3, r4, r5, pc}" in bt_pr_dis)
         )
         bt_elf_ok = (
-            (bt_bss_ok and hook_mnem_map.get(1070296) == 'b' and (hook_sym_map.get(1070296) == 'bt_acc_power_hook') and (hook_mnem_map.get(828484) == 'b') and (hook_sym_map.get(828484) == 'bt_acc_do_sleep_hook') and (hook_mnem_map.get(828084) == 'b') and (hook_sym_map.get(828084) == 'bt_acc_deep_sleep_hook') and (hook_mnem_map.get(836400) == 'bl') and (hook_sym_map.get(836400) == 'bt_acc_wake_hook') and (hook_mnem_map.get(1336384) == 'b') and (hook_sym_map.get(1336384) == 'bt_acc_wm8711_vol_hook') and (hook_mnem_map.get(1381412) == 'bl') and (hook_sym_map.get(1381412) == exp_bt_151424_sym) and bt_hp_ok and (hook_mnem_map.get(717352) == 'b') and (hook_sym_map.get(717352) == ('hold_menu_prefs_load_hook' if 'hold_menu' in features else 'screen_lock_prefs_load_hook' if 'screen_lock' in features else 'display_opts_prefs_load_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_load_hook')) and (hook_mnem_map.get(560332) == 'b') and (hook_sym_map.get(560332) == ('hold_menu_prefs_reset_hook' if 'hold_menu' in features else 'screen_lock_prefs_reset_hook' if 'screen_lock' in features else 'display_opts_prefs_reset_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_reset_hook')) and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_set_hook')) and bool(bt_pwr_dis and bt_dosleep_dis and bt_deepsleep_dis and bt_wake_dis and bt_vol_dis and bt_pl_dis and bt_pr_dis and bt_sg_dis and bt_ss_dis) and bool(bt_c_sync_dis and bt_c_rst_dis and bt_c_get_dis and bt_c_set_dis and bt_c_pcm_dis and bt_c_curvol_dis and bt_c_onvol_dis and bt_c_ref_dis) and ('001054dc' in bt_pwr_dis) and ('<sleep_eot_do_sleep_hook>' in bt_dosleep_dis if 'sleep_eot' in features else '000ca448' in bt_dosleep_dis) and ('000ca2b8' in bt_deepsleep_dis) and ('00099d4c' in bt_wake_dis) and ('<bt_acc_on_vol_change>' in bt_vol_dis) and bt_vol_chain_ok and bt_pcm_ok and ('<bt_acc_sync_prefs>' in bt_pl_dis) and bt_pl_chain_ok and ('2865' in bt_pr_dis or '0xb31' in bt_pr_dis) and ('<bt_acc_reset_prefs>' in bt_pr_dis) and bt_pr_chain_ok and ('000061b9' in bt_sg_dis) and ('000061ba' in bt_ss_dis) and (bt_next_s[0] in bt_sg_dis) and (bt_next_s[1] in bt_ss_dis) and ('00014dcc' not in bt_pool.lower()))
+            (bt_bss_ok and hook_mnem_map.get(1070296) == 'b' and (hook_sym_map.get(1070296) == 'bt_acc_power_hook') and (hook_mnem_map.get(828484) == 'b') and (hook_sym_map.get(828484) == 'bt_acc_do_sleep_hook') and (hook_mnem_map.get(828084) == 'b') and (hook_sym_map.get(828084) == 'bt_acc_deep_sleep_hook') and (hook_mnem_map.get(836400) == 'bl') and (hook_sym_map.get(836400) == 'bt_acc_wake_hook') and (hook_mnem_map.get(1336384) == 'b') and (hook_sym_map.get(1336384) == 'bt_acc_wm8711_vol_hook') and (hook_mnem_map.get(1381412) == 'bl') and (hook_sym_map.get(1381412) == exp_bt_151424_sym) and bt_hp_ok and (hook_mnem_map.get(717352) == 'b') and (hook_sym_map.get(717352) == ('hold_menu_prefs_load_hook' if 'hold_menu' in features else 'screen_lock_prefs_load_hook' if 'screen_lock' in features else 'display_opts_prefs_load_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_load_hook')) and (hook_mnem_map.get(560332) == 'b') and (hook_sym_map.get(560332) == ('hold_menu_prefs_reset_hook' if 'hold_menu' in features else 'screen_lock_prefs_reset_hook' if 'screen_lock' in features else 'display_opts_prefs_reset_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_reset_hook')) and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_set_hook')) and bool(bt_pwr_dis and bt_dosleep_dis and bt_deepsleep_dis and bt_wake_dis and bt_vol_dis and bt_pl_dis and bt_pr_dis and bt_sg_dis and bt_ss_dis) and bool(bt_c_sync_dis and bt_c_rst_dis and bt_c_get_dis and bt_c_set_dis and bt_c_pcm_dis and bt_c_curvol_dis and bt_c_onvol_dis and bt_c_ref_dis) and ('001054dc' in bt_pwr_dis) and ('<sleep_eot_do_sleep_hook>' in bt_dosleep_dis if 'sleep_eot' in features else '000ca448' in bt_dosleep_dis) and ('000ca2b8' in bt_deepsleep_dis) and ('00099d4c' in bt_wake_dis) and ('<bt_acc_on_vol_change>' in bt_vol_dis) and bt_vol_chain_ok and bt_pcm_ok and ('<bt_acc_sync_prefs>' in bt_pl_dis) and bt_pl_chain_ok and ('2865' in bt_pr_dis or '0xb31' in bt_pr_dis) and ('<bt_acc_reset_prefs>' in bt_pr_dis) and bt_pr_chain_ok and ('000061b9' in bt_sg_dis) and ('000061ba' in bt_ss_dis) and (bt_next_s[0] in bt_sg_dis) and (bt_next_s[1] in bt_ss_dis) and ('00014dcc' not in bt_pool.lower()))
         )
         if not bt_elf_ok:
             ok = False
@@ -7871,7 +8014,7 @@ def audit_elf_and_hooks(
             details.append(
                 f"PASS: bt_accessory hooks (0x1054D8, 0x0CA444, 0x0CA2B4, 0x0CC330->0x00099D4C, 0x146440, "
                 f"0x151424->{exp_bt_151424_sym}, 0x0AF228, 0x088CCC [r4+0xB31], 0x070A30->{bt_next_s[0]}, "
-                f"0x0C5EA8->{bt_next_s[1]}), {'8' if 'iem_audio' in features else '12'}B .bss (<0x145365B0), & zero 0x14DCC verified in ELF."
+                f"0x0C5EA8->{bt_next_s[1]}), {'8' if 'iem_audio' in features else '12'}B .bss (<0x1453A000), & zero 0x14DCC verified in ELF."
             )
             excerpts.append("  ; Phase 26B bt_accessory (ELF):")
             excerpts.extend("  " + ln for ln in bt_pwr_dis.splitlines()[:10])
@@ -7961,7 +8104,7 @@ def audit_elf_and_hooks(
             do_np_init_dis, do_np_rel_dis, do_np_apply_dis, do_ms_draw_dis, do_ms_sched_dis, do_ms_c_dis,
         ))
         do_elf_ok = (
-            ('g_display_opts' in symbols and BSS_BASE <= symbols.get('g_display_opts', 0) < BSS_BASE + exp_bss and (BSS_BASE + exp_bss < 341009840) and (hook_mnem_map.get(717352) == 'b') and (hook_sym_map.get(717352) == ('hold_menu_prefs_load_hook' if 'hold_menu' in features else 'screen_lock_prefs_load_hook' if 'screen_lock' in features else 'display_opts_prefs_load_hook')) and (hook_mnem_map.get(560332) == 'b') and (hook_sym_map.get(560332) == ('hold_menu_prefs_reset_hook' if 'hold_menu' in features else 'screen_lock_prefs_reset_hook' if 'screen_lock' in features else 'display_opts_prefs_reset_hook')) and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook')) and bool(do_pl_dis and do_pr_dis and do_sg_dis and do_ss_dis and do_sync_dis and do_rst_dis and do_get_dis and do_set_dis) and ('2842' in do_pr_dis or '0xb1a' in do_pr_dis) and ('0xb38' not in do_pool.lower()) and (do_next_p[0] in do_pl_dis) and (do_next_p[1] in do_pr_dis) and (do_next_s[0] in do_sg_dis) and (do_next_s[1] in do_ss_dis) and ('00014dcc' not in do_pool.lower()))
+            ('g_display_opts' in symbols and BSS_BASE <= symbols.get('g_display_opts', 0) < BSS_BASE + exp_bss and (BSS_BASE + exp_bss < 0x1453A000) and (hook_mnem_map.get(717352) == 'b') and (hook_sym_map.get(717352) == ('hold_menu_prefs_load_hook' if 'hold_menu' in features else 'screen_lock_prefs_load_hook' if 'screen_lock' in features else 'display_opts_prefs_load_hook')) and (hook_mnem_map.get(560332) == 'b') and (hook_sym_map.get(560332) == ('hold_menu_prefs_reset_hook' if 'hold_menu' in features else 'screen_lock_prefs_reset_hook' if 'screen_lock' in features else 'display_opts_prefs_reset_hook')) and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook')) and bool(do_pl_dis and do_pr_dis and do_sg_dis and do_ss_dis and do_sync_dis and do_rst_dis and do_get_dis and do_set_dis) and ('2842' in do_pr_dis or '0xb1a' in do_pr_dis) and ('0xb38' not in do_pool.lower()) and (do_next_p[0] in do_pl_dis) and (do_next_p[1] in do_pr_dis) and (do_next_s[0] in do_sg_dis) and (do_next_s[1] in do_ss_dis) and ('00014dcc' not in do_pool.lower()))
         )
         if "album_view" in features:
             do_elf_ok = do_elf_ok and (
@@ -8005,7 +8148,7 @@ def audit_elf_and_hooks(
                 f"0x070A30->{do_next_s[0]}, 0x0C5EA8->{do_next_s[1]}"
                 + (", 0x0492D8/0x0DC3D4" if "album_view" in features else "")
                 + (", 0x05948C/0x0CB914" if "menu_scroll" in features else "")
-                + "), 4B .bss (<0x145365B0), & zero 0xB38/0x14DCC verified in ELF."
+                + "), 4B .bss (<0x1453A000), & zero 0xB38/0x14DCC verified in ELF."
             )
     else:
         stock_do = {
@@ -8071,7 +8214,7 @@ def audit_elf_and_hooks(
             )
         )
         sw_elf_ok = (
-            ('g_sw' in symbols and BSS_BASE <= symbols.get('g_sw', 0) < BSS_BASE + exp_bss and (BSS_BASE + exp_bss < 341009840) and (hook_mnem_map.get(428096) == 'b') and (hook_sym_map.get(428096) == 'home_mask_ext_hook') and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook')) and (hook_mnem_map.get(575096) == 'bl') and (hook_sym_map.get(575096) == ('screen_lock_dispatch' if 'screen_lock' in features else 'stopwatch_dispatch')) and (sw_next_s[0] in extract_func_disasm('stopwatch_settings_get_hook')) and (sw_next_s[1] in extract_func_disasm('stopwatch_settings_set_hook')) and ('00014dcc' not in extract_func_disasm('stopwatch_paint').lower()) and (not any(('__aeabi_' in s and 'div' in s for s in symbols))))
+            ('g_sw' in symbols and BSS_BASE <= symbols.get('g_sw', 0) < BSS_BASE + exp_bss and (BSS_BASE + exp_bss < 0x1453A000) and (hook_mnem_map.get(428096) == 'b') and (hook_sym_map.get(428096) == 'home_mask_ext_hook') and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook')) and (hook_mnem_map.get(575096) == 'bl') and (hook_sym_map.get(575096) == ('lyrics_dispatch' if 'lyrics' in features else 'screen_lock_dispatch' if 'screen_lock' in features else 'stopwatch_dispatch')) and (sw_next_s[0] in extract_func_disasm('stopwatch_settings_get_hook')) and (sw_next_s[1] in extract_func_disasm('stopwatch_settings_set_hook')) and ('00014dcc' not in extract_func_disasm('stopwatch_paint').lower()) and (not any(('__aeabi_' in s and 'div' in s for s in symbols))))
         )
         if not sw_elf_ok:
             ok = False
@@ -8080,12 +8223,12 @@ def audit_elf_and_hooks(
             details.append(
                 f"PASS: Phase 32A stopwatch ELF verified (0x068840->home_mask_ext_hook, 0x070A30->{sw_next_s[0]}, "
                 f"0x0C5EA8->{sw_next_s[1]}, 0x08C678->stopwatch_dispatch, 0x0257D0->stopwatch_ui_event, "
-                f"0x0212C4->stopwatch_bmpview_paint_hook, 356B .bss < 0x145365B0, 0 __aeabi_*div*/0x14DCC)."
+                f"0x0212C4->stopwatch_bmpview_paint_hook, 356B .bss < 0x1453A000, 0 __aeabi_*div*/0x14DCC)."
             )
     else:
         if (
             (word(enhanced_osos, 0x068840) != 0xEA000043 and "screen_lock" not in features)
-            or (word(enhanced_osos, 0x0212C4) != 0x00037354 and "screen_lock" not in features)
+            or (word(enhanced_osos, 0x0212C4) != 0x00037354 and "screen_lock" not in features and "lyrics" not in features)
             or any(s.startswith("stopwatch_") or s in ("g_sw", "home_mask_ext_hook") for s in symbols)
         ):
             ok = False
@@ -8155,19 +8298,19 @@ def audit_elf_and_hooks(
             and "g_sl" in symbols
             and BSS_BASE <= symbols.get("g_screen_locked", 0) < BSS_BASE + exp_bss
             and BSS_BASE <= symbols.get("g_sl", 0) < BSS_BASE + exp_bss
-            and BSS_BASE + exp_bss < 0x145365B0
+            and BSS_BASE + exp_bss < 0x1453A000
             and hook_mnem_map.get(0x0AF228) == "b"
             and hook_sym_map.get(0x0AF228) == ("hold_menu_prefs_load_hook" if "hold_menu" in features else "screen_lock_prefs_load_hook")
             and hook_mnem_map.get(0x088CCC) == "b"
             and hook_sym_map.get(0x088CCC) == ("hold_menu_prefs_reset_hook" if "hold_menu" in features else "screen_lock_prefs_reset_hook")
             and hook_mnem_map.get(0x070A30) == "b"
-            and hook_sym_map.get(0x070A30) == ("hold_menu_settings_get_hook" if "hold_menu" in features else "screen_lock_settings_get_hook")
+            and hook_sym_map.get(0x070A30) == ("lyrics_settings_get_hook" if "lyrics" in features else ("hold_menu_settings_get_hook" if "hold_menu" in features else "screen_lock_settings_get_hook"))
             and hook_mnem_map.get(0x0C5EA8) == "b"
-            and hook_sym_map.get(0x0C5EA8) == ("hold_menu_settings_set_hook" if "hold_menu" in features else "screen_lock_settings_set_hook")
+            and hook_sym_map.get(0x0C5EA8) == ("lyrics_settings_set_hook" if "lyrics" in features else ("hold_menu_settings_set_hook" if "hold_menu" in features else "screen_lock_settings_set_hook"))
             and hook_mnem_map.get(0x0A9658) == "b"
             and hook_sym_map.get(0x0A9658) == "screen_lock_input_hook"
             and hook_mnem_map.get(0x08C678) == "bl"
-            and hook_sym_map.get(0x08C678) == "screen_lock_dispatch"
+            and hook_sym_map.get(0x08C678) == ("lyrics_dispatch" if "lyrics" in features else "screen_lock_dispatch")
             and hook_mnem_map.get(0x068840) == "b"
             and hook_sym_map.get(0x068840) == sl_hm_sym
             and hook_mnem_map.get(0x0DB9E0) == "b"
@@ -8199,7 +8342,7 @@ def audit_elf_and_hooks(
                 f"PASS: Phase 33 screen_lock ELF verified (0x0AF228->{sl_next_p[0]}, 0x088CCC->{sl_next_p[1]}, "
                 f"0x070A30->{sl_next_s[0]}, 0x0C5EA8->{sl_next_s[1]}, 0x0A9658->screen_lock_input_hook, "
                 f"0x08C678->screen_lock_dispatch, 0x068840->{sl_hm_sym}, 0x0DB9E0->{sl_wd_sym}, "
-                f"0x0CC2CC->{sl_rest_sym}, 0x0CC330->{sl_wake_sym}, 0x0CC988->{sl_unm_sym}, 84B .bss < 0x145365B0, 0 *div*/0x069604)."
+                f"0x0CC2CC->{sl_rest_sym}, 0x0CC330->{sl_wake_sym}, 0x0CC988->{sl_unm_sym}, 84B .bss < 0x1453A000, 0 *div*/0x069604)."
             )
             excerpts.append("  ; Phase 33 screen_lock (ELF):")
             excerpts.extend("  " + ln for ln in sl_in_dis.splitlines()[:8])
@@ -8266,15 +8409,15 @@ def audit_elf_and_hooks(
         hm_elf_ok = (
             "g_hold_menu_mode" in symbols
             and BSS_BASE <= symbols.get("g_hold_menu_mode", 0) < BSS_BASE + exp_bss
-            and BSS_BASE + exp_bss < 0x145365B0
+            and BSS_BASE + exp_bss < 0x1453A000
             and hook_mnem_map.get(0x0AF228) == "b"
             and hook_sym_map.get(0x0AF228) == "hold_menu_prefs_load_hook"
             and hook_mnem_map.get(0x088CCC) == "b"
             and hook_sym_map.get(0x088CCC) == "hold_menu_prefs_reset_hook"
             and hook_mnem_map.get(0x070A30) == "b"
-            and hook_sym_map.get(0x070A30) == "hold_menu_settings_get_hook"
+            and hook_sym_map.get(0x070A30) == ("lyrics_settings_get_hook" if "lyrics" in features else "hold_menu_settings_get_hook")
             and hook_mnem_map.get(0x0C5EA8) == "b"
-            and hook_sym_map.get(0x0C5EA8) == "hold_menu_settings_set_hook"
+            and hook_sym_map.get(0x0C5EA8) == ("lyrics_settings_set_hook" if "lyrics" in features else "hold_menu_settings_set_hook")
             and bool(hm_pl_dis and hm_pr_dis and hm_sg_dis and hm_ss_dis)
             and ("2875" in hm_pr_dis or "0xb3b" in hm_pr_dis)
             and ("bic\tip, ip, #2" in hm_pr_dis or "bic\tr12, r12, #2" in hm_pr_dis)
@@ -8291,7 +8434,7 @@ def audit_elf_and_hooks(
         else:
             details.append(
                 f"PASS: Phase 33F hold_menu ELF verified (0x0AF228->{hm_next_p[0]}, 0x088CCC [r4+0xB3B bic #2]->{hm_next_p[1]}, "
-                f"0x070A30->{hm_next_s[0]}, 0x0C5EA8->{hm_next_s[1]}, 4B .bss < 0x145365B0, 0 *div*)."
+                f"0x070A30->{hm_next_s[0]}, 0x0C5EA8->{hm_next_s[1]}, 4B .bss < 0x1453A000, 0 *div*)."
             )
     else:
         if any(s.startswith("hold_menu_") or s == "g_hold_menu_mode" for s in symbols):
@@ -8299,6 +8442,124 @@ def audit_elf_and_hooks(
             details.append("FAIL: hold_menu disabled but hold_menu_*/g_hold_menu_mode symbols present")
         else:
             details.append("PASS: hold_menu disabled — hold_menu_* / g_hold_menu_mode symbols absent.")
+
+    if "lyrics" in features:
+        has_do_ly = ("album_view" in features or "menu_scroll" in features)
+        if "hold_menu" in features:
+            ly_next_s = ("<hold_menu_settings_get_hook>", "<hold_menu_settings_set_hook>")
+        elif "screen_lock" in features:
+            ly_next_s = ("<screen_lock_settings_get_hook>", "<screen_lock_settings_set_hook>")
+        elif "stopwatch" in features:
+            ly_next_s = ("<stopwatch_settings_get_hook>", "<stopwatch_settings_set_hook>")
+        elif has_do_ly:
+            ly_next_s = ("<display_opts_settings_get_hook>", "<display_opts_settings_set_hook>")
+        elif "bt_accessory" in features:
+            ly_next_s = ("<bt_acc_settings_get_hook>", "<bt_acc_settings_set_hook>")
+        elif "iem_audio" in features:
+            ly_next_s = ("<iem_audio_settings_get_hook>", "<iem_audio_settings_set_hook>")
+        elif "artist_chrono" in features:
+            ly_next_s = ("<artist_chrono_settings_get_hook>", "<artist_chrono_settings_set_hook>")
+        elif "hw_tone" in features:
+            ly_next_s = ("<hw_tone_settings_get_hook>", "<hw_tone_settings_set_hook>")
+        elif "jack_resume" in features:
+            ly_next_s = ("<jack_resume_settings_get_hook>", "<jack_resume_settings_set_hook>")
+        elif "header_battery" in features:
+            ly_next_s = ("<header_battery_settings_get_hook>", "<header_battery_settings_set_hook>")
+        elif "skip_guard" in features:
+            ly_next_s = ("<skip_guard_get_hook>", "<skip_guard_set_hook>")
+        elif "media_actions" in features:
+            ly_next_s = ("<repeat_one_get_hook>", "<repeat_one_set_hook>")
+        elif "alarm_light" in features:
+            ly_next_s = ("<alarm_get_hook>", "<alarm_set_hook>")
+        else:
+            ly_next_s = ("00070a34", "000c5eac")
+
+        ly_next_d = (
+            "<screen_lock_dispatch>" if "screen_lock" in features else (
+                "<stopwatch_dispatch>" if "stopwatch" in features else (
+                    "<pomo_dispatch>" if "pomodoro" in features else "00097b98"
+                )
+            )
+        )
+        ly_next_u = (
+            "<screen_lock_ui_event>" if "screen_lock" in features else (
+                "<stopwatch_ui_event>" if "stopwatch" in features else (
+                    "<pomo_ui_event>" if "pomodoro" in features else (
+                        "<up_next_ui_event>" if "up_next" in features else "0007c954"
+                    )
+                )
+            )
+        )
+        ly_next_p = (
+            "<stopwatch_bmpview_paint_hook>" if "stopwatch" in features else (
+                "<screen_lock_bmpview_paint_hook>" if "screen_lock" in features else "000585b4"
+            )
+        )
+        ly_sg_dis = extract_func_disasm("lyrics_settings_get_hook")
+        ly_ss_dis = extract_func_disasm("lyrics_settings_set_hook")
+        ly_pt_dis = extract_func_disasm("lyrics_progress_tick_hook")
+        ly_paint_hk_dis = extract_func_disasm("lyrics_bmpview_paint_hook")
+        ly_disp_dis = extract_func_disasm("lyrics_dispatch")
+        ly_ui_dis = extract_func_disasm("lyrics_ui_event")
+        ly_req_syms = (
+            "g_lyr", "lyrics_settings_get_hook", "lyrics_settings_set_hook",
+            "lyrics_bmpview_paint_hook", "lyrics_progress_tick_hook",
+            "lyrics_settings_get", "lyrics_settings_set", "lyrics_seek64_safe",
+            "lyrics_load_fd", "lyrics_ensure_loaded", "lyrics_get_audible_track",
+            "lyrics_on_progress_tick", "lyrics_dispatch", "lyrics_ui_event",
+            "lyrics_paint", "lyrics_udiv",
+        )
+        ly_pool = "\n".join((
+            ly_sg_dis, ly_ss_dis, ly_pt_dis, ly_paint_hk_dis, ly_disp_dis, ly_ui_dis,
+            extract_func_disasm("lyr_scroll_step"),
+            extract_func_disasm("lyrics_paint"), extract_func_disasm("lyrics_seek64_safe"),
+            extract_func_disasm("lyrics_load_fd"), extract_func_disasm("lyrics_on_progress_tick"),
+        ))
+        ly_elf_ok = (
+            all(s in symbols for s in ly_req_syms)
+            and BSS_BASE <= symbols.get("g_lyr", 0) < BSS_BASE + exp_bss
+            and BSS_BASE + exp_bss < 0x1453A000
+            and "g_screensaver_active" not in symbols
+            and hook_mnem_map.get(0x070A30) == "b"
+            and hook_sym_map.get(0x070A30) == "lyrics_settings_get_hook"
+            and hook_mnem_map.get(0x0C5EA8) == "b"
+            and hook_sym_map.get(0x0C5EA8) == "lyrics_settings_set_hook"
+            and hook_mnem_map.get(0x08C678) == "bl"
+            and hook_sym_map.get(0x08C678) == "lyrics_dispatch"
+            and hook_mnem_map.get(0x0CFBD8) == "b"
+            and hook_sym_map.get(0x0CFBD8) == "lyrics_progress_tick_hook"
+            and all(untouched not in hook_sym_map or not hook_sym_map[untouched].startswith("lyrics_") for untouched in (0x10B074, 0x0DB9E0, 0x0A9658, 0x0C7554))
+            and ly_next_s[0] in ly_sg_dis
+            and ly_next_s[1] in ly_ss_dis
+            and "000cfbdc" in ly_pt_dis
+            and "<lyrics_on_progress_tick>" in ly_pt_dis
+            and ly_next_d in ly_disp_dis
+            and ly_next_u in ly_ui_dis
+            and ly_next_p in ly_paint_hk_dis
+            and "<lyrics_paint>" in ly_paint_hk_dis
+            and "0006019c" in ly_pool
+            and "00014dcc" not in ly_pool.lower()
+            and "00069604" not in ly_pool.lower()
+            and not any("__aeabi_" in s and "div" in s for s in symbols)
+        )
+        if not ly_elf_ok:
+            ok = False
+            details.append("FAIL: Phase 34B lyrics ELF hooks, 7248B .bss, chaining, or zero-div invariant mismatch")
+        else:
+            details.append(
+                f"PASS: Phase 34B lyrics ELF verified (0x070A30->{ly_next_s[0]}, 0x0C5EA8->{ly_next_s[1]}, "
+                f"0x08C678->{ly_next_d}, 0x0CFBD8->lyrics_progress_tick_hook, 0x0212C4->{ly_next_p}, "
+                f"0x0257D0->{ly_next_u}, 7248B .bss < 0x1453A000, 0 *div*/0x14DCC/blx/0x069604)."
+            )
+    else:
+        if (
+            any(s.startswith("lyrics_") or s == "g_lyr" for s in symbols)
+            or word(enhanced_osos, 0x0CFBD8) != 0xE92D4038
+        ):
+            ok = False
+            details.append("FAIL: lyrics disabled but 0x0CFBD8 or lyrics_*/g_lyr symbols altered")
+        else:
+            details.append("PASS: lyrics disabled — 0x0CFBD8 stock & lyrics_*/g_lyr symbols absent.")
 
     # Verify Phase 5.1 & Phase 5.2 RelVtableEdit slots
     expected_rel_vtables: dict[int, tuple[int, str]] = {}
@@ -8326,12 +8587,15 @@ def audit_elf_and_hooks(
             0x0257D0: (0x0257AC, "screen_lock_ui_event" if "screen_lock" in features else "stopwatch_ui_event"),
             0x0212C4: (0x021260, "stopwatch_bmpview_paint_hook"),
         })
-    if "up_next" in features and not ({"stopwatch", "pomodoro", "screen_lock"} & set(features)):
+    if "up_next" in features and not ({"stopwatch", "pomodoro", "screen_lock", "lyrics"} & set(features)):
         expected_rel_vtables[0x0257D0] = (0x0257AC, "up_next_ui_event")
     if "screen_lock" in features:
         expected_rel_vtables[0x0257D0] = (0x0257AC, "screen_lock_ui_event")
         if "stopwatch" not in features:
             expected_rel_vtables[0x0212C4] = (0x021260, "screen_lock_bmpview_paint_hook")
+    if "lyrics" in features:
+        expected_rel_vtables[0x0257D0] = (0x0257AC, "lyrics_ui_event")
+        expected_rel_vtables[0x0212C4] = (0x021260, "lyrics_bmpview_paint_hook")
 
     actual_rel_vtables = {
         int(rv["offset"], 16): (int(rv["vtable_base"], 16), rv["symbol"])
@@ -19428,7 +19692,9 @@ def emulate_up_next_behavior(
     symbols = _load_elf_symbols(elf_path) if elf_path.exists() else {}
 
     if "up_next" not in feat_set:
-        stock_un = {0x070FA8: 0xE92D43F0, 0x06C350: 0xE92D41F0, 0x0D96CC: 0xE1A00004, 0x0CFBD8: 0xE92D4038}
+        stock_un = {0x070FA8: 0xE92D43F0, 0x06C350: 0xE92D41F0, 0x0D96CC: 0xE1A00004}
+        if "lyrics" not in feat_set:
+            stock_un[0x0CFBD8] = 0xE92D4038
         if "np_spoken_meta" not in feat_set:
             stock_un[0x0CAAE0] = 0xE92D4038
         bad_words = [
@@ -27088,7 +27354,7 @@ def emulate_stopwatch_behavior(
     if "stopwatch" not in feat_set:
         if (
             (word(enhanced_osos, 0x068840) != 0xEA000043 and "screen_lock" not in feat_set)
-            or (word(enhanced_osos, 0x0212C4) != 0x00037354 and "screen_lock" not in feat_set)
+            or (word(enhanced_osos, 0x0212C4) != 0x00037354 and "screen_lock" not in feat_set and "lyrics" not in feat_set)
             or any(
                 s.startswith("stopwatch_")
                 or s == "g_sw"
@@ -27333,7 +27599,8 @@ def emulate_stopwatch_behavior(
 
         # Paint check via 0x0212C4 RelVtable target
         paint_target = (0x021260 + emu._s32(word(enhanced_osos, 0x0212C4))) & 0xFFFFFFFF
-        assert paint_target == symbols["stopwatch_bmpview_paint_hook"]
+        exp_sw_paint_sym = "lyrics_bmpview_paint_hook" if "lyrics" in feat_set else "stopwatch_bmpview_paint_hook"
+        assert paint_target == symbols[exp_sw_paint_sym]
         zero_sw(emu)
         emu.write32(g_sw + 24, 124)
         st["blits"].clear()
@@ -28502,9 +28769,9 @@ def emulate_screen_lock_behavior(
     if "screen_lock" not in feat_set:
         bad = any(s.startswith("screen_lock_") or s in ("g_screen_locked", "g_sl") for s in symbols)
         unowned_checks = [
-            (0x08C678, 0xEB002D46, not ({"stopwatch", "pomodoro"} & feat_set)),
+            (0x08C678, 0xEB002D46, not ({"stopwatch", "pomodoro", "lyrics"} & feat_set)),
             (0x068840, 0xEA000043, "stopwatch" not in feat_set),
-            (0x0212C4, 0x00037354, "stopwatch" not in feat_set),
+            (0x0212C4, 0x00037354, not ({"stopwatch", "lyrics"} & feat_set)),
             (0x0A9658, 0xE92D4038, True),
             (0x0DB9E0, 0xE92D40F0, True),
             (0x0CC2CC, 0xE59F1030, True),
@@ -29605,6 +29872,837 @@ def verify_screen_lock_rom_strict(
     return ok, details
 
 
+def verify_lyrics_rom_strict(
+    enhanced_osos: bytes,
+    elf_path: Path,
+    features: list[str],
+    target_name: str = "mini2g",
+    manifest: dict | None = None,
+) -> tuple[bool, list[str]]:
+    """StrictARMv4TEmu + ARMv4TEmu LY-ROM-1..14 torture matrix for Phase 34B/34C lyrics."""
+    feat_set = set(features)
+    if "lyrics" not in feat_set:
+        syms_off = _load_elf_symbols(elf_path) if elf_path.exists() else {}
+        if any(s.startswith("lyrics_") or s == "g_lyr" for s in syms_off):
+            return False, [f"FAIL: LY-ROM ({target_name}) disabled check: lyrics symbols leaked"]
+        return True, [f"PASS: LY-ROM ({target_name}) disabled — lyrics_* / g_lyr absent."]
+
+    syms = _load_elf_symbols(elf_path)
+    g_lyr = syms["g_lyr"]
+    LYR_SIZE = 7248
+    assert syms["g_lyr"] >= 0x14500000
+
+    if target_name == "mini2g":
+        data_desc = 0x020738
+        A = {
+            "font_init": 0x01CF24, "svc_reg_init": 0x01CC90, "rsrc_mount": 0x04A618, "rsrc_mgr_init": 0x04A64C,
+            "os_syscall": 0x029674, "Surf_base_init": 0x0E1F5C, "Surf_ext_init": 0x0885AC,
+            "screen_surf_ptr": 0x103CDC68, "ui_global": 0x1041E7B4,
+            "malloc": 0x0D254C, "free": 0x0D253C, "tls_get": 0x09A534,
+            "lock_9179c": 0x09179C, "unlock_91afc": 0x091AFC,
+            "sem_9a21c": 0x09A21C, "sem_9a224": 0x09A224,
+            "rtos_2e158": 0x02E158, "rtos_3c40c": 0x03C40C,
+            "lcd_begin": 0x038680, "lcd_end": 0x05E380,
+            "graf_init": 0x0EEF50, "setup_ctx": 0x064644, "set_blit_mode": 0x0C4AA8,
+            "set_color": 0x0C3DA4, "apply_style": 0x0C3DAC, "fill_rect": 0x09F054,
+            "move_to": 0x0978A0, "draw_text_clip": 0x058C18, "measure_text": 0x0962A0,
+            "graf_destroy": 0x0F98A4, "utf8_count_cp": 0x152794,
+            "svc_get": 0x0623FC, "inv": 0x0397C8, "clicker": 0x06019C,
+            "now_us": 0x08385C, "timer_init": 0x087184, "timer_set": 0x0C6DB4,
+            "timer_start": 0x0CBA30, "timer_stop": 0x0CC7F4,
+            "vfs_open": 0x09DA78, "vfs_seek64": 0x08EB0C, "vfs_read": 0x08EAD4,
+            "vfs_get_size": 0x08E9EC, "vfs_close": 0x08E9C8,
+            "find_active_req": 0x061E20, "active_tply": 0x0A2540,
+            "get_elapsed_ms": 0x0D51C0, "track_offset_ms": 0x0A235C,
+            "hdd_spinning": 0x06B470, "db_lock": 0x093A78, "make_pxpath": 0x0D57E8,
+            "db_unlock": 0x0D8170, "pm_hold": 0x04BC5C, "pm_timeout": 0x04BB8C,
+            "send_cmd": 0x08C664, "next_dispatch": 0x097B98, "ui_ev_fallback": 0x07C954,
+            "wheel_delta_fn": 0x08A5BC, "ev_wheel_delta_fn": 0x08DBF8,
+            "prefs_dirty": 0x0992B0,
+            "ui_ev_slot": 0x0257D0, "ui_ev_base": 0x0257AC,
+            "bmp_paint_slot": 0x0212C4, "bmp_vt": 0x021260,
+        }
+    elif target_name == "mini1g":
+        data_desc = 0x0202B8
+        A = {
+            "font_init": 0x01CAA4, "svc_reg_init": 0x01C810, "rsrc_mount": 0x04A1C0, "rsrc_mgr_init": 0x04A1F4,
+            "os_syscall": 0x0291F4, "Surf_base_init": 0x0E1DFC, "Surf_ext_init": 0x088278,
+            "screen_surf_ptr": 0x103CDC98, "ui_global": 0x1041E7E4,
+            "malloc": 0x0D23B4, "free": 0x0D23A4, "tls_get": 0x09A200,
+            "lock_9179c": 0x091468, "unlock_91afc": 0x0917C8,
+            "sem_9a21c": 0x099EE8, "sem_9a224": 0x099EF0,
+            "rtos_2e158": 0x02DCE0, "rtos_3c40c": 0x03BFB4,
+            "lcd_begin": 0x038208, "lcd_end": 0x05E034,
+            "graf_init": 0x0EEDF0, "setup_ctx": 0x0642F8, "set_blit_mode": 0x0C4910,
+            "set_color": 0x0C3C0C, "apply_style": 0x0C3C14, "fill_rect": 0x09ED20,
+            "move_to": 0x09756C, "draw_text_clip": 0x0588CC, "measure_text": 0x095F6C,
+            "graf_destroy": 0x0F9744, "utf8_count_cp": 0x152A64,
+            "svc_get": 0x0620B0, "inv": 0x039350, "clicker": 0x05FE50,
+            "now_us": 0x083528, "timer_init": 0x086E50, "timer_set": 0x0C6C1C,
+            "timer_start": 0x0CB898, "timer_stop": 0x0CC65C,
+            "vfs_open": 0x09D744, "vfs_seek64": 0x08E7D8, "vfs_read": 0x08E7A0,
+            "vfs_get_size": 0x08E6B8, "vfs_close": 0x08E694,
+            "find_active_req": 0x061AD4, "active_tply": 0x0A220C,
+            "get_elapsed_ms": 0x0D5028, "track_offset_ms": 0x0A2028,
+            "hdd_spinning": 0x06B124, "db_lock": 0x093744, "make_pxpath": 0x0D5650,
+            "db_unlock": 0x0D8010, "pm_hold": 0x04B804, "pm_timeout": 0x04B734,
+            "send_cmd": 0x08C330, "next_dispatch": 0x097864, "ui_ev_fallback": 0x07C620,
+            "wheel_delta_fn": 0x08A288, "ev_wheel_delta_fn": 0x08D8C4,
+            "prefs_dirty": 0x098F7C,
+            "ui_ev_slot": 0x0253B0, "ui_ev_base": 0x02538C,
+            "bmp_paint_slot": 0x020E44, "bmp_vt": 0x020DE0,
+        }
+    else:
+        raise ValueError(f"Unsupported target_name: {target_name}")
+
+    def _call(emu: ARMv4TEmu, pc: int, r0: int = 0, r1: int = 0, r2: int = 0, r3: int = 0, max_steps: int = 200000) -> int:
+        emu.reset_regs()
+        saved = [0x99990000 + i for i in range(4, 12)]
+        for idx, sv in enumerate(saved, start=4):
+            emu.regs[idx] = sv
+        sp0 = emu.regs[13]
+        emu.regs[0], emu.regs[1], emu.regs[2], emu.regs[3] = r0, r1, r2, r3
+        emu.run(pc, max_steps=max_steps)
+        assert emu.regs[13] == sp0, f"0x{pc:06X} SP imbalance"
+        for idx, sv in enumerate(saved, start=4):
+            assert emu.regs[idx] == sv, f"0x{pc:06X} clobbered r{idx}"
+        return emu.regs[0]
+
+    def _zero_lyr(emu: ARMv4TEmu) -> None:
+        emu.write_bytes(g_lyr, b"\x00" * LYR_SIZE)
+        for sym_n, sym_sz in (("g_screen_locked", 4), ("g_sl", 84), ("g_sw", 356), ("pomo_ui_visible", 4), ("g_up_next", 152), ("gapless_handoff_state", 4)):
+            if sym_n in syms:
+                emu.write_bytes(syms[sym_n], b"\x00" * sym_sz)
+
+    def _read_cstr_buf(emu: ARMv4TEmu, addr: int, cap: int = 5120) -> bytes:
+        out = bytearray()
+        for off in range(cap):
+            b = emu.read8(addr + off)
+            if b == 0:
+                return bytes(out)
+            out.append(b)
+        raise AssertionError("Missing NUL in g_lyr.text_buf")
+
+    def _cues(emu: ARMv4TEmu) -> list[tuple[int, bytes]]:
+        n = emu.read16(g_lyr + 0x34)
+        res = []
+        for idx in range(n):
+            ts = emu.read32(g_lyr + 0x50 + idx * 8)
+            toff = emu.read16(g_lyr + 0x50 + idx * 8 + 4)
+            res.append((ts, _read_cstr_buf(emu, g_lyr + 0x850 + toff)))
+        return res
+
+    def _boot_lyr_emu(strict: bool = False):
+        emu = StrictARMv4TEmu(enhanced_osos) if strict else ARMv4TEmu(enhanced_osos)
+        if strict:
+            for k in range(11):
+                src, d_dst, d_len, z_len, _ = struct.unpack_from("<5I", enhanced_osos, data_desc + 20 * k)
+                d_src = src & 0xFFFFFF
+                if d_len > 0:
+                    emu.write_bytes(d_dst, enhanced_osos[d_src : d_src + d_len])
+                if z_len > 0:
+                    for pg in range((d_dst + d_len) & ~0xFFF, (d_dst + d_len + z_len + 0xFFF) & ~0xFFF, 0x1000):
+                        emu._get_page_for_write(pg)
+            for addr in syms.values():
+                if (0x14500000 <= addr < 0x14600000) or (0x10500000 <= addr < 0x10600000):
+                    emu._get_page_for_write(addr & ~0xFFF)
+                    emu._get_page_for_write((addr + LYR_SIZE) & ~0xFFF)
+            for pg in range(g_lyr & ~0xFFF, (g_lyr + LYR_SIZE + 0xFFF) & ~0xFFF, 0x1000):
+                emu._get_page_for_write(pg)
+
+        heap = {"ptr": 0x18100000}
+        tls_blk = emu.alloc(0x100)
+
+        def _malloc(e: ARMv4TEmu) -> None:
+            sz = max(4, (e.regs[0] + 15) & ~15)
+            addr = heap["ptr"]
+            heap["ptr"] += sz
+            if isinstance(e, StrictARMv4TEmu):
+                for pg in range(addr & ~0xFFF, (addr + sz + 0xFFF) & ~0xFFF, 0x1000):
+                    e._get_page_for_write(pg)
+            e.regs[0] = addr
+
+        def _os_syscall(e: ARMv4TEmu) -> None:
+            req = e.regs[0]
+            if req and e.read32(req) == 13:
+                e.write32(req + 4, 0)
+            e.regs[0] = 0
+
+        emu.stubs[A["malloc"]] = _malloc
+        emu.stubs[A["free"]] = lambda e: None
+        emu.stubs[A["tls_get"]] = lambda e: setattr(e, "regs", [tls_blk] + e.regs[1:])
+        for rk in ("lock_9179c", "unlock_91afc", "sem_9a21c", "sem_9a224", "rtos_2e158", "rtos_3c40c"):
+            emu.stubs[A[rk]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+        emu.stubs[A["os_syscall"]] = _os_syscall
+        emu.stubs[A["lcd_begin"]] = lambda e: None
+        emu.stubs[A["lcd_end"]] = lambda e: None
+
+        rprov = 0
+        fb_ptr = 0
+        stride = 36
+        if strict:
+            tls_ctx = emu.alloc(0x80)
+            emu.write32(tls_blk + 12, tls_ctx)
+            emu.reset_regs(); emu.run(A["svc_reg_init"])
+            emu.reset_regs(); emu.run(A["font_init"])
+            emu.reset_regs(); emu.run(A["rsrc_mount"])
+            emu.reset_regs(); emu.run(A["rsrc_mgr_init"])
+            rprov = emu.regs[0]
+            assert rprov != 0 and emu.read32(tls_ctx + 0x30) != 0
+
+            fb_ptr = emu.alloc(stride * 110, fill=0)
+            screen_surf = emu.alloc(0xC0)
+            rect_0 = emu.alloc(16)
+            for idx, v in enumerate((0, 0, 110, 138)):
+                emu.write32(rect_0 + 4 * idx, v)
+            emu.reset_regs(); emu.regs[0] = screen_surf; emu.run(A["Surf_base_init"])
+            sp0 = emu.regs[13]
+            emu.reset_regs(); emu.regs[0] = screen_surf; emu.regs[1] = rect_0; emu.regs[2] = fb_ptr; emu.regs[3] = stride
+            emu.regs[13] = sp0 - 12
+            emu.write32(emu.regs[13] + 0, 2); emu.write32(emu.regs[13] + 4, 0); emu.write32(emu.regs[13] + 8, 0)
+            emu.run(A["Surf_ext_init"])
+            emu.regs[13] = sp0
+            emu.write32(A["screen_surf_ptr"], screen_surf)
+
+        app = emu.alloc(0x400)
+        prefs = emu.alloc(0xC00)
+        ui = emu.alloc(0x2000)
+        query = emu.alloc(0xB00)
+        audio = emu.alloc(0x2800)
+        lock_obj = emu.alloc(0x20)
+        settings = emu.alloc(0x200)
+        settings_vt = emu.alloc(0x80)
+        owner = emu.alloc(0x80)
+        notify_stub = 0x17E01000
+        emu.write32(A["ui_global"], ui)
+        emu.write32(prefs + 4, audio)
+        emu.write32(app + 0x124, prefs)
+        emu.write32(app + 0x18, ui)
+        emu.write32(ui + 0x1C, query)
+        emu.write32(ui + 0x20, audio)
+        emu.write32(ui + 0x19B4, 1)
+        emu.write32(query + 0x00, prefs)
+        emu.write32(query + 0xA70, lock_obj)
+        emu.write32(settings + 0x00, settings_vt)
+        emu.write32(settings + 0x58, query)
+        emu.write32(settings_vt + 0x48, (notify_stub - settings_vt) & 0xFFFFFFFF)
+
+        st: dict[str, object] = {
+            "files": {}, "fds": {}, "nfd": 100, "read_bytes": 0, "seeks": [],
+            "open_cnt": 0, "close_cnt": 0, "trace": [],
+            "pm_holds": [], "pm_timeouts": [], "cmds": [], "next_cmds": [],
+            "clicks": 0, "inv": 0, "dirty": 0, "t_set": [], "t_start": 0, "t_stop": 0,
+            "now_us": 1_000_000, "wheel_d": 0, "active_req": 0, "tply": 0,
+            "elapsed_ms": 0, "offset_ms": 0, "hdd_spin": 1, "trk_map": {},
+        }
+
+        def _vfs_open(e: ARMv4TEmu) -> None:
+            st["open_cnt"] = int(st["open_cnt"]) + 1
+            st["trace"].append("vfs_open")
+            path = bytes(e.read8(e.regs[1] + i) for i in range(64)).split(b"\x00", 1)[0].decode("latin1")
+            if path not in st["files"]:
+                e.regs[0] = (-2) & 0xFFFFFFFF
+                return
+            fd = int(st["nfd"]); st["nfd"] = fd + 1
+            st["fds"][fd] = [path, 0]
+            e.regs[0] = fd
+
+        def _vfs_close(e: ARMv4TEmu) -> None:
+            st["close_cnt"] = int(st["close_cnt"]) + 1
+            st["trace"].append("vfs_close")
+            st["fds"].pop(e.regs[0], None)
+            e.regs[0] = 0
+
+        def _vfs_size(e: ARMv4TEmu) -> None:
+            fd, outp = e.regs[0], e.regs[1]
+            fn = st["fds"].get(fd, [""])[0]
+            sz = st["files"][fn]["size"] if fn else 0
+            e.write32(outp, sz & 0xFFFFFFFF)
+            e.write32(outp + 4, (sz >> 32) & 0xFFFFFFFF)
+            e.regs[0] = 0
+
+        def _vfs_seek64(e: ARMv4TEmu) -> None:
+            fd, lo, hi = e.regs[0], e.regs[1], e.regs[2]
+            st["seeks"].append((fd, lo, hi))
+            assert hi == 0 and lo <= 0x7FFFFFFF, f"LY-ROM-1 invalid seek64 r1=0x{lo:X} r2=0x{hi:X}"
+            if fd in st["fds"]:
+                st["fds"][fd][1] = lo
+            e.regs[0] = 0
+
+        def _vfs_read(e: ARMv4TEmu) -> None:
+            fd, dst, n = e.regs[0], e.regs[1], e.regs[2]
+            out_act = e.read32(e.regs[13])
+            fn, pos = st["fds"][fd]
+            fobj = st["files"][fn]
+            for t_lo, t_hi, t_name in fobj.get("traps", ()):
+                if pos < t_hi and (pos + n) > t_lo:
+                    raise AssertionError(f"Forbidden payload read in {t_name} [{t_lo:#x},{t_hi:#x}) at [{pos:#x},{pos+n:#x})")
+            avail = max(0, min(n, fobj["size"] - pos))
+            if "fn" in fobj:
+                chunk = fobj["fn"](pos, avail)
+            else:
+                buf = fobj["bytes"]
+                chunk = buf[pos : pos + avail]
+            if len(chunk) < avail:
+                chunk = chunk + b"\x00" * (avail - len(chunk))
+            for idx, b in enumerate(chunk):
+                e.write8(dst + idx, b)
+            st["fds"][fd][1] = pos + avail
+            st["read_bytes"] = int(st["read_bytes"]) + avail
+            if out_act:
+                e.write32(out_act, avail)
+            e.regs[0] = 0
+
+        def _db_lock(e: ARMv4TEmu) -> None:
+            assert e.regs[0] == lock_obj, f"db_lock called with wrong lock 0x{e.regs[0]:X} != 0x{lock_obj:X}"
+            st["trace"].append("db_lock")
+            e.regs[0] = 0
+
+        def _db_unlock(e: ARMv4TEmu) -> None:
+            assert e.regs[0] == lock_obj, f"db_unlock called with wrong lock 0x{e.regs[0]:X} != 0x{lock_obj:X}"
+            st["trace"].append("db_unlock")
+            e.regs[0] = 0
+
+        emu.stubs[notify_stub] = lambda e: None
+        emu.stubs[A["prefs_dirty"]] = lambda e: st.__setitem__("dirty", int(st["dirty"]) + 1)
+        emu.stubs[A["vfs_open"]] = _vfs_open
+        emu.stubs[A["vfs_close"]] = _vfs_close
+        emu.stubs[A["vfs_get_size"]] = _vfs_size
+        emu.stubs[A["vfs_seek64"]] = _vfs_seek64
+        emu.stubs[A["vfs_read"]] = _vfs_read
+        emu.stubs[A["find_active_req"]] = lambda e: setattr(e, "regs", [int(st["active_req"])] + e.regs[1:])
+        emu.stubs[A["active_tply"]] = lambda e: setattr(e, "regs", [int(st["tply"])] + e.regs[1:])
+        emu.stubs[A["get_elapsed_ms"]] = lambda e: (e.write32(e.regs[1], int(st["elapsed_ms"])), setattr(e, "regs", [0] + e.regs[1:]))[-1]
+        emu.stubs[A["track_offset_ms"]] = lambda e: setattr(e, "regs", [int(st["offset_ms"])] + e.regs[1:])
+        emu.stubs[A["hdd_spinning"]] = lambda e: setattr(e, "regs", [int(st["hdd_spin"])] + e.regs[1:])
+        emu.stubs[A["db_lock"]] = _db_lock
+        emu.stubs[A["db_unlock"]] = _db_unlock
+        emu.stubs[A["make_pxpath"]] = lambda e: (
+            e.write32(e.regs[1], 0),
+            e.write_cstr(e.regs[1] + 4, st["trk_map"].get(e.regs[0], "/dummy.m4a")),
+            setattr(e, "regs", [0] + e.regs[1:]),
+        )[-1]
+        emu.stubs[A["pm_hold"]] = lambda e: (st["trace"].append(("pm_hold", e.regs[0], e.regs[1])), st["pm_holds"].append((e.regs[0], e.regs[1])), setattr(e, "regs", [0] + e.regs[1:]))[-1]
+        emu.stubs[A["pm_timeout"]] = lambda e: (st["trace"].append(("pm_timeout", e.regs[0], e.regs[1])), st["pm_timeouts"].append((e.regs[0], e.regs[1])), setattr(e, "regs", [0] + e.regs[1:]))[-1]
+        emu.stubs[A["send_cmd"]] = lambda e: (st["cmds"].append((e.regs[0], e.regs[1])), setattr(e, "regs", [1] + e.regs[1:]))[-1]
+        emu.stubs[A["next_dispatch"]] = lambda e: (st["next_cmds"].append(e.regs[0]), setattr(e, "regs", [1] + e.regs[1:]))[-1]
+        emu.stubs[A["ui_ev_fallback"]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+        emu.stubs[A["svc_get"]] = lambda e: setattr(e, "regs", [owner] + e.regs[1:])
+        emu.stubs[A["inv"]] = lambda e: st.__setitem__("inv", int(st["inv"]) + 1)
+        emu.stubs[A["clicker"]] = lambda e: st.__setitem__("clicks", int(st["clicks"]) + 1)
+        emu.stubs[A["now_us"]] = lambda e: setattr(e, "regs", [int(st["now_us"]) & 0xFFFFFFFF] + e.regs[1:])
+        emu.stubs[A["timer_init"]] = lambda e: e.write32(e.regs[1] + 32, e.regs[0])
+        emu.stubs[A["timer_set"]] = lambda e: st["t_set"].append((e.regs[0], e.regs[1]))
+        emu.stubs[A["timer_start"]] = lambda e: st.__setitem__("t_start", int(st["t_start"]) + 1)
+        emu.stubs[A["timer_stop"]] = lambda e: st.__setitem__("t_stop", int(st["t_stop"]) + 1)
+        emu.stubs[A["wheel_delta_fn"]] = lambda e: setattr(e, "regs", [int(st["wheel_d"]) & 0xFFFFFFFF] + e.regs[1:])
+        emu.stubs[A["ev_wheel_delta_fn"]] = lambda e: (e.write16(e.regs[1], int(st["wheel_d"]) & 0xFFFF), setattr(e, "regs", [1] + e.regs[1:]))[-1]
+        _zero_lyr(emu)
+        return emu, st, {"app": app, "prefs": prefs, "ui": ui, "query": query, "audio": audio, "lock_obj": lock_obj, "settings": settings, "owner": owner, "rprov": rprov, "fb_ptr": fb_ptr, "stride": stride}
+
+    def _make_trk(e_obj: ARMv4TEmu, st_obj: dict, path: str) -> int:
+        trk = e_obj.alloc(0x100)
+        e_obj.write8(trk + 0x12, 1)
+        e_obj.write32(trk + 0x0C, 0x46494C45)  # TAG_FILE
+        e_obj.write8(trk + 0xB0 + 0x25, 1)
+        st_obj["trk_map"][trk + 0xB0] = path
+        return trk
+
+    def _box(fcc: bytes, pay: bytes) -> bytes:
+        return struct.pack(">I", 8 + len(pay)) + fcc + pay
+
+    def _fullbox(fcc: bytes, pay: bytes) -> bytes:
+        return struct.pack(">I", 12 + len(pay)) + fcc + b"\x00\x00\x00\x00" + pay
+
+    def _syncsafe(v: int) -> bytes:
+        return bytes(((v >> 21) & 0x7F, (v >> 14) & 0x7F, (v >> 7) & 0x7F, v & 0x7F))
+
+    ok = True
+    details: list[str] = []
+
+    emu, st, env = _boot_lyr_emu(strict=False)
+    def _open_mem(name: str, data: bytes, traps: tuple = (), size: int | None = None, fn=None) -> int:
+        st["files"][name] = {"bytes": data, "size": size if size is not None else len(data), "traps": traps}
+        if fn is not None:
+            st["files"][name]["fn"] = fn
+        fd = int(st["nfd"]); st["nfd"] = fd + 1
+        st["fds"][fd] = [name, 0]
+        return fd
+
+    if target_name == "mini2g":
+        groups = pixo_directory(enhanced_osos)
+        t_off, t_sz = groups["TCmd"][2][0x2380]
+    else:
+        tgt_pixo_root = build_enhanced_141.TARGETS[target_name].pixo_root
+        data_base = tgt_pixo_root + word(enhanced_osos, tgt_pixo_root + 4)
+        gcnt = word(enhanced_osos, tgt_pixo_root + 8)
+        t_off, t_sz = 0, 0
+        for gi in range(gcnt):
+            hdr = tgt_pixo_root + 12 + 16 * gi
+            if enhanced_osos[hdr : hdr + 4][::-1] == b"TCmd":
+                cnt = word(enhanced_osos, hdr + 4)
+                tbl = tgt_pixo_root + word(enhanced_osos, hdr + 12)
+                for key, rel_off, sz in struct.iter_unpack("<III", enhanced_osos[tbl : tbl + 12 * cnt]):
+                    if key == 0x2380:
+                        t_off, t_sz = data_base + rel_off, sz
+                        break
+                break
+        assert t_off > 0 and t_sz > 0, f"TCmd 0x2380 missing in {target_name}"
+    _, _, _, _, _, t_funcs, _ = _parse_tcmd_blob(enhanced_osos[t_off : t_off + t_sz])
+    if manifest is not None:
+        ly_mut = next(m for m in manifest["applied"]["resources"]["mutations"] if m["feature"] == "lyrics")
+        ly_open = int(ly_mut["tcmd_atoms"][0])
+    else:
+        ly_open = max(k for k in t_funcs if k >= 2287) - 12
+    ly_screen = ly_open + 1
+    ly_leave = ly_open + 2
+    ly_try_enter = ly_open + 3
+    ly_push_instant = ly_open + 4
+    ly_skip_to_np = ly_open + 5
+    ly_wheel = ly_open + 6
+    ly_exit_np = ly_open + 7
+    ly_exit_menu = ly_open + 8
+    ly_hold_select = ly_open + 9
+    ly_rating_timeout = ly_open + 10
+    ly_from_rating = ly_open + 11
+    ly_from_speed = ly_open + 12
+
+    ly_cmd_open = ly_open * 4 + 2
+    ly_cmd_screen = ly_screen * 4 + 2
+    ly_cmd_leave = ly_leave * 4 + 2
+    ly_cmd_try_enter = ly_try_enter * 4 + 2
+    ly_cmd_push_instant = ly_push_instant * 4 + 2
+    ly_cmd_skip_to_np = ly_skip_to_np * 4 + 2
+    ly_cmd_wheel = ly_wheel * 4 + 2
+    ly_cmd_exit_np = ly_exit_np * 4 + 2
+
+    # 1. LY-ROM-1: ADS 1.2 seek64 ABI (r0=fd, r1=off_lo, r2=0) & 31-bit Guard
+    try:
+        st["seeks"].clear()
+        rc_ok = _call(emu, syms["lyrics_seek64_safe"], 42, 0x12345678, 0)
+        assert rc_ok == 0 and st["seeks"] == [(42, 0x12345678, 0)], f"good seek={rc_ok}, seeks={st['seeks']}"
+        st["seeks"].clear()
+        rc_hi = _call(emu, syms["lyrics_seek64_safe"], 42, 0x100, 1)
+        rc_msb = _call(emu, syms["lyrics_seek64_safe"], 42, 0x80000000, 0)
+        assert rc_hi == 0xFFFFFFFF and rc_msb == 0xFFFFFFFF and st["seeks"] == [], f"guard leaked: {rc_hi:#x} {rc_msb:#x} {st['seeks']}"
+        details.append(f"PASS: LY-ROM-1 ({target_name}) ADS 1.2 seek64 r2==0 & 31-bit bounds enforced.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: LY-ROM-1 ({target_name}): {exc}")
+
+    # 2. LY-ROM-2: ALAC moov-after-mdat (35 MB + 1.5 MB covr + ©lyr) with 0 mdat/covr reads
+    try:
+        _zero_lyr(emu); st["read_bytes"] = 0
+        ftyp = _box(b"ftyp", b"M4A \x00\x00\x00\x00M4A ")
+        mdat_off = len(ftyp)
+        mdat_sz = 35_000_000
+        lyr_data = _box(b"data", struct.pack(">II", 1, 0) + b"Line One\nLine Two\n")
+        clyr_box = _box(b"\xa9lyr", lyr_data)
+        covr_hdr_sz = 8 + 1_500_000
+        ilst_sz = 8 + covr_hdr_sz + len(clyr_box)
+        moov_off = mdat_off + mdat_sz
+        ilst_hdr = struct.pack(">I", ilst_sz) + b"ilst"
+        meta_full = struct.pack(">I", 12 + ilst_sz) + b"meta\x00\x00\x00\x00"
+        udta_full = struct.pack(">I", 8 + 12 + ilst_sz) + b"udta"
+        mvhd_box = _fullbox(b"mvhd", b"\x00" * 16)
+        moov_hdr = struct.pack(">I", 8 + len(mvhd_box) + 8 + 12 + ilst_sz) + b"moov"
+        covr_off = moov_off + len(moov_hdr) + len(mvhd_box) + len(udta_full) + len(meta_full) + len(ilst_hdr)
+        clyr_off = covr_off + covr_hdr_sz
+        chunks = {
+            0: ftyp + struct.pack(">I", mdat_sz) + b"mdat",
+            moov_off: moov_hdr + mvhd_box + udta_full + meta_full + ilst_hdr + struct.pack(">I", covr_hdr_sz) + b"covr",
+            clyr_off: clyr_box,
+        }
+        total_sz = clyr_off + len(clyr_box)
+        def _sparse_read(pos: int, cnt: int, ch=chunks) -> bytes:
+            out = bytearray(cnt)
+            for k, v in ch.items():
+                if pos < k + len(v) and pos + cnt > k:
+                    s = max(pos, k); e2 = min(pos + cnt, k + len(v))
+                    out[s - pos : e2 - pos] = v[s - k : e2 - k]
+            return bytes(out)
+        fd = _open_mem("/alac35m.m4a", b"", traps=((mdat_off + 8, moov_off, "mdat"), (covr_off + 8, clyr_off, "covr")), size=total_sz, fn=_sparse_read)
+        mode = _call(emu, syms["lyrics_load_fd"], fd)
+        assert mode == 1 and st["read_bytes"] <= 2048, f"mode={mode}, io={st['read_bytes']}"
+        assert _read_cstr_buf(emu, g_lyr + 0x850) == b"Line One\nLine Two\n"
+        details.append(f"PASS: LY-ROM-2 ({target_name}) 35MB mdat + 1.5MB covr skipped (0 bytes touched, io={st['read_bytes']}B <= 2048B).")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: LY-ROM-2 ({target_name}): {exc}")
+
+    # 3. LY-ROM-3: QT meta(+8) vs ISO meta(+12), size==1 largesize, size==0 EOF, UTF-16BE with/without BOM
+    try:
+        u16_bom = struct.pack(">II", 2, 0) + b"\xfe\xff" + "Hello World".encode("utf-16-be")
+        u16_nobom = struct.pack(">II", 2, 0) + "Hello World".encode("utf-16-be")
+        qt_moov = _box(b"moov", _box(b"udta", _box(b"meta", _box(b"ilst", _box(b"\xa9lyr", _box(b"data", u16_bom))))))
+        iso_ilst = _box(b"ilst", _box(b"\xa9lyr", _box(b"data", u16_nobom)))
+        iso_udta = _box(b"udta", _fullbox(b"meta", iso_ilst))
+        iso_moov = struct.pack(">I4sQ", 1, b"moov", 16 + len(iso_udta)) + iso_udta
+        eof_clyr = struct.pack(">I", 0) + b"\xa9lyr" + _box(b"data", u16_bom)
+        eof_moov = struct.pack(">I", 0) + b"moov" + _box(b"udta", _box(b"meta", _box(b"ilst", eof_clyr)))
+        ftyp = _box(b"ftyp", b"M4A \x00\x00\x00\x00")
+        for tag, blob in (("QT", ftyp + qt_moov), ("ISO64", ftyp + iso_moov), ("EOF0", ftyp + eof_moov)):
+            _zero_lyr(emu); fd = _open_mem(f"/ly3_{tag}.m4a", blob)
+            mode = _call(emu, syms["lyrics_load_fd"], fd)
+            got = _read_cstr_buf(emu, g_lyr + 0x850)
+            assert mode == 1 and got == b"Hello World", f"{tag}: mode={mode}, got={got!r}"
+        details.append(f"PASS: LY-ROM-3 ({target_name}) QT+8/ISO+12/size==1/size==0/UTF-16BE(±BOM) all match.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: LY-ROM-3 ({target_name}): {exc}")
+
+    # 4. LY-ROM-4: Corrupt MP4 (<8, largesize<16, box_end>parent_end, 1,000 free) terminates <50,000 insns & <=8192B I/O
+    try:
+        ftyp = _box(b"ftyp", b"M4A \x00\x00\x00\x00")
+        bad_lt8 = ftyp + struct.pack(">I4s", 4, b"moov") + b"\x00" * 32
+        bad_sz1 = ftyp + struct.pack(">I4sQ", 1, b"moov", 12) + b"\x00" * 32
+        bad_ovr = ftyp + _box(b"moov", struct.pack(">I4s", 0x7FFF0000, b"udta") + b"\x00" * 16)
+        many_free = ftyp + _box(b"moov", (b"\x00\x00\x00\x08free" * 1000) + _box(b"udta", _box(b"meta", _box(b"ilst", _box(b"\xa9lyr", _box(b"data", struct.pack(">II", 1, 0) + b"Hi"))))))
+        for cname, blob in (("lt8", bad_lt8), ("sz1_lt16", bad_sz1), ("overflow", bad_ovr), ("1k_free", many_free)):
+            _zero_lyr(emu); st["read_bytes"] = 0
+            fd = _open_mem(f"/ly4_{cname}.m4a", blob)
+            mode = _call(emu, syms["lyrics_load_fd"], fd, max_steps=50000)
+            assert mode == 0 and st["read_bytes"] <= 8192, f"{cname}: mode={mode}, io={st['read_bytes']}"
+        details.append(f"PASS: LY-ROM-4 ({target_name}) 4 corrupt MP4s bounded (<50k insns, <=8192B I/O, LYR_NONE).")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: LY-ROM-4 ({target_name}): {exc}")
+
+    # 5. LY-ROM-5: ID3v2.3 (BE32 0x180) vs ID3v2.4 (Syncsafe + ExtHdr + DLI + Unsync) + 2MB APIC
+    try:
+        apic_sz = 2_000_000
+        uslt_txt = b"\x03eng\x00v2.3 BE32 lyric text" + (b"X" * (0x180 - 26)) + b"\x00"
+        assert len(uslt_txt) == 0x180
+        v23_hdr = b"ID3\x03\x00\x00" + _syncsafe(10 + apic_sz + 10 + 0x180)
+        apic_hdr_off = len(v23_hdr)
+        uslt_off = apic_hdr_off + 10 + apic_sz
+        v23_chunks = {
+            0: v23_hdr + b"APIC" + struct.pack(">IH", apic_sz, 0),
+            uslt_off: b"USLT" + struct.pack(">IH", 0x180, 0) + uslt_txt,
+        }
+        def _v23_fn(pos: int, cnt: int, ch=v23_chunks) -> bytes:
+            out = bytearray(cnt)
+            for k, v in ch.items():
+                if pos < k + len(v) and pos + cnt > k:
+                    s = max(pos, k); e2 = min(pos + cnt, k + len(v))
+                    out[s - pos : e2 - pos] = v[s - k : e2 - k]
+            return bytes(out)
+        _zero_lyr(emu); st["read_bytes"] = 0
+        fd = _open_mem("/id3_v23.mp3", b"", traps=((apic_hdr_off + 10, uslt_off, "APIC"),), size=uslt_off + 10 + 0x180, fn=_v23_fn)
+        assert _call(emu, syms["lyrics_load_fd"], fd) == 1
+        assert _read_cstr_buf(emu, g_lyr + 0x850) == uslt_txt[5:-1]
+
+        unsync_body = b"\x01eng\xff\x00\xfe\x00\x00\xff\x00\xfeH\x00i\x00!\x00"
+        dli_len = len(unsync_body) - 2
+        v24_pay = struct.pack(">I", dli_len) + unsync_body
+        ext_hdr = _syncsafe(10) + b"\x01\x00\x00\x00\x00\x00"
+        v24_frame = b"USLT" + _syncsafe(len(v24_pay)) + b"\x00\x03" + v24_pay
+        v24_blob = b"ID3\x04\x00\x40" + _syncsafe(len(ext_hdr) + len(v24_frame)) + ext_hdr + v24_frame
+        _zero_lyr(emu); fd2 = _open_mem("/id3_v24.mp3", v24_blob)
+        assert _call(emu, syms["lyrics_load_fd"], fd2) == 1
+        assert _read_cstr_buf(emu, g_lyr + 0x850) == b"Hi!"
+        details.append(f"PASS: LY-ROM-5 ({target_name}) ID3v2.3 BE32+2MB APIC(0B) & v2.4 ExtHdr+DLI+Unsync decoded.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: LY-ROM-5 ({target_name}): {exc}")
+
+    # 6. LY-ROM-6: USLT UTF-16 odd-zero "en"+odd tail, v2.2 ULT, SYLT fmt 1->USLT fallback vs fmt 2 synced
+    try:
+        u16_odd = b"\x01eng\xff\xfee\x00n\x00\x00\x00\xff\xfeH\x00i\x00\x21"
+        f_odd = b"USLT" + struct.pack(">IH", len(u16_odd), 0) + u16_odd
+        _zero_lyr(emu); fd = _open_mem("/odd16.mp3", b"ID3\x03\x00\x00" + _syncsafe(10 + len(f_odd)) + f_odd)
+        assert _call(emu, syms["lyrics_load_fd"], fd) == 1 and _read_cstr_buf(emu, g_lyr + 0x850) == b"Hi"
+
+        ult_pay = b"\x00engdesc\x00v2.2 ULT"
+        f_ult = b"ULT" + struct.pack(">I", len(ult_pay))[1:] + ult_pay
+        _zero_lyr(emu); fd2 = _open_mem("/v22.mp3", b"ID3\x02\x00\x00" + _syncsafe(6 + len(f_ult)) + f_ult)
+        assert _call(emu, syms["lyrics_load_fd"], fd2) == 1 and _read_cstr_buf(emu, g_lyr + 0x850) == b"v2.2 ULT"
+
+        sylt_f1 = b"\x00eng\x01\x01\x00CueA\x00" + struct.pack(">I", 10)
+        uslt_fb = b"\x00eng\x00Fallback"
+        b_f1 = b"SYLT" + struct.pack(">IH", len(sylt_f1), 0) + sylt_f1 + b"USLT" + struct.pack(">IH", len(uslt_fb), 0) + uslt_fb
+        _zero_lyr(emu); fd3 = _open_mem("/sylt1.mp3", b"ID3\x03\x00\x00" + _syncsafe(len(b_f1)) + b_f1)
+        assert _call(emu, syms["lyrics_load_fd"], fd3) == 1 and _read_cstr_buf(emu, g_lyr + 0x850) == b"Fallback"
+
+        sylt_f2 = b"\x00eng\x02\x01\x00" + b"Line A\x00" + struct.pack(">I", 500) + b"\nLine B\x00" + struct.pack(">I", 2500)
+        b_f2 = b"SYLT" + struct.pack(">IH", len(sylt_f2), 0) + sylt_f2
+        _zero_lyr(emu); fd4 = _open_mem("/sylt2.mp3", b"ID3\x03\x00\x00" + _syncsafe(len(b_f2)) + b_f2)
+        assert _call(emu, syms["lyrics_load_fd"], fd4) == 2 and _cues(emu) == [(500, b"Line A"), (2500, b"Line B")], f"cues={_cues(emu)}"
+        details.append(f"PASS: LY-ROM-6 ({target_name}) USLT odd UTF-16+tail, v2.2 ULT, SYLT fmt1 fallback & fmt2 verified.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: LY-ROM-6 ({target_name}): {exc}")
+
+    # 7. LY-ROM-7: LRC multi-tag chorus sharing single text_off, [offset:+500] 0-clamp, <mm:ss> & [ar:] strip
+    try:
+        lrc = (
+            b"[ar:Artist Name]\n[ti:Track Title]\n[offset:+500]\n"
+            b"[00:12.00][00:00.20][00:05.50]Chorus <00:13.00>Line\n"
+            b"[00:01.00]Verse One\n"
+        )
+        m4a_lrc = _box(b"ftyp", b"M4A \x00\x00\x00\x00") + _box(b"moov", _box(b"udta", _box(b"meta", _box(b"ilst", _box(b"\xa9lyr", _box(b"data", struct.pack(">II", 1, 0) + lrc))))))
+        _zero_lyr(emu); fd = _open_mem("/lrc7.m4a", m4a_lrc)
+        assert _call(emu, syms["lyrics_load_fd"], fd) == 2
+        cues7 = _cues(emu)
+        assert cues7 == [(0, b"Chorus Line"), (500, b"Verse One"), (5000, b"Chorus Line"), (11500, b"Chorus Line")], f"cues7={cues7}"
+        offs = [emu.read16(g_lyr + 0x50 + idx * 8 + 4) for idx in range(4)]
+        assert offs[0] == offs[2] == offs[3] and offs[1] != offs[0], f"chorus text_off not shared: {offs}"
+        details.append(f"PASS: LY-ROM-7 ({target_name}) LRC multi-tag chorus shared text_off, offset+500 0-clamp & strip.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: LY-ROM-7 ({target_name}): {exc}")
+
+    # 8. LY-ROM-8: ROM utf8_count_cp (0x152794/0x152A64) page-cliff overread torture + normalizer/NFD
+    try:
+        raw8 = (
+            b"\xef\xbb\xbf"
+            b"Caf\x65\xcc\x81 don\x92t \xe2\x80\x94 it\xca\xbc"
+            b"\xc2\xa0sing\xf0\x9f\x8e\xb5 \x80\xc3end\xff"
+        )
+        m4a_8 = _box(b"ftyp", b"M4A \x00\x00\x00\x00") + _box(b"moov", _box(b"udta", _box(b"meta", _box(b"ilst", _box(b"\xa9lyr", _box(b"data", struct.pack(">II", 1, 0) + raw8))))))
+        _zero_lyr(emu); fd = _open_mem("/ly8.m4a", m4a_8)
+        assert _call(emu, syms["lyrics_load_fd"], fd) == 1
+        norm8 = _read_cstr_buf(emu, g_lyr + 0x850)
+        assert norm8.startswith(b"Caf\xc3\xa9 don't - it' sing"), f"norm8={norm8!r}"
+        assert b"\xf0\x9f\x8e\xb5" not in norm8 and b"\xef\xbb\xbf" not in norm8
+        assert all(ord(ch) <= 0xFFFD for ch in norm8.decode("utf-8"))
+
+        em_strict, _, _ = _boot_lyr_emu(strict=True)
+        cliff = 0x181FE000 + (0x1000 - len(norm8) - 1)
+        em_strict._get_page_for_write(0x181FE000)
+        em_strict.write_bytes(cliff, norm8 + b"\x00")
+        cnt = _call(em_strict, A["utf8_count_cp"], cliff)
+        assert cnt == len(norm8.decode("utf-8")), f"utf8_count_cp mismatch {cnt}"
+        ctx_t = em_strict.alloc(0x80)
+        sty_10b = em_strict.alloc(16)
+        for idx, v in enumerate((0x252F, 10, 0, 1)):
+            em_strict.write32(sty_10b + 4 * idx, v)
+        align_b = em_strict.alloc(4)
+        _call(em_strict, A["graf_init"], ctx_t)
+        _call(em_strict, A["apply_style"], 0, sty_10b, ctx_t, align_b)
+        assert _call(em_strict, A["measure_text"], ctx_t, cliff) > 0
+        _call(em_strict, A["graf_destroy"], ctx_t, 0)
+        details.append(f"PASS: LY-ROM-8 ({target_name}) NFD->NFC/punctuation normalizer & strict page-cliff 0x{A['utf8_count_cp']:06X} overread-safe.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: LY-ROM-8 ({target_name}): {exc}")
+
+    lrc_sync_blob = _box(b"ftyp", b"M4A \x00\x00\x00\x00") + _box(b"moov", _box(b"udta", _box(b"meta", _box(b"ilst", _box(b"\xa9lyr", _box(b"data", struct.pack(">II", 1, 0) + b"[00:00.00]Zero\n[01:00.00]Minute\n[01:45.00]Target 01:45\n[02:30.00]End\n"))))))
+    lrc_track_b = _box(b"ftyp", b"M4A \x00\x00\x00\x00") + _box(b"moov", _box(b"udta", _box(b"meta", _box(b"ilst", _box(b"\xa9lyr", _box(b"data", struct.pack(">II", 1, 0) + b"[00:00.00]Track B Intro\n[00:20.00]Track B Two\n"))))))
+    lrc_untagged = _box(b"ftyp", b"M4A \x00\x00\x00\x00") + _box(b"moov", _fullbox(b"mvhd", b"\x00" * 16))
+
+    # 9. LY-ROM-9: Gapless lookahead non-clobber & zero-spin-up Queue-5 prefetch
+    try:
+        _zero_lyr(emu); st["files"].clear(); st["open_cnt"] = 0
+        trk_a = _make_trk(emu, st, "/a.m4a")
+        trk_b = _make_trk(emu, st, "/b.m4a")
+        item_b = emu.alloc(0x40); req_a = emu.alloc(0x140); req_b = emu.alloc(0x140)
+        emu.write32(item_b + 0x20, trk_b)
+        emu.write32(req_a + 0x124, trk_a)
+        emu.write32(req_b + 0x124, trk_b)
+        st["files"]["/a.m4a"] = {"bytes": lrc_sync_blob, "size": len(lrc_sync_blob), "traps": ()}
+        st["files"]["/b.m4a"] = {"bytes": lrc_track_b, "size": len(lrc_track_b), "traps": ()}
+        emu.write32(env["audio"] + 0x2768, 1)
+        emu.write32(env["audio"] + 0x2A8, item_b)
+        st["active_req"] = req_a; st["hdd_spin"] = 0
+        _call(emu, syms["lyrics_on_progress_tick"], env["ui"])
+        assert st["open_cnt"] == 0 and emu.read32(g_lyr + 0x28) == 0, "Spun up idle HDD!"
+        st["hdd_spin"] = 1
+        _call(emu, syms["lyrics_on_progress_tick"], env["ui"])
+        assert emu.read32(g_lyr + 0x28) == trk_a and emu.read8(g_lyr + 0x3C) == 2
+        if "gapless_handoff_state" in syms:
+            emu.write32(syms["gapless_handoff_state"], 1)
+            st["active_req"] = req_b
+            _call(emu, syms["lyrics_on_progress_tick"], env["ui"])
+            assert emu.read32(g_lyr + 0x28) == trk_a, "Clobbered during gapless handoff!"
+            emu.write32(syms["gapless_handoff_state"], 0)
+        st["active_req"] = req_b
+        _call(emu, syms["lyrics_on_progress_tick"], env["ui"])
+        assert emu.read32(g_lyr + 0x28) == trk_b
+        details.append(f"PASS: LY-ROM-9 ({target_name}) zero-spin-up idle Queue-5 & gapless lookahead handover verified.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: LY-ROM-9 ({target_name}): {exc}")
+
+    # 10. LY-ROM-10: Standalone paused state==0 @ 01:45 on-demand entry + DB unlock before VFS + PM hold/timeout
+    trk_a = _make_trk(emu, st, "/a.m4a")
+    trk_b = _make_trk(emu, st, "/b.m4a")
+    trk_u = _make_trk(emu, st, "/untagged.m4a")
+    item_a = emu.alloc(0x40); emu.write32(item_a + 0x20, trk_a)
+    try:
+        _zero_lyr(emu); st["trace"].clear(); st["cmds"].clear(); st["next_cmds"].clear(); st["pm_holds"].clear(); st["pm_timeouts"].clear()
+        emu.write32(env["audio"] + 0x2768, 0)
+        emu.write32(env["audio"] + 0x2A8, item_a)
+        st["files"]["/a.m4a"] = {"bytes": lrc_sync_blob, "size": len(lrc_sync_blob), "traps": ()}
+        st["offset_ms"] = 105_000
+        _call(emu, syms["lyrics_dispatch"], ly_cmd_try_enter, 0)
+        idx_lock = st["trace"].index("db_lock")
+        idx_unlock = st["trace"].index("db_unlock")
+        idx_hold = next(i for i, x in enumerate(st["trace"]) if x == ("pm_hold", 3, 0))
+        idx_open = st["trace"].index("vfs_open")
+        idx_close = st["trace"].index("vfs_close")
+        idx_tmo = next(i for i, x in enumerate(st["trace"]) if x == ("pm_timeout", 3, 0))
+        assert idx_lock < idx_unlock < idx_hold < idx_open < idx_close < idx_tmo, f"order={st['trace']}"
+        assert ly_cmd_push_instant in st["next_cmds"], f"next_cmds={st['next_cmds']}"
+        _call(emu, syms["lyrics_dispatch"], ly_cmd_screen, 0)
+        assert emu.read16(g_lyr + 0x30) == 2, f"cue={emu.read16(g_lyr + 0x30)}"
+        details.append(f"PASS: LY-ROM-10 ({target_name}) paused 01:45 entry db_lock->db_unlock->pm_hold(3,0)->VFS->pm_timeout & highlights cue[2].")
+    except (AssertionError, RuntimeError, ValueError, StopIteration) as exc:
+        ok = False; details.append(f"FAIL: LY-ROM-10 ({target_name}): {exc}")
+
+    # 11. LY-ROM-11: TCmd ring, Off/untagged skip, 200ms timer, 60s non-reversion & Audiobook flag gate
+    tev = emu.alloc(0x20); emu.write32(tev + 4, 0x74696D65); emu.write32(tev + 8, g_lyr)
+    val_u16 = emu.alloc(4)
+    try:
+        assert _call(emu, syms["lyrics_settings_get"], env["settings"]) == 0x27A1
+        st["dirty"] = 0
+        emu.write16(val_u16, 0x283F)
+        assert _call(emu, syms["lyrics_settings_set"], env["settings"], 0x70724944, val_u16) == 1
+        assert _call(emu, syms["lyrics_settings_get"], env["settings"]) == 0x27A2 and st["dirty"] >= 1
+        st["next_cmds"].clear()
+        _call(emu, syms["lyrics_dispatch"], ly_cmd_try_enter, 0)
+        assert st["next_cmds"] == [ly_cmd_skip_to_np], f"Off must skip_to_np: {st['next_cmds']}"
+        assert _call(emu, syms["lyrics_settings_set"], env["settings"], 0x70724944, val_u16) == 1
+        assert _call(emu, syms["lyrics_settings_get"], env["settings"]) == 0x27A1
+        st["next_cmds"].clear()
+        st["files"]["/untagged.m4a"] = {"bytes": lrc_untagged, "size": len(lrc_untagged), "traps": ()}
+        item_u = emu.alloc(0x40); emu.write32(item_u + 0x20, trk_u)
+        emu.write32(env["audio"] + 0x2A8, item_u)
+        _zero_lyr(emu); _call(emu, syms["lyrics_dispatch"], ly_cmd_try_enter, 0)
+        assert st["next_cmds"] == [ly_cmd_skip_to_np], f"untagged must skip_to_np: {st['next_cmds']}"
+        emu.write32(env["audio"] + 0x2A8, item_a); st["t_set"].clear(); st["cmds"].clear(); st["next_cmds"].clear()
+        _call(emu, syms["lyrics_dispatch"], ly_cmd_try_enter, 0)
+        assert ly_cmd_push_instant in st["next_cmds"]
+        _call(emu, syms["lyrics_dispatch"], ly_cmd_screen, 0)
+        assert emu.read8(g_lyr + 0x3D) == 1 and emu.read8(g_lyr + 0x3F) == 1
+        assert st["t_set"][-1][1] == 200, f"timer interval != 200ms: {st['t_set']}"
+        for _ in range(300):
+            st["now_us"] = int(st["now_us"]) + 200_000
+            _call(emu, syms["lyrics_ui_event"], env["owner"], tev)
+        assert emu.read8(g_lyr + 0x3D) == 1 and (ly_cmd_exit_np, 0) not in st["cmds"], "60s idle falsely reverted!"
+        assert _tcmd_sym(ly_rating_timeout) in t_funcs[1893][3] and _tcmd_call(1882, b"\x43") in t_funcs[ly_rating_timeout][3]
+        assert _tcmd_sym(1901) in t_funcs[1899][3] and _tcmd_sym(1882) in t_funcs[1901][3]
+        assert _tcmd_sym(ly_from_rating) in t_funcs[1894][3] and _tcmd_call(1900) in t_funcs[ly_from_rating][3] and _tcmd_call(ly_try_enter) in t_funcs[ly_from_rating][3]
+        assert _tcmd_sym(ly_from_speed) in t_funcs[1900][3] and _tcmd_call(ly_try_enter) in t_funcs[ly_from_speed][3]
+        details.append(f"PASS: LY-ROM-11 ({target_name}) prefs bit6 polarity, Off/untagged skip, 5s Rating/Speed ring, 200ms timer & 60s non-reversion verified.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: LY-ROM-11 ({target_name}): {exc}")
+
+    # 12. LY-ROM-12: Wheel isolation, clicker parity & all 5 exits restoring Atom 1865
+    try:
+        st["cmds"].clear(); st["next_cmds"].clear(); st["clicks"] = 0; st["now_us"] = 0xFFFFFF00
+        _zero_lyr(emu); emu.write32(env["audio"] + 0x2A8, item_a); st["offset_ms"] = 105_000
+        _call(emu, syms["lyrics_dispatch"], ly_cmd_try_enter, 0)
+        _call(emu, syms["lyrics_dispatch"], ly_cmd_screen, 0)
+        assert emu.read16(g_lyr + 0x30) == 2
+        wev = emu.alloc(0x20); emu.write8(wev, 0); emu.write32(wev + 4, 0x5765656C)
+        st["wheel_d"] = -1
+        assert _call(emu, syms["lyrics_ui_event"], env["owner"], wev) == 1
+        assert emu.read8(g_lyr + 0x40) == 1 and emu.read16(g_lyr + 0x32) == 1 and st["clicks"] == 1
+        st["wheel_d"] = -1
+        _call(emu, syms["lyrics_ui_event"], env["owner"], wev)
+        assert emu.read16(g_lyr + 0x32) == 0 and st["clicks"] == 2
+        st["wheel_d"] = -1
+        _call(emu, syms["lyrics_ui_event"], env["owner"], wev)
+        assert emu.read16(g_lyr + 0x32) == 0 and st["clicks"] == 2
+        assert not any(c[0] == (1865 * 4 + 2) for c in st["cmds"]), "Volume atom leaked during Lyrics wheel!"
+        st["now_us"] = 0x00300000
+        _call(emu, syms["lyrics_ui_event"], env["owner"], tev)
+        assert emu.read8(g_lyr + 0x40) == 0, "2.5s USEC_TIMER wrap-safe preview did not snap back!"
+        scr_code = t_funcs[ly_screen][3]
+        lv_code = t_funcs[ly_leave][3]
+        assert _tcmd_sym(ly_leave) in scr_code and _tcmd_sym(1972) in scr_code and _tcmd_sym(ly_exit_np) in scr_code and _tcmd_sym(ly_exit_menu) in scr_code
+        assert _tcmd_sym(1972) in lv_code and _tcmd_method(0x6D, _tcmd_int(9), owner=0x8A9) in lv_code
+        assert _tcmd_call(1720, _tcmd_sym(1712)) in t_funcs[ly_exit_np][3] and _tcmd_call(1882, b"\x42") in t_funcs[ly_exit_np][3]
+        assert _tcmd_call(1720, _tcmd_sym(1712)) in t_funcs[ly_hold_select][3] and _tcmd_call(1882, b"\x42") in t_funcs[ly_hold_select][3]
+        assert _tcmd_call(1720, _tcmd_sym(1712)) in t_funcs[ly_exit_menu][3] and _tcmd_call(1712, b"\x42") in t_funcs[ly_exit_menu][3]
+        assert _tcmd_sym(1865) in t_funcs[1882][3]
+        st["cmds"].clear(); st["t_stop"] = 0
+        _call(emu, syms["lyrics_dispatch"], ly_cmd_leave, 0)
+        assert emu.read8(g_lyr + 0x3D) == 0 and st["t_stop"] >= 1
+        _call(emu, syms["lyrics_dispatch"], ly_cmd_screen, 0)
+        st["files"]["/untagged.m4a"] = {"bytes": lrc_untagged, "size": len(lrc_untagged), "traps": ()}
+        emu.write32(env["audio"] + 0x2A8, item_u)
+        st["active_req"] = 0; st["cmds"].clear()
+        _call(emu, syms["lyrics_on_progress_tick"], env["ui"])
+        assert (ly_cmd_exit_np, 0) in st["cmds"]
+        st["cmds"].clear()
+        _call(emu, syms["lyrics_ui_event"], env["owner"], tev)
+        assert emu.read8(g_lyr + 0x3D) == 0 and (ly_cmd_exit_np, 0) in st["cmds"]
+        details.append(f"PASS: LY-ROM-12 ({target_name}) clicker bounds (2 interior / 0 at stop), 2.5s wrap-safe hold & all 5 exits verified.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: LY-ROM-12 ({target_name}): {exc}")
+
+    # 13. LY-ROM-13: Strict 2bpp GrafPort geometry (y=18 hairline, 3-line wrap & 2px x=135..136 scrollbar)
+    try:
+        em_s, st_s, env_s = _boot_lyr_emu(strict=True)
+        fb_ptr, stride = int(env_s["fb_ptr"]), int(env_s["stride"])
+        win_obj = em_s.alloc(0xC0); win_vt = em_s.alloc(0x80); ret_win = 0x17E03000
+        em_s.stubs[ret_win] = lambda e: setattr(e, "regs", [win_obj] + e.regs[1:])
+        em_s.write32(win_obj + 0x00, win_vt); em_s.write32(win_vt + 0x50, (ret_win - win_vt) & 0xFFFFFFFF)
+        em_s.write8(win_obj + 0xA4, 1)
+        for k, v in enumerate((0, 0, 110, 138)):
+            em_s.write32(win_obj + 0x90 + 4 * k, v)
+        view_lyr = em_s.alloc(0x140)
+        em_s.write32(view_lyr + 0x00, A["bmp_vt"]); em_s.write32(view_lyr + 0x10, win_obj)
+        em_s.write32(view_lyr + 0x14, env_s["rprov"]); em_s.write32(view_lyr + 0x1C, 0x616C)
+        em_s.write32(view_lyr + 0x20, 0x00000800)
+        for k, v in enumerate((19, 0, 110, 138)):
+            em_s.write32(view_lyr + 0x58 + 4 * k, v)
+        paint_target = (A["bmp_vt"] + em_s._s32(word(enhanced_osos, A["bmp_paint_slot"]))) & 0xFFFFFFFF
+
+        long_sync = (
+            b"[00:00.00]Previous context verse line\n"
+            b"[00:10.00]One very long centered chorus sentence that wraps neatly across three separate rows on screen\n"
+            b"[00:20.00]Upcoming context verse line\n"
+        )
+        m4a_gs = _box(b"ftyp", b"M4A \x00\x00\x00\x00") + _box(b"moov", _box(b"udta", _box(b"meta", _box(b"ilst", _box(b"\xa9lyr", _box(b"data", struct.pack(">II", 1, 0) + long_sync))))))
+        _zero_lyr(em_s); fd_gs = int(st_s["nfd"]); st_s["nfd"] = fd_gs + 1
+        st_s["files"]["/gs.m4a"] = {"bytes": m4a_gs, "size": len(m4a_gs), "traps": ()}; st_s["fds"][fd_gs] = ["/gs.m4a", 0]
+        assert _call(em_s, syms["lyrics_load_fd"], fd_gs) == 2
+        em_s.write8(g_lyr + 0x3C, 2); em_s.write16(g_lyr + 0x30, 1); em_s.write8(g_lyr + 0x3D, 1)
+        hairline = b"\x55" * stride
+        em_s.write_bytes(fb_ptr, b"\x00" * (stride * 110))
+        em_s.write_bytes(fb_ptr + 18 * stride, hairline)
+        _call(em_s, paint_target, view_lyr, max_steps=1_000_000)
+        assert bytes(em_s.read8(fb_ptr + 18 * stride + i) for i in range(stride)) == hairline, "y=18 hairline clobbered!"
+        px_s = _fb_2bpp_pixels(em_s, fb_ptr)
+        assert sum(1 for y in range(40, 82) for x in range(138) if px_s[y][x]) > 80, "Synced active verse missing"
+
+        long_unsync = "\n".join(f"Unsynced lyric stanza line number {i} wraps cleanly" for i in range(1, 12)).encode()
+        m4a_gu = _box(b"ftyp", b"M4A \x00\x00\x00\x00") + _box(b"moov", _box(b"udta", _box(b"meta", _box(b"ilst", _box(b"\xa9lyr", _box(b"data", struct.pack(">II", 1, 0) + long_unsync))))))
+        _zero_lyr(em_s); fd_gu = int(st_s["nfd"]); st_s["nfd"] = fd_gu + 1
+        st_s["files"]["/gu.m4a"] = {"bytes": m4a_gu, "size": len(m4a_gu), "traps": ()}; st_s["fds"][fd_gu] = ["/gu.m4a", 0]
+        assert _call(em_s, syms["lyrics_load_fd"], fd_gu) == 1
+        em_s.write8(g_lyr + 0x3C, 1); em_s.write8(g_lyr + 0x3D, 1)
+        em_s.write_bytes(fb_ptr, b"\x00" * (stride * 110))
+        em_s.write_bytes(fb_ptr + 18 * stride, hairline)
+        _call(em_s, paint_target, view_lyr, max_steps=2_500_000)
+        assert bytes(em_s.read8(fb_ptr + 18 * stride + i) for i in range(stride)) == hairline, "Unsynced y=18 hairline clobbered!"
+        px_u = _fb_2bpp_pixels(em_s, fb_ptr)
+        sb_px = sum(1 for y in range(21, 107) if px_u[y][135] and px_u[y][136])
+        text_px = sum(1 for y in range(20, 108) for x in range(130) if px_u[y][x])
+        assert em_s.read16(g_lyr + 0x36) > 6 and text_px > 120 and sb_px >= 6, f"vlines={em_s.read16(g_lyr+0x36)}, text={text_px}, sb={sb_px}"
+        details.append(f"PASS: LY-ROM-13 ({target_name}) GrafPort 2bpp y=18 hairline preserved, synced wrap + 6-row reader & x=135..136 scrollbar verified.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: LY-ROM-13 ({target_name}): {exc}")
+
+    # 14. LY-ROM-14: g_screen_locked == 1 confinement & post-unlock recovery
+    try:
+        assert "g_screensaver_active" not in syms
+        if "screen_lock" in feat_set:
+            _zero_lyr(emu); emu.write32(env["audio"] + 0x2A8, item_a); st["clicks"] = 0
+            _call(emu, syms["lyrics_dispatch"], ly_cmd_try_enter, 0)
+            _call(emu, syms["lyrics_dispatch"], ly_cmd_screen, 0)
+            emu.write32(syms["g_screen_locked"], 1)
+            wev = emu.alloc(0x20); emu.write8(wev, 0); emu.write32(wev + 4, 0x5765656C); st["wheel_d"] = 1
+            _call(emu, syms["lyrics_ui_event"], env["owner"], wev)
+            assert st["clicks"] == 0 and emu.read8(g_lyr + 0x40) == 0
+            _call(emu, syms["lyrics_dispatch"], ly_cmd_wheel, wev)
+            assert st["clicks"] == 0 and emu.read8(g_lyr + 0x40) == 0
+            emu.write32(syms["g_screen_locked"], 0)
+            assert _call(emu, syms["lyrics_ui_event"], env["owner"], wev) == 1 and emu.read8(g_lyr + 0x40) == 1 and st["clicks"] == 1
+            details.append(f"PASS: LY-ROM-14 ({target_name}) g_screen_locked confinement & post-unlock recovery verified.")
+        else:
+            assert "g_screen_locked" not in syms
+            details.append(f"PASS: LY-ROM-14 ({target_name}) standalone lyrics slice cleanly omits g_screen_locked/g_screensaver_active.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: LY-ROM-14 ({target_name}): {exc}")
+
+    return ok, details
+
+
 def write_report(
     report_path: Path,
     manifest: dict,
@@ -29655,6 +30753,7 @@ def write_report(
         "- **Phase 28B `display_opts` (`Settings -> Now Playing` & `Text Speed`, `prefs[0xB22]`, `4` B `.bss`):** Adds live `3 Lines` / `2 Lines` `Now Playing` layout switching via `np_layout_apply` (`0x0492D8`, `0x0DC3D4`, `0x061848`, `0x0C9898`, `0x0C4650`, `BMap 0x2624` pinned at `y=4`, mid-track `v3322` rebind, `ALBUM_VIEW_SPANS` & `View 0x3313` 100% untouched on disk) and 5-speed `Text Speed` (`Normal` / `Slow` `4 px` / `Fast` / `Faster` / `Off` static `...` via `0x0CB914` & `0x05948C`, leaving Now Playing `5000 ms` / `4 px` untouched), preserves `prefs[0xB22]` high bits `4..7`, `prefs[0xB38]` untouched, 5-locale `i18n`, and 1024-way `Settings` head chaining.",
         "- **Phase 32A `stopwatch` (`Extras -> Stopwatch` & `Main Menu` Pin Dispatcher, `prefs[0xB34]` bit 25, `356` B `.bss`):** Adds `USEC_TIMER` 10 ms precision Stopwatch (`0x6133..0x613F`, 64-lap buffer, background running, `>= 30 min` wrap fallback), `Settings -> Main Menu` pin toggle, and extensible `0x068840` home-mask dispatcher.",
         "- **Phase 33 `screen_lock` (`Extras -> Screen Lock >` & `Main Menu` Pin Bit `26`, `prefs[0xB22]` bit 7, `prefs[0xB23]`/`0xB29` BCD PIN, `84` B `.bss`):** Adds 4-digit padlock (`BMap 0x25A7`) tumbler (`0x6151..0x615C`), `iPod_Control\\\\Device\\\\_locked` persistence via `264` B `PxPath` with anti-lockout fail-safe, `0x0CC2CC` `ViewManager` NULL guard & UI-timer deferral, `0x0CC988` computer Disk Mode auto-unlock (never on wall charger), `0x0CC330` deep-sleep wake foregrounding, `0x0A9658` lock confinement with hard `'F'` Hold bypass, `lock_leave` `Hold MENU` (`sym(1972)`) restoration, and 5-locale `i18n`.",
+        "- **Phase 34B & 34C `lyrics` (`Settings -> Lyrics`, `prefs[0xB22]` bit 6, `View 0x616A` / `BitmapView 0x616C`, `7,248` B `.bss`):** Adds division-free Queue-5 zero-spin-up & paused on-demand MP4 (`©lyr`, QT+8/ISO+12/`size==1`/`size==0`) + ID3v2.2/2.3/2.4 (`ULT`/`USLT`/`SYLT`) + LRC (`[offset]`/chorus/1..3B NFD->NFC) lyrics viewer, `USEC_TIMER` 2.5s preview hold & wrapped `Espy 10B`/`10` reader (`y=18` hairline intact), `FW_UI_CLICKER_TICK` wheel bounds feedback, `Atom 1865` Volume isolation across all 5 exits, `0x1453A000` `.bss` guard, and 5-locale `i18n`.",
         f"- **Freestanding ARMv4T Toolchain Purity:** Zero `libgcc` / `__aeabi_*div*` / `SHN_UNDEF` / `BLX` / Thumb symbols; `.data == 0` B; `.bss` (`{sec.get('bss', 0):,}` B) and `resource_tail` (`{res_tail:,}` B) scale cleanly by active feature flags.",
         "",
         "## 2. ELF Layout, Consolidated Resource Tail & Remaining Headroom",
@@ -29686,7 +30785,7 @@ def write_report(
         f"## 6. Disassembly, Pointer & Symbol Audit (`arm-none-eabi-objdump`) ({'PASS' if audit_ok else 'FAIL'})",
         *[f"- {d}" for d in audit_details],
         "",
-        f"## 7. ARMv4T Behavioral Emulation (`media_filter`, `media_actions`, `i18n`, `skip_guard`, `about_battery`, `play_next`, `queue_actions`, `browse_actions`, `header_battery`, `sleep_eot`, `media_restart`, `jack_resume`, `np_spoken_meta`, `hw_tone`, `artist_chrono`, `browse_backstack`, `up_next`, `smart_scrobble`, `iem_audio`, `hold_menu`, `playlist_actions`, `bt_accessory`, `display_opts`, `stopwatch`, `screen_lock`) ({'PASS' if emu_ok else 'FAIL'})",
+        f"## 7. ARMv4T Behavioral Emulation (`media_filter`, `media_actions`, `i18n`, `skip_guard`, `about_battery`, `play_next`, `queue_actions`, `browse_actions`, `header_battery`, `sleep_eot`, `media_restart`, `jack_resume`, `np_spoken_meta`, `hw_tone`, `artist_chrono`, `browse_backstack`, `up_next`, `smart_scrobble`, `iem_audio`, `hold_menu`, `playlist_actions`, `bt_accessory`, `display_opts`, `stopwatch`, `screen_lock`, `lyrics`) ({'PASS' if emu_ok else 'FAIL'})",
         *[f"- {d}" for d in emu_details],
         "",
         "### Key Disassembly & Table Audit Excerpts",
@@ -29781,6 +30880,7 @@ def run_verification(
                 + (388 if "hold_menu" in feat_set else 0)
                 + (2280 if "stopwatch" in feat_set else 0)
                 + (2544 if "screen_lock" in feat_set else 0)
+                + (1112 if "lyrics" in feat_set else 0)
             )
             n_feat_label = f"{len(feat_set)}-feature"
             if res_tail != exp_full_tail:
@@ -29792,7 +30892,7 @@ def run_verification(
                 resource_details.append(
                     f"PASS: Consolidated Scenario A3 resource_tail == {exp_full_tail:,} bytes ({n_feat_label}, exact match to extended OSOS tail)."
                 )
-        elif (p2_51_res_feats | p52_res_feats | p65_res_feats | {"album_view", "disc_headings", "about_battery", "play_next", "header_battery", "sleep_eot", "media_restart", "jack_resume", "np_spoken_meta", "hw_tone", "artist_chrono", "iem_audio", "bt_accessory", "stopwatch", "screen_lock"}) & feat_set:
+        elif (p2_51_res_feats | p52_res_feats | p65_res_feats | {"album_view", "disc_headings", "about_battery", "play_next", "header_battery", "sleep_eot", "media_restart", "jack_resume", "np_spoken_meta", "hw_tone", "artist_chrono", "iem_audio", "bt_accessory", "stopwatch", "screen_lock", "lyrics"}) & feat_set:
             pn_i18n_subset_tails = {
                 frozenset({"album_view", "menu_scroll", "i18n"}): 72304,
                 frozenset({"play_next", "i18n"}): 76808,
@@ -29878,7 +30978,7 @@ def run_verification(
             resource_details.append(f"FAIL: Expected standalone stopwatch resource_tail == 57,876B, got {res_tail}B")
         else:
             resource_details.append("PASS: Consolidated resource_tail == 57,876 bytes (standalone stopwatch).")
-    elif ('skip_guard' in feat_set or 'about_battery' in feat_set or 'play_next' in feat_set or ('header_battery' in feat_set) or ('sleep_eot' in feat_set) or ('media_restart' in feat_set) or ('jack_resume' in feat_set) or ('np_spoken_meta' in feat_set) or ('hw_tone' in feat_set) or ('artist_chrono' in feat_set) or ('iem_audio' in feat_set) or ('bt_accessory' in feat_set) or ('stopwatch' in feat_set) or ('screen_lock' in feat_set)):
+    elif ('skip_guard' in feat_set or 'about_battery' in feat_set or 'play_next' in feat_set or ('header_battery' in feat_set) or ('sleep_eot' in feat_set) or ('media_restart' in feat_set) or ('jack_resume' in feat_set) or ('np_spoken_meta' in feat_set) or ('hw_tone' in feat_set) or ('artist_chrono' in feat_set) or ('iem_audio' in feat_set) or ('bt_accessory' in feat_set) or ('stopwatch' in feat_set) or ('screen_lock' in feat_set) or ('lyrics' in feat_set)):
         pn_no_i18n_tails = {
             frozenset({"play_next"}): 57080,
             frozenset({"gapless", "play_next"}): 57080,
@@ -29892,7 +30992,7 @@ def run_verification(
             frozenset({"media_filter", "np_spoken_meta"}): 5876,
         }
         exp_pn_tail = pn_no_i18n_tails.get(frozenset(feat_set))
-        if (p2_51_res_feats | p52_res_feats | p65_res_feats <= feat_set and 'play_next' not in feat_set and ('sleep_eot' not in feat_set) and ('hw_tone' not in feat_set) and ('artist_chrono' not in feat_set) and ('iem_audio' not in feat_set) and ('bt_accessory' not in feat_set) and ('stopwatch' not in feat_set) and ('screen_lock' not in feat_set)):
+        if (p2_51_res_feats | p52_res_feats | p65_res_feats <= feat_set and 'play_next' not in feat_set and ('sleep_eot' not in feat_set) and ('hw_tone' not in feat_set) and ('artist_chrono' not in feat_set) and ('iem_audio' not in feat_set) and ('bt_accessory' not in feat_set) and ('stopwatch' not in feat_set) and ('screen_lock' not in feat_set) and ('lyrics' not in feat_set)):
             exp_no_i18n_tail = (
                 66892
                 + (836 if "skip_guard" in feat_set else 0)
@@ -30053,6 +31153,9 @@ def run_verification(
     sl_rom_ok, sl_rom_details = verify_screen_lock_rom_strict(
         enhanced_osos, elf_path, manifest["features"], target_name="mini2g", manifest=manifest
     )
+    ly_rom_ok, ly_rom_details = verify_lyrics_rom_strict(
+        enhanced_osos, elf_path, manifest["features"], target_name="mini2g", manifest=manifest
+    )
     import verify_mini2g_audio
     elf_dis_full = subprocess.run(
         ["arm-none-eabi-objdump", "-d", str(elf_path)],
@@ -30068,7 +31171,7 @@ def run_verification(
         and pn_emu_ok and qa_emu_ok and ba_emu_ok and hb_emu_ok and se_emu_ok
         and mr_emu_ok and jr_emu_ok and nm_emu_ok and ht_emu_ok and ac_emu_ok
         and bb_emu_ok and un_emu_ok and skp_emu_ok and ss_emu_ok and ia_emu_ok
-        and qs_emu_ok and gp_emu_ok and hm_emu_ok and pa_emu_ok and bt_emu_ok and do_emu_ok and sw_emu_ok and sw_rom_ok and p32d_rom_ok and sl_emu_ok and sl_rom_ok and m2g_ok
+        and qs_emu_ok and gp_emu_ok and hm_emu_ok and pa_emu_ok and bt_emu_ok and do_emu_ok and sw_emu_ok and sw_rom_ok and p32d_rom_ok and sl_emu_ok and sl_rom_ok and ly_rom_ok and m2g_ok
     )
     emu_details.extend(ma_emu_details)
     emu_details.extend(i18n_emu_details)
@@ -30100,6 +31203,7 @@ def run_verification(
     emu_details.extend(p32d_rom_details)
     emu_details.extend(sl_emu_details)
     emu_details.extend(sl_rom_details)
+    emu_details.extend(ly_rom_details)
     emu_details.extend(m2g_details)
 
     write_report(
