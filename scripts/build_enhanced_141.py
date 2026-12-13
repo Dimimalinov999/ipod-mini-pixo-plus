@@ -297,7 +297,7 @@ def _default_mini1g_input() -> Path:
 
 
 MINI1G_SYMBOL_MAP_SHA256 = (
-    "c0b11c1edd276f8d8335c777a715285f06ff1bae50f2f63de82c8ddcceac904e"
+    "b5a6c584fd40eb41e6c8f3ac5c4c69e6c5530bd7601c8574a54ee226ae480e98"
 )
 MINI1G_BUILD_DIR = BUILD_DIR / "mini1g"
 

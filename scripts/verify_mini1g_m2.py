@@ -25,9 +25,9 @@ from verify_mini1g_m1b import _check_mul_rd_eq_rm, _decode_arm_branch_target, _w
 
 
 FROZEN_MINI2G_V120_SHA256 = {
-    "build/enhanced_141.elf": "aee9ab67ca96f7938c652ee5bcaa7b996280a75276e9789b4507273a94a85604",
-    "build/mini2g_141_enhanced_osos.bin": "4a5c28c9f5314638bef2901d2526fd2cbfd851d9377e4bce9ef5770a49b23a1b",
-    "build/mini2g_141_enhanced_mdfw.bin": "7a1d5077ed7b866a58cfff96c247041ba16c5b7107d1acb677c49eb6e32bef31",
+    "build/enhanced_141.elf": "53c92b8f134ffdbc2f14ae14a750887bdf430f81bf8d29659b8ed36cd925546e",
+    "build/mini2g_141_enhanced_osos.bin": "57be9d9baa453ee91f3309318112ebd67f1e5094c754d231155ed94855b919ab",
+    "build/mini2g_141_enhanced_mdfw.bin": "806a4b78d29fd47eed15a8f7c989310962cfab565268710ded113a3e2a31ee09",
 }
 
 FORBIDDEN_MINI2G_IRAM_WORDS = {

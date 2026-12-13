@@ -22188,6 +22188,11 @@ def emulate_gapless_prewake_behavior(
         "gapless_monitor_request",
         "gapless_maybe_prewake",
         "gapless_restore_monitor_period",
+        "gapless_mp3_probe_hook",
+        "gapless_trim_start",
+        "gapless_trim_publish",
+        "gapless_trim_output",
+        "gapless_note_append",
     )
     missing = [s for s in req_syms if s not in symbols]
     if missing:
@@ -22269,7 +22274,7 @@ def emulate_gapless_prewake_behavior(
             e.write8(req + 0x2B9, 0)
             e.write8(req + 0x2B6, 1)
             e.write32(req + 0x24, 0x4D46494C)  # 'MFIL'
-            e.write32(req + 0x2A4, 240000)
+            e.write32(req + 0x294, 240000)
 
             st = {
                 "usec": 1_000_000,
@@ -22543,10 +22548,319 @@ def emulate_gapless_prewake_behavior(
         e.run(symbols["gapless_monitor_request"])
         assert st["pm_hold"] == []
 
+        # Test 7 (Bug A): Corrupt DB samplecount plausibility guard, backstop, LAME CRC precedence, BE guard
+        def make_trim_emu(codec: int = 0):
+            e = ARMv4TEmu(enhanced_osos)
+            e._alloc_ptr = 0x14600000
+            ghs = symbols["gapless_handoff_state"]
+            getm = symbols["gapless_engine_timing"]
+            for off in range(0, 80, 4):
+                e.write32(ghs + off, 0)
+            for off in range(0, 36, 4):
+                e.write32(getm + off, 0)
+
+            engine = e.alloc(0x9100)
+            output = e.alloc(0x100)
+            ring = e.alloc(0x60)
+            table = e.alloc(32 * 16)
+            driver = e.alloc(0x40)
+            i2s = e.alloc(0x20)
+            tx = e.alloc(0x40)
+            conv = e.alloc(0x90)
+            req = e.alloc(0x300)
+            pcm_buf = e.alloc(2048 * 4)
+
+            block_frames = 1024 if codec == 10 else 1152
+            e.write32(0x60000000, 0x55)
+            e.write32(0x144B1948, block_frames * 4)  # FW_WIRE_BYTES
+            e.write32(engine + 0x2E40, 44100)
+            e.write8(engine + 0x2E48, 2)
+            e.write8(engine + 0x2E49, 16)
+            e.write8(engine + 0x2E54, codec)
+            e.write32(engine + 0x2E80, output)
+            e.write32(engine + 0x1940, 0)
+            e.write32(engine + 0x90CC, block_frames)
+            e.write32(engine + 0x90BC, conv)
+            e.write32(conv + 0x00, 0x00028CAC)  # FW_VTABLE_CONVERTER
+            e.write8(conv + 0x80, 2)
+
+            e.write8(output + 0x69, 0)
+            e.write8(output + 0x94, 2)
+            e.write8(output + 0x95, 16)
+            e.write8(output + 0xA0, codec)
+            e.write32(output + 0x48, conv)
+            e.write32(output + 0x5C, engine)
+            e.write32(output + 0xD0, 1)
+            e.write32(output + 0xD4, 0)
+            e.write32(output + 0xEC, 0)
+            e.write32(output + 0xDC, pcm_buf)
+            e.write32(output + 0x60, ring)
+            e.write32(output + 0x70, driver)
+            e.write32(driver + 0x00, 0x00022224)  # FW_VTABLE_DRV_PRI
+            e.write32(driver + 0x1C, i2s)
+            e.write32(i2s + 0x00, 0x00023A4C)    # FW_VTABLE_I2S
+            e.write32(i2s + 0x0C, 1)
+            e.write32(i2s + 0x18, tx)
+            e.write32(tx + 0x0C, 24)
+            e.write32(ring + 0x1C, 8)
+            e.write32(ring + 0x30, table)
+            e.write32(ring + 0x34, 24)
+            e.write8(ring + 0x24, 3)
+            e.write32(ring + 0x2C, 44100)
+            e.write32(table + 0, pcm_buf)
+            e.write32(table + 4, 2048 * 4)
+            e.write8(table + 8, 7)
+            e.write32(ring + 4 * 5, 0)
+            e.write32(ring + 4 * 4, 0)
+
+            e.stubs[0x00076278] = lambda em: em.SENTINEL_LR  # FW_MP3_XING_PROBE
+            return e, {
+                "ghs": ghs, "getm": getm, "engine": engine, "output": output,
+                "req": req, "pcm_buf": pcm_buf, "block_frames": block_frames,
+            }
+
+        def make_lame_frame(delay: int, padding: int, frames: int) -> bytes:
+            buf = bytearray(512)
+            buf[0:4] = b"\xFF\xFB\x90\x00"
+            buf[36:40] = b"Xing"
+            struct.pack_into(">II", buf, 40, 1, frames)
+            buf[48:57] = b"LAME3.97 "
+            buf[69] = (delay >> 4) & 0xFF
+            buf[70] = ((delay & 0xF) << 4) | ((padding >> 8) & 0xF)
+            buf[71] = padding & 0xFF
+            nibble = (
+                0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401,
+                0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400,
+            )
+            crc = 0
+            for b in buf[: 48 + 34]:
+                crc ^= b
+                crc = (crc >> 4) ^ nibble[crc & 15]
+                crc = (crc >> 4) ^ nibble[crc & 15]
+            struct.pack_into(">H", buf, 48 + 34, crc)
+            return bytes(buf)
+
+        # (a) MP3 & AAC with dur_ms=180000 and corrupt DB samples_low=88200 clamp end=UINT32_MAX
+        for codec, aac_dec in ((0, 0), (10, 0x4000C68C)):
+            e, tc = make_trim_emu(codec)
+            ghs, getm, engine, output, req, pcm_buf, bframes = (
+                tc["ghs"], tc["getm"], tc["engine"], tc["output"], tc["req"], tc["pcm_buf"], tc["block_frames"]
+            )
+            ck = 10 + codec
+            e.write32(ghs + 40, req)
+            e.write32(req + 0x2CC, ck)
+            e.write32(req + 0x294, 180000)
+            e.write32(req + 0x290, 0)
+            e.write32(getm + 0, 2112 if codec == 10 else 576)
+            e.write32(getm + 4, 88200)
+            e.write32(getm + 8, 0)
+            e.write32(getm + 12, 0 if codec == 10 else 1200)
+            e.write32(getm + 32, ck)
+            if codec == 0:
+                fb = e.alloc(512)
+                e.write_bytes(fb, b"\xFF\xFB\x90\x00" + bytes(508))
+                e.reset_regs(); e.regs[0] = 512; e.regs[7] = e.alloc(0x40); e.regs[8] = fb
+                e.run(symbols["gapless_mp3_probe_hook"])
+            else:
+                e.write32(aac_dec + 0x00, 0x0002398C)
+                e.write32(aac_dec + 0x2D14, 0)
+            e.reset_regs(); e.regs[0] = engine; e.regs[1] = aac_dec
+            e.run(symbols["gapless_trim_start"])
+            for blk in range(95):
+                for wi in range(bframes):
+                    e.write32(pcm_buf + 4 * wi, 0x12345678)
+                e.reset_regs(); e.regs[0] = engine; e.regs[1] = aac_dec
+                e.run(symbols["gapless_trim_publish"])
+                e.reset_regs(); e.regs[0] = bframes * 4; e.regs[1] = output
+                e.run(symbols["gapless_trim_output"])
+                if blk >= 90:
+                    assert e.regs[0] == bframes * 4, f"Bug A(a) codec={codec} blk={blk} out={e.regs[0]}"
+                    assert e.read32(pcm_buf) == 0x12345678 and e.read32(pcm_buf + (bframes - 1) * 4) == 0x12345678
+
+        # (b) dur_ms=0, samples_low=88200 self-heals via backstop within <= 5 blocks past end
+        e, tc = make_trim_emu(0)
+        ghs, getm, engine, output, req, pcm_buf, bframes = (
+            tc["ghs"], tc["getm"], tc["engine"], tc["output"], tc["req"], tc["pcm_buf"], tc["block_frames"]
+        )
+        e.write32(0x60000000, 0xAA)  # COP worker emits MIN_OUT=512 zero frames when starved
+        e.write32(ghs + 40, req); e.write32(req + 0x2CC, 12)
+        e.write32(req + 0x294, 0); e.write32(req + 0x290, 0)
+        e.write32(getm + 0, 576); e.write32(getm + 4, 88200); e.write32(getm + 12, 1200); e.write32(getm + 32, 12)
+        fb = e.alloc(512)
+        e.write_bytes(fb, b"\xFF\xFB\x90\x00" + bytes(508))
+        e.reset_regs(); e.regs[0] = 512; e.regs[7] = e.alloc(0x40); e.regs[8] = fb
+        e.run(symbols["gapless_mp3_probe_hook"])
+        e.reset_regs(); e.regs[0] = engine; e.regs[1] = 0
+        e.run(symbols["gapless_trim_start"])
+        first_healed_blk = None
+        for blk in range(91):
+            pat = 0x11111111 if blk <= 77 else (0x22222222 if blk <= 81 else 0x5A5AA5A5)
+            for wi in range(bframes):
+                e.write32(pcm_buf + 4 * wi, pat)
+            e.reset_regs(); e.regs[0] = engine; e.regs[1] = 0
+            e.run(symbols["gapless_trim_publish"])
+            e.reset_regs(); e.regs[0] = bframes * 4; e.regs[1] = output
+            e.run(symbols["gapless_trim_output"])
+            out_w = e.regs[0] // 4
+            for wi in range(out_w):
+                w = e.read32(pcm_buf + 4 * wi)
+                assert w != 0x22222222, f"Bug A(b) muted padding leaked at blk={blk}"
+                if w == 0x5A5AA5A5 and first_healed_blk is None:
+                    first_healed_blk = blk
+        assert first_healed_blk is not None and first_healed_blk <= 82, f"Bug A(b) healed late: {first_healed_blk}"
+        assert e.regs[0] == 4608 and e.read32(pcm_buf) == 0x5A5AA5A5 and e.read32(pcm_buf + 4604) == 0x5A5AA5A5
+
+        # (c) CRC-valid LAME tag overrides conflicting DB samples_low=88200
+        e, tc = make_trim_emu(0)
+        ghs, getm, engine, req = tc["ghs"], tc["getm"], tc["engine"], tc["req"]
+        e.write32(ghs + 40, req); e.write32(req + 0x2CC, 13); e.write32(req + 0x294, 180000)
+        e.write32(getm + 0, 576); e.write32(getm + 4, 88200); e.write32(getm + 12, 1200); e.write32(getm + 32, 13)
+        fb = e.alloc(512)
+        e.write_bytes(fb, make_lame_frame(delay=576, padding=1200, frames=6900))
+        e.reset_regs(); e.regs[0] = 512; e.regs[7] = e.alloc(0x40); e.regs[8] = fb
+        e.run(symbols["gapless_mp3_probe_hook"])
+        e.reset_regs(); e.regs[0] = engine; e.regs[1] = 0
+        e.run(symbols["gapless_trim_start"])
+        exp_lame = 6900 * 1152 - 576 - 1200
+        assert e.read32(getm + 4) == exp_lame and e.read32(getm + 20) == exp_lame
+        assert e.read32(getm + 16) == 576 + 529 + 1152 and e.read32(getm + 28) == 1
+
+        # (d) Byte-reversed delay=0x40020000 rejected without muting from 0:00
+        e, tc = make_trim_emu(0)
+        getm, engine, output, pcm_buf, bframes = tc["getm"], tc["engine"], tc["output"], tc["pcm_buf"], tc["block_frames"]
+        e.write32(0x60000000, 0xAA)
+        e.write32(getm + 0, 0x40020000); e.write32(getm + 4, 0x58010000); e.write32(getm + 12, 0xB0040000); e.write32(getm + 32, 14)
+        fb = e.alloc(512)
+        e.write_bytes(fb, b"\xFF\xFB\x90\x00" + bytes(508))
+        e.reset_regs(); e.regs[0] = 512; e.regs[7] = e.alloc(0x40); e.regs[8] = fb
+        e.run(symbols["gapless_mp3_probe_hook"])
+        e.reset_regs(); e.regs[0] = engine; e.regs[1] = 0
+        e.run(symbols["gapless_trim_start"])
+        assert e.read32(getm + 28) == 0
+        nonzero_frames = 0
+        for _ in range(6):
+            for wi in range(bframes):
+                e.write32(pcm_buf + 4 * wi, 0x33445566)
+            e.reset_regs(); e.regs[0] = engine; e.regs[1] = 0
+            e.run(symbols["gapless_trim_publish"])
+            e.reset_regs(); e.regs[0] = bframes * 4; e.regs[1] = output
+            e.run(symbols["gapless_trim_output"])
+            for wi in range(e.regs[0] // 4):
+                if e.read32(pcm_buf + 4 * wi) == 0x33445566:
+                    nonzero_frames += 1
+        assert nonzero_frames > 2000, f"Bug A(d) muted from 0:00: nonzero={nonzero_frames}"
+
+        # Test 8 (Bug B): (a) gapless_cached_file_append 'FILE' fallback on unpopulated trch in 0x0D4C40..0x0D4C98
+        for complete, filled, has_span, exp_r3 in ((0, 0x40000, True, 1), (0, 0, True, 0), (1, 0, False, 1)):
+            e = ARMv4TEmu(enhanced_osos)
+            e._alloc_ptr = 0x14600000
+            ghs = symbols["gapless_handoff_state"]
+            e.write32(ghs + 4, 0)
+            sp0 = e.alloc(0x200)
+            mfil_str = e.alloc(32)
+            trk = e.alloc(0x40)
+            audio = e.alloc(0x2B00)
+            src = e.alloc(0x140)
+            tply = e.alloc(0x2E0)
+            mgr = e.alloc(0xC00)
+            holder = e.alloc(0x20)
+            trch = e.alloc(0x160)
+            span0 = e.alloc(0x20) if has_span else 0
+            scratch_node = e.alloc(96)
+
+            e.write32(sp0 + 0, mfil_str)
+            e.write32(sp0 + 368, trk)
+            e.write32(sp0 + 376, audio)
+            e.write32(sp0 + 396, 0x000A20FC)  # FW_STAGE_AFTER_BL
+            e.write32(trk + 0x0C, 0x46494C45)
+            e.write32(trk + 0x14, 0x1234)
+            e.write32(audio + 0x29D0, trch)
+            e.write32(src + 0, 0xCAFE0001)
+            e.write_cstr(src + 4, "/iPod_Control/Music/F00/T8.m4a")
+            e.write32(src + 0x110, trch)
+            e.write32(tply + 4, mgr)
+            e.write32(mgr + 0xB80, 0xCAFE0002)
+            e.write32(tply + 0x2A8, 2112)
+            e.write32(tply + 0x2AC, 132300)
+            e.write32(tply + 0x2B8, 8)  # cookie = 8
+            e.write32(holder + 8, 0xCAFE0003)
+            e.write32(trch + 4, 0x74726368)  # 'trch'
+            e.write32(trch + 0x18, 0x1234)
+            e.write32(trch + 0x20, span0)
+            e.write8(trch + 0x148, complete)
+            if span0:
+                e.write32(span0 + 0x10, filled)
+
+            str_rels: list[tuple[int, int, int]] = []
+            appends: list[tuple[int, int, int, int, int, int]] = []
+            e.stubs[0x000E4E50] = lambda em: em.write32(em.regs[0], em.regs[1])
+            e.stubs[0x000F4ABC] = lambda em: (str_rels.append((em.regs[0], em.regs[1], em.regs[13])), setattr(em, "regs", [0] + em.regs[1:]))[1]
+
+            def on_append(em: ARMv4TEmu) -> None:
+                tptr = em.read32(em.regs[13])
+                appends.append((em.regs[0], em.regs[1], em.regs[2], em.regs[3], tptr, em.regs[13]))
+                saved_r = list(em.regs)
+                saved_f = (em.N, em.Z, em.C, em.V)
+                em.write32(scratch_node + 80, em.read32(tptr + 16))
+                em.reset_regs()
+                em.regs[4] = scratch_node
+                em.run(symbols["gapless_note_append"])
+                em.regs[:] = saved_r
+                em.N, em.Z, em.C, em.V = saved_f
+                em.regs[0] = 1
+
+            e.stubs[0x000FDBAC] = on_append
+            e.reset_regs(sp=sp0)
+            e.regs[4], e.regs[5], e.regs[7] = src, tply, holder
+            stop_pc = e.run(0x000D4C40, stop_addrs={0x000D4C98})
+            assert stop_pc == 0x000D4C98 and e.regs[13] == sp0
+            assert len(appends) == 1
+            r0_a, r1_a, r2_a, r3_a, tptr_a, _ = appends[0]
+            assert r3_a == exp_r3 and r0_a == 0xCAFE0003 and tptr_a == tply + 0x2A8
+            assert e.read32(ghs + 4) == 8
+            if exp_r3 == 0:
+                assert r1_a == 0xCAFE0001 and r2_a == src + 4
+                assert str_rels == [(sp0, 0, sp0), (sp0 + 0x140, 0, sp0)]
+            else:
+                assert r1_a == 0xCAFE0002
+                assert str_rels == [(sp0, 0, sp0)]
+
+        # (b) gapless_monitor_request masks [0x1039030C]==2 during active Track-8 handoff (<900ms), releases after
+        for phase, dt_us, exp_adv, exp_gps in ((1, 500_000, [], 0), (0, 500_000, [1], 1), (1, 900_000, [1], 1)):
+            e, ctx = make_g_emu()
+            ghs, getm, audio, req = ctx["ghs"], ctx["getm"], ctx["audio"], ctx["req"]
+            e.write8(0x1039030C, 2)
+            e.write32(audio + 0x29A0, 180000)
+            e.write32(ghs + 32, phase)
+            e.write32(ghs + 40, req)
+            e.write32(ghs + 4, 8)       # PUBLISHED = 8
+            e.write32(ghs + 64, 1_000_000)
+            e.write32(req + 0x2CC, 8)
+            e.write8(req + 0x2B8, 0)
+            e.write32(getm + 0x20, 7)   # Track 8 not yet bound on COP
+            ctx["sync_usec"](1_000_000 + dt_us)
+
+            gps_calls = [0]
+            adv_calls: list[int] = []
+            e.stubs[0x000D4F34] = lambda em: (gps_calls.__setitem__(0, gps_calls[0] + 1), setattr(em, "regs", [0 if em.read8(0x1039030C) == 2 else 1] + em.regs[1:]))[1]
+            e.stubs[0x000D51C0] = lambda em: (em.write32(em.regs[1], 0), setattr(em, "regs", [0] + em.regs[1:]))[1]
+            e.stubs[0x000D5264] = lambda em: setattr(em, "regs", [0] + em.regs[1:])
+            e.stubs[0x0003EAE0] = lambda em: setattr(em, "regs", [0] + em.regs[1:])
+            e.stubs[0x000D5278] = lambda em: setattr(em, "regs", [0] + em.regs[1:])
+            e.stubs[0x000A2220] = lambda em: (adv_calls.append(em.regs[0]), setattr(em, "regs", [0] + em.regs[1:]))[1]
+
+            e.reset_regs()
+            e.regs[4], e.regs[5], e.regs[6] = req, audio, req + 0x14
+            stop_pc = e.run(0x00085330, stop_addrs={0x000854A0})
+            assert stop_pc == 0x000854A0
+            assert adv_calls == ([audio] if exp_adv else []), f"Bug B(b) phase={phase} dt={dt_us}: adv={adv_calls}"
+            assert gps_calls[0] == exp_gps, f"Bug B(b) phase={phase} dt={dt_us}: gps={gps_calls[0]}"
+
         details.append(
-            "PASS: ARMv4TEmu Phase 23.6B/23.9 gapless (0-RTOS COP EOF, Queue-5 40ms->500ms poll, 580ms cold open, "
+            "PASS: ARMv4TEmu Phase 23.6B/23.9/33G gapless (0-RTOS COP EOF, Queue-5 40ms->500ms poll, 580ms cold open, "
             "680ms 0-slot drain, -3500ms async pre-wake + >8s rewind re-arm, Repeat All linear+wrap successors, "
-            "& sleep_eot/Repeat One/Repeat Off-last/spinning suppression)."
+            "sleep_eot/Repeat One/Repeat Off-last/spinning suppression, Bug A samplecount/LAME-CRC/backstop/BE guards, "
+            "& Bug B 'FILE' fallback + transient ENGINE_STOPPED mask)."
         )
     except (AssertionError, RuntimeError) as exc:
         ok = False

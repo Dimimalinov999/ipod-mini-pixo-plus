@@ -154,9 +154,6 @@ gapless_drain_at_eof:
     bics r1, r1, #0x80000000
     moveq r1, #1
     str r2, [r12, #WAKE_COOKIE]
-    ldr r3, =FW_USEC_TIMER
-    ldr r3, [r3]
-    str r3, [r12, #EOF_TICK]
 .Lhold:
     ldr r2, [r8, #0x940]
     cmp r2, #0
@@ -191,7 +188,10 @@ gapless_drain_at_eof:
     cmp r0, #0
     pop {r0-r3, r12, lr}
     beq 2f
-6:  ldr r1, [r4, #0xe40]
+6:  ldr r1, =FW_USEC_TIMER
+    ldr r1, [r1]
+    str r1, [r12, #EOF_TICK]
+    ldr r1, [r4, #0xe40]
     str r1, [r12, #RATE]
     ldrb r1, [r4, #0xe48]
     ldrb r2, [r4, #0xe49]
@@ -885,6 +885,41 @@ gapless_monitor_request:
     bl gapless_restore_monitor_period
     pop {r0-r3, r12, lr}
 .Lmonitor_return:
+    /* Fix B2: mask stale [0x1039030C]==2 (ENGINE_STOPPED) while gapless handoff
+     * is actively in-flight for this playing request within GAPLESS_EOF_TIMEOUT_US.
+     */
+    ldr r0, [r7, #LAST_REQUEST]
+    cmp r0, r4
+    bne .Lmonitor_stock
+    ldr r0, [r7, #PHASE]
+    cmp r0, #0
+    beq .Lmonitor_stock
+    ldr r0, [r4, #0x2cc]
+    cmp r0, #0
+    beq .Lmonitor_stock
+    ldr r1, [r7, #PUBLISHED]
+    cmp r0, r1
+    bne .Lmonitor_stock
+    ldrb r0, [r4, #0x2b6]
+    cmp r0, #1
+    bne .Lmonitor_stock
+    add r1, r5, #0x2000
+    ldr r0, [r1, #0x768]
+    cmp r0, #1
+    bne .Lmonitor_stock
+    ldr r0, =FW_USEC_TIMER
+    ldr r0, [r0]
+    ldr r1, [r7, #EOF_TICK]
+    sub r0, r0, r1
+    ldr r1, =GAPLESS_EOF_TIMEOUT_US
+    cmp r0, r1
+    bhs .Lmonitor_stock
+    pop {r0-r3, r7-r11, lr}
+    mov r0, #1
+    mov r8, #1
+    add r7, r5, #0x2000
+    ldr pc, =gapless_fw_base+FW_MONITOR_PLAYING
+.Lmonitor_stock:
     pop {r0-r3, r7-r11, lr}
     mov r0, r6
     bx lr
