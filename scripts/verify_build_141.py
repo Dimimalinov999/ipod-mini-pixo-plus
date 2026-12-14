@@ -32156,6 +32156,8 @@ def verify_search_rom_strict(
             "move_to": 0x0978A0, "draw_text_clip": 0x058C18, "measure_text": 0x0962A0,
             "graf_destroy": 0x0F98A4, "utf8_count_cp": 0x152794,
             "svc_get": 0x0623FC, "inv": 0x0397C8, "clicker": 0x06019C, "loc_str": 0x06F6A0,
+            "timer_init": 0x087184, "timer_set": 0x0C6DB4, "timer_start": 0x0CBA30, "timer_stop": 0x0CC7F4,
+            "ctx_set_clip": 0x0C3B40,
             "prefs_dirty": 0x0992B0, "home_mask": 0x068830,
             "loc_zero": 0x069B2C, "str_id_wrap": 0x073898, "app_get": 0x06D27C,
             "settings_get": 0x06FEE0, "settings_set": 0x0C5230, "reset_main_menu": 0x0B8078,
@@ -32195,6 +32197,8 @@ def verify_search_rom_strict(
             "move_to": 0x09756C, "draw_text_clip": 0x0588CC, "measure_text": 0x095F6C,
             "graf_destroy": 0x0F9744, "utf8_count_cp": 0x152A64,
             "svc_get": 0x0620B0, "inv": 0x039350, "clicker": 0x05FE50, "loc_str": 0x06F36C,
+            "timer_init": 0x086E50, "timer_set": 0x0C6C1C, "timer_start": 0x0CB898, "timer_stop": 0x0CC65C,
+            "ctx_set_clip": 0x0C39A8,
             "prefs_dirty": 0x098F7C, "home_mask": 0x0684E4,
             "loc_zero": 0x0697E0, "str_id_wrap": 0x073564, "app_get": 0x06CF30,
             "settings_get": 0x06FBAC, "settings_set": 0x0C5098, "reset_main_menu": 0x0B7D64,
@@ -32439,6 +32443,7 @@ def verify_search_rom_strict(
 
         st: dict[str, object] = {
             "trace": [], "inv": 0, "clicks": 0, "wheel_d": 0,
+            "t_init": 0, "t_set": [], "t_start": 0, "t_stop": 0,
             "n_albums_after_artist": 2, "lv_resets": [], "next_ephem": 0x19000000,
             "ephem_items": [], "clones": [], "next_cmds": [], "cmds": [],
             "destroyed_ephem": 0, "destroyed_pl": 0, "shuf_calls": [],
@@ -32499,8 +32504,15 @@ def verify_search_rom_strict(
         emu.stubs[A["str_id_wrap"]] = lambda e: setattr(e, "regs", [0x18000000 + e.regs[1]] + e.regs[1:])
         emu.stubs[A["app_get"]] = lambda e: setattr(e, "regs", [app] + e.regs[1:])
         emu.stubs[A["ui_ev_fallback"]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
-        if not strict:
-            emu.stubs[A["svc_get"]] = lambda e: setattr(e, "regs", [owner] + e.regs[1:])
+        emu.stubs[A["svc_get"]] = lambda e: setattr(e, "regs", [owner] + e.regs[1:])
+        emu.stubs[A["timer_init"]] = lambda e: (
+            st.__setitem__("t_init", int(st["t_init"]) + 1),
+            e.write32(e.regs[1] + 32, e.regs[0]),
+            None,
+        )[-1]
+        emu.stubs[A["timer_set"]] = lambda e: st["t_set"].append((e.regs[0], e.regs[1]))
+        emu.stubs[A["timer_start"]] = lambda e: st.__setitem__("t_start", int(st["t_start"]) + 1)
+        emu.stubs[A["timer_stop"]] = lambda e: st.__setitem__("t_stop", int(st["t_stop"]) + 1)
         emu.stubs[A["inv"]] = lambda e: st.__setitem__("inv", int(st["inv"]) + 1)
         emu.stubs[A["clicker"]] = lambda e: st.__setitem__("clicks", int(st["clicks"]) + 1)
         emu.stubs[A["wheel_delta_fn"]] = lambda e: setattr(e, "regs", [int(st["wheel_d"]) & 0xFFFFFFFF] + e.regs[1:])
@@ -33023,9 +33035,19 @@ def verify_search_rom_strict(
         emu7.write8(g_search + 0x340, 18)  # 's'
         _call(emu7, syms["search_vm_action"], SRCH_ACT_SELECT)
 
-        # (7a) Exact Sprout MODE_DOCK geometry, margins, borders, 1px caret, preview chevrons & unselected badge centering
+        # (7a) Exact Sprout MODE_DOCK geometry, margins, borders, left end-cap at 'a', 1px caret & preview chevrons
+        emu7.write8(g_search + 0x340, 0)  # 'a' active -> left end-cap border at x=3, right edge open
+        emu7.write16(g_search + 0x348, 0)
+        px_a0 = _render_srch_fb()
+        assert emu7.read16(g_search + 0x348) == 0
+        assert all(px_a0[19 + y][3] == 2 for y in range(68, 89)), "Missing left vertical end-cap border beside 'a' at x=3!"
+        assert all(px_a0[19 + y][4] == 0 for y in range(69, 88)), "Missing 1px white pad at x=4 beside 'a'!"
+        assert all(px_a0[19 + y][134] != 2 for y in range(70, 87)), "Unexpected right end-cap border while scrolled at 'a'!"
+        for mrg_x in (0, 1, 2, 135, 136, 137):
+            assert all(px_a0[19 + y][mrg_x] == 0 for y in range(68, 89)), f"Margin bleed at x={mrg_x}!"
+
         emu7.write8(g_search + 0x340, 11)  # 'l' active
-        emu7.write8(g_search + 0x341, 0)
+        emu7.write16(g_search + 0x348, 0)
         px_d = _render_srch_fb()
         for gy in (46, 47, 66, 67, 89, 90):
             assert all(px_d[19 + gy][x] == 0 for x in range(138)), f"Local gap y={gy} not pure white!"
@@ -33049,12 +33071,23 @@ def verify_search_rom_strict(
         px_sp = _render_srch_fb()
         assert sum(1 for y in range(23, 32) for x in range(129, 134) if px_sp[y][x] == 3) == 0, "Song preview drew chevron!"
 
-        # (7c) White-on-black selection contrast across 'b'(1), 'm'(12), 'w'(22), [clr](36), [Done](37)
+        # (7c) White-on-black contrast, Sprout right end-cap beside 'Done', & clipped zero-dead-space camera
         _set_query(emu7, b"s")
         _call(emu7, syms["search_run_query"])
-        for sel_s in (1, 12, 22, 36, 37):
+        clr_bw = max(24, emu7.read8(g_search + 0x346))
+        done_bw = max(24, emu7.read8(g_search + 0x347))
+        def _slot_w(si: int) -> int:
+            if si in (12, 22): return 13
+            if si < 36: return 11
+            return 1 + (clr_bw if si == 36 else done_bw)
+        def _slot_vx(si: int) -> int:
+            return 2 + sum(_slot_w(k) for k in range(si))
+        total_rib = 2 + sum(_slot_w(k) for k in range(38)) + 2
+        max_rib_sc = total_rib - 132
+
+        emu7.write8(g_search + 0x340, 0); emu7.write16(g_search + 0x348, 0)
+        for sel_s in (0, 1, 12, 22, 36, 37):
             emu7.write8(g_search + 0x340, sel_s)
-            emu7.write8(g_search + 0x341, max(0, sel_s - 4))
             px_sel = _render_srch_fb()
             ry0 = 19 + (69 if sel_s < 36 else 70)
             ry1 = 19 + (87 if sel_s < 36 else 86)
@@ -33063,60 +33096,84 @@ def verify_search_rom_strict(
             x0, x1 = min(blk_cols), max(blk_cols)
             white_ink = sum(1 for y in range(ry0 + 2, ry1 - 1) for x in range(x0 + 1, x1) if px_sel[y][x] == 0)
             assert white_ink >= 10, f"Blacked-out white highlight ink on dock slot {sel_s}: white_ink={white_ink}"
+            for mrg_x in (0, 1, 2, 135, 136, 137):
+                assert all(px_sel[19 + y][mrg_x] == 0 for y in range(68, 89)), f"Margin bleed sel={sel_s} x={mrg_x}"
+            if sel_s == 37:
+                assert emu7.read16(g_search + 0x348) == max_rib_sc, f"Done scroll {emu7.read16(g_search+0x348)} != {max_rib_sc}"
+                assert all(px_sel[19 + y][134] == 2 for y in range(68, 89)), "Missing right end-cap border beside Done at x=134!"
+                assert all(px_sel[19 + y][133] == 0 for y in range(69, 88)), "Missing 1px white pad at x=133 beside Done!"
+                assert all(px_sel[19 + y][3] != 2 for y in range(70, 87)), "Unexpected left end-cap border while scrolled to Done!"
+
+        # Zero dead-space & clipped partial items at x=110..134 (dock_sel=29 '3' & dock_sel=25 'z', both backward from Done & forward from 'a')
+        emu7.write8(g_search + 0x340, 37); emu7.write16(g_search + 0x348, max_rib_sc)
+        _render_srch_fb()
+        for clip_sel, exp_sc, clip_lbl in ((29, _slot_vx(29), "back_3_partial_Done"), (25, _slot_vx(25), "back_z_partial_clr")):
+            emu7.write8(g_search + 0x340, clip_sel)
+            px_clip = _render_srch_fb()
+            assert emu7.read16(g_search + 0x348) == exp_sc
+            nonwhite_r = sum(1 for y in range(19 + 70, 19 + 87) for x in range(110, 135) if px_clip[y][x] != 0)
+            assert nonwhite_r >= 45, f"{clip_lbl}: right strip x=110..134 blank white ({nonwhite_r} px)!"
+            for mrg_x in (0, 1, 2, 135, 136, 137):
+                assert all(px_clip[19 + y][mrg_x] == 0 for y in range(68, 89)), f"{clip_lbl} clipped past edge x={mrg_x}"
+        for fwd_sel in (25, 29):
+            emu7.write8(g_search + 0x340, fwd_sel); emu7.write16(g_search + 0x348, 0)
+            px_fwd = _render_srch_fb()
+            nonwhite_r = sum(1 for y in range(19 + 70, 19 + 87) for x in range(110, 135) if px_fwd[y][x] != 0)
+            assert nonwhite_r >= 150, f"fwd sel={fwd_sel}: right strip x=110..134 dead space ({nonwhite_r} px)!"
+            for mrg_x in (0, 1, 2, 135, 136, 137):
+                assert all(px_fwd[19 + y][mrg_x] == 0 for y in range(68, 89)), f"fwd sel={fwd_sel} bleed at x={mrg_x}"
 
         # (7d) All 38 ribbon slots unselected + 'm'/'w' neighbor gaps + transparent [clr]/[Done] buttons
-        clr_bw = max(24, emu7.read8(g_search + 0x346))
-        done_bw = max(24, emu7.read8(g_search + 0x347))
-        def _slot_w(si: int) -> int:
-            if si in (12, 22): return 13
-            if si < 36: return 11
-            return 1 + (clr_bw if si == 36 else done_bw)
-
         unselected_ink: dict[int, int] = {}
-        windows_to_scan = ((0, 11, range(0, 11)), (11, 21, range(11, 21)), (21, 31, range(21, 31)), (30, 30, range(31, 38)))
-        for win_s, sel_s, rng_s in windows_to_scan:
-            emu7.write8(g_search + 0x341, win_s)
+        windows_to_scan = (
+            (0, 10, range(0, 10)),
+            (_slot_vx(10), 20, range(10, 20)),
+            (_slot_vx(20), 30, range(20, 30)),
+            (_slot_vx(30), 35, range(30, 35)),
+            (max_rib_sc, 34, range(35, 38)),
+        )
+        for sc_s, sel_s, rng_s in windows_to_scan:
+            emu7.write16(g_search + 0x348, sc_s)
             emu7.write8(g_search + 0x340, sel_s)
             px_w = _render_srch_fb()
-            cx = 3
-            for s in range(win_s, 38):
+            for s in rng_s:
                 sw = _slot_w(s)
-                if cx + sw > 135:
-                    break
-                if s in rng_s:
-                    if s < 36:
-                        ink_n = sum(1 for y in range(19 + 71, 19 + 86) for x in range(cx, cx + sw) if px_w[y][x] == 3)
-                        assert ink_n >= 12, f"Slot {s} ({chr(97+s) if s<26 else chr(22+s)!r}) clipped/missing: {ink_n} px"
-                        assert all(px_w[19 + 69][x] == 0 and px_w[19 + 87][x] == 0 for x in range(cx, cx + sw)), f"Slot {s} leaked into white inner row"
-                        if s in (12, 22):
-                            l_gap = sum(1 for y in range(19 + 71, 19 + 86) if px_w[y][cx] == 3)
-                            r_gap = sum(1 for y in range(19 + 71, 19 + 86) if px_w[y][cx + sw - 1] == 3)
-                            assert l_gap == 0 and r_gap == 0, f"Wide glyph {s} touches neighbor boundary: l={l_gap} r={r_gap}"
-                        unselected_ink[s] = ink_n
-                    else:
-                        assert all(px_w[y][cx] == 0 for y in range(19 + 69, 19 + 88)), f"Missing 1px white gap before button {s}"
-                        bx, bw = cx + 1, sw - 1
-                        assert all(px_w[19 + 70][x] == 2 and px_w[19 + 86][x] == 2 for x in range(bx, bx + bw)), f"Btn {s} top/bot outline missing"
-                        assert all(px_w[y][bx] == 2 and px_w[y][bx + bw - 1] == 2 for y in range(19 + 70, 19 + 87)), f"Btn {s} L/R outline missing"
-                        bad_fill = sum(1 for y in range(19 + 71, 19 + 86) for x in range(bx + 1, bx + bw - 1) if px_w[y][x] in (1, 2))
-                        ink_n = sum(1 for y in range(19 + 71, 19 + 86) for x in range(bx + 1, bx + bw - 1) if px_w[y][x] == 3)
-                        assert bad_fill == 0 and ink_n >= 18, f"Btn {s} not transparent: bad_fill={bad_fill} ink={ink_n}"
-                        unselected_ink[s] = ink_n
-                cx += sw
+                cx = 3 + _slot_vx(s) - sc_s
+                assert 3 <= cx and cx + sw <= 135, f"Scan window mismatch slot {s}: cx={cx} sw={sw} sc={sc_s}"
+                if s < 36:
+                    ink_n = sum(1 for y in range(19 + 71, 19 + 86) for x in range(cx, cx + sw) if px_w[y][x] == 3)
+                    assert ink_n >= 12, f"Slot {s} ({chr(97+s) if s<26 else chr(22+s)!r}) clipped/missing: {ink_n} px"
+                    assert all(px_w[19 + 69][x] == 0 and px_w[19 + 87][x] == 0 for x in range(cx, cx + sw)), f"Slot {s} leaked into white inner row"
+                    if s in (12, 22):
+                        l_gap = sum(1 for y in range(19 + 71, 19 + 86) if px_w[y][cx] == 3)
+                        r_gap = sum(1 for y in range(19 + 71, 19 + 86) if px_w[y][cx + sw - 1] == 3)
+                        assert l_gap == 0 and r_gap == 0, f"Wide glyph {s} touches neighbor boundary: l={l_gap} r={r_gap}"
+                    unselected_ink[s] = ink_n
+                else:
+                    assert all(px_w[y][cx] == 0 for y in range(19 + 69, 19 + 88)), f"Missing 1px white gap before button {s}"
+                    bx, bw = cx + 1, sw - 1
+                    assert all(px_w[19 + 70][x] == 2 and px_w[19 + 86][x] == 2 for x in range(bx, bx + bw)), f"Btn {s} top/bot outline missing"
+                    assert all(px_w[y][bx] == 2 and px_w[y][bx + bw - 1] == 2 for y in range(19 + 70, 19 + 87)), f"Btn {s} L/R outline missing"
+                    bad_fill = sum(1 for y in range(19 + 71, 19 + 86) for x in range(bx + 1, bx + bw - 1) if px_w[y][x] in (1, 2))
+                    ink_n = sum(1 for y in range(19 + 71, 19 + 86) for x in range(bx + 1, bx + bw - 1) if px_w[y][x] == 3)
+                    assert bad_fill == 0 and ink_n >= 18, f"Btn {s} not transparent: bad_fill={bad_fill} ink={ink_n}"
+                    unselected_ink[s] = ink_n
         assert len(unselected_ink) == 38, f"Missing slots from scan: {set(range(38)) - set(unselected_ink)}"
 
-        # (7e) DE locale ("lösch" + "Fertig") sliding window fit inside 132px column
+        # (7e) DE locale ("lösch" + "Fertig") pixel camera flush against right end-cap x=134 (0px dead space)
         de_strs = {0x6126: b"Keine Treffer\x00", 0x6127: b"l\xc3\xb6sch\x00", 0x6128: b"Fertig\x00"}
         de_bufs = {sid: emu7.alloc(len(b)) for sid, b in de_strs.items()}
         for sid, b in de_strs.items():
             emu7.write_bytes(de_bufs[sid], b)
         orig_loc_stub = emu7.stubs.get(A["loc_str"])
         emu7.stubs[A["loc_str"]] = lambda e: setattr(e, "regs", [de_bufs.get(e.regs[1], 0)] + e.regs[1:])
-        emu7.write8(g_search + 0x340, 37); emu7.write8(g_search + 0x341, 30)
+        emu7.write8(g_search + 0x340, 37); emu7.write16(g_search + 0x348, 0)
         px_de = _render_srch_fb()
-        assert emu7.read8(g_search + 0x341) == 31, f"DE [Fertig] dock_win={emu7.read8(g_search+0x341)} != 31"
-        de_done_blk = [x for x in range(3, 135) if px_de[19 + 70][x] == 3 and px_de[19 + 86][x] == 3 and all(px_de[y][x] in (0, 3) for y in range(19 + 70, 19 + 87))]
-        assert de_done_blk and max(de_done_blk) <= 134 and sum(1 for y in range(19 + 72, 19 + 85) for x in range(min(de_done_blk) + 1, max(de_done_blk)) if px_de[y][x] == 0) >= 20
+        exp_de_sc = 406 + emu7.read8(g_search + 0x346) + emu7.read8(g_search + 0x347) - 132
+        assert emu7.read16(g_search + 0x348) == exp_de_sc, f"DE Done scroll={emu7.read16(g_search+0x348)} != {exp_de_sc}"
+        de_done_blk = [x for x in range(3, 134) if px_de[19 + 70][x] == 3 and px_de[19 + 86][x] == 3 and all(px_de[y][x] in (0, 3) for y in range(19 + 70, 19 + 87))]
+        assert de_done_blk and max(de_done_blk) == 132 and all(px_de[19 + y][133] == 0 and px_de[19 + y][134] == 2 for y in range(70, 87))
+        assert sum(1 for y in range(19 + 72, 19 + 85) for x in range(min(de_done_blk) + 1, max(de_done_blk)) if px_de[y][x] == 0) >= 20
         if orig_loc_stub is not None:
             emu7.stubs[A["loc_str"]] = orig_loc_stub
         else:
@@ -33129,11 +33186,12 @@ def verify_search_rom_strict(
         px_nm = _render_srch_fb()
         assert sum(1 for y in range(28, 52) for x in range(35, 105) if px_nm[y][x] == 3) > 30, "Centered 'No Matches' missing"
 
-        # (7g) MODE_RESULTS (Artist/Album/Song badges unselected + selected white-on-black highlight + 2px scrollbar)
+        # (7g) MODE_RESULTS: Artist/Album/Song badges, x=0..127 selection/chevrons & stock 10px ScrollBar 0x1F00
         _set_query(emu7, b"s")
         _call(emu7, syms["search_run_query"])
         hits7 = _read_hits(emu7)
-        assert len(hits7) >= 10
+        total7 = len(hits7)
+        assert total7 >= 12, f"Expected >=12 hits for scrollbar ratio test, got {total7}"
         row_by_t = {tp: next(i for i, h in enumerate(hits7[:5]) if h[0] == tp) for tp in (0, 1, 2)}
         emu7.write8(g_search + 0x33D, 1); emu7.write8(g_search + 0x344, 0)
         for ht_t, r_idx in row_by_t.items():
@@ -33143,17 +33201,42 @@ def verify_search_rom_strict(
             _assert_badge_centered(px_r, r_idx * 18 + 3, True, f"ResultsSel{ht_t}")
             if ht_t == 0:
                 _assert_badge_centered(px_r, row_by_t[2] * 18 + 3, False, "ResultsUnselSong")
-            row_title_white = sum(1 for y in range(sy + 2, sy + 16) for x in range(17, 122) if px_r[y][x] == 0)
-            row_black = sum(1 for y in range(sy, sy + 18) for x in range(134) if px_r[y][x] == 3)
-            chev_white = sum(1 for y in range(sy + 4, sy + 15) for x in range(126, 133) if px_r[y][x] == 0)
-            sb_dark = sum(1 for y in range(20, 108) if px_r[y][135] in (2, 3) and px_r[y][136] in (2, 3))
-            assert row_black > 1200 and row_title_white >= 40, f"Blacked-out results title row={r_idx} white={row_title_white} blk={row_black}"
+            row_title_white = sum(1 for y in range(sy + 2, sy + 16) for x in range(17, 117) if px_r[y][x] == 0)
+            row_black = sum(1 for y in range(sy, sy + 18) for x in range(128) if px_r[y][x] == 3)
+            chev_white = sum(1 for y in range(sy + 4, sy + 15) for x in range(120, 127) if px_r[y][x] == 0)
+            assert row_black > 1100 and row_title_white >= 40, f"Blacked-out results title row={r_idx} white={row_title_white} blk={row_black}"
             assert (chev_white >= 8 if ht_t != 2 else chev_white == 0), f"Results chevron white={chev_white} ht={ht_t}"
-            assert sb_dark >= 80, f"Results scrollbar missing: {sb_dark}"
+            assert all(px_r[y][129] == 0 and px_r[y][136] == 0 for y in range(19, 109)), "Scrollbar inner 1px white margin corrupted!"
+            assert all(px_r[y][128] == 3 and px_r[y][137] == 3 for y in range(19, 110)), "Scrollbar L/R black border broken!"
+            assert all(px_r[109][x] == 3 for x in range(128, 138)), "Scrollbar bottom border broken!"
+            assert all(px_r[19][x] == 0 for x in range(129, 137)), "Scrollbar top should stay open below y=18 hairline!"
+
+        # Proportional 6px thumb movement across res_top = 0, 3, total7 - 5
+        exp_th = max(8, (5 * 88) // total7)
+        thumb_tops: list[int] = []
+        for rt in (0, 3, total7 - 5):
+            emu7.write8(g_search + 0x344, rt)
+            emu7.write8(g_search + 0x343, rt)
+            px_sb = _render_srch_fb()
+            exp_ty = 1 + ((rt * (88 - exp_th)) // (total7 - 5))
+            for ly in range(90):
+                want = 3 if (exp_ty <= ly < exp_ty + exp_th) else 0
+                assert all(px_sb[19 + ly][x] == want for x in range(130, 136)), f"Thumb mismatch res_top={rt} ly={ly}"
+            thumb_tops.append(exp_ty)
+        assert thumb_tops[0] == 1 and thumb_tops[0] < thumb_tops[1] < thumb_tops[2]
+
+        # When hit_count <= 5, omit scrollbar and expand row selection full 138px
+        _set_query(emu7, b"st")
+        _call(emu7, syms["search_run_query"])
+        hits_sm = _read_hits(emu7)
+        assert 1 <= len(hits_sm) <= 5, f"Expected 1..5 hits for 'st', got {len(hits_sm)}"
+        emu7.write8(g_search + 0x33D, 1); emu7.write8(g_search + 0x343, 0); emu7.write8(g_search + 0x344, 0)
+        px_nosb = _render_srch_fb()
+        assert all(px_nosb[19 + y][x] == 3 for y in range(2, 16) for x in (128, 136, 137)), "Row highlight did not span full 138px when <=5 hits!"
 
         details.append(
-            f"PASS: SR-ROM-7 ({target_name}) 2bpp Sprout UI (white-on-black dock/results, all 38 slots 'm'/'w'>={min(unselected_ink[12], unselected_ink[22])}px, "
-            f"DE fit win=31, centered A/L/S badges, x=3..134 outline & transparent clr/Done) verified."
+            f"PASS: SR-ROM-7 ({target_name}) 2bpp Sprout end-borders ('a' x=3 / 'Done' x=134), clipped zero-gap ribbon, "
+            f"stock 10px ScrollBar 0x1F00 (thumb {thumb_tops} h={exp_th}px) & all 38 slots verified."
         )
     except (AssertionError, RuntimeError) as exc:
         ok = False; details.append(f"FAIL: SR-ROM-7 ({target_name}): {exc}")
@@ -33184,7 +33267,7 @@ def verify_search_rom_strict(
                 st8["wheel_d"] = 50 if (step_k == 1 and sub == 0) else 1
                 assert _call(emu8, syms["search_ui_event"], env8["owner"], wev) == 1
             assert emu8.read8(g_search + 0x340) == step_k and st8["clicks"] == step_k
-        assert emu8.read8(g_search + 0x340) == 37 and st8["clicks"] == 37 and emu8.read8(g_search + 0x341) > 25
+        assert emu8.read8(g_search + 0x340) == 37 and st8["clicks"] == 37 and emu8.read16(g_search + 0x348) >= 320
 
         # Next=Space (blocked leading/double), Prev=Bksp in MODE_DOCK
         assert _call(emu8, syms["search_vm_action"], SRCH_ACT_NEXT) == 0 and _query_bytes(emu8) == b""
@@ -33590,6 +33673,140 @@ def verify_search_rom_strict(
         )
     except (AssertionError, RuntimeError) as exc:
         ok = False; details.append(f"FAIL: SR-ROM-11 ({target_name}): {exc}")
+
+    # 12. SR-ROM-12: Selected-row horizontal marquee timer, Text Speed scaling & GrafPort clip isolation
+    try:
+        emu12, st12, env12 = _boot_srch_emu(strict=True)
+        fb12, stride12 = int(env12["fb_ptr"]), int(env12["stride"])
+        win12 = emu12.alloc(0xC0); win_vt12 = emu12.alloc(0x80); ret_win12 = 0x17E03020
+        emu12.stubs[ret_win12] = lambda e: setattr(e, "regs", [win12] + e.regs[1:])
+        emu12.write32(win12 + 0x00, win_vt12); emu12.write32(win_vt12 + 0x50, (ret_win12 - win_vt12) & 0xFFFFFFFF)
+        emu12.write8(win12 + 0xA4, 1)
+        for k, v in enumerate((0, 0, 110, 138)):
+            emu12.write32(win12 + 0x90 + 4 * k, v)
+        view12 = emu12.alloc(0x140)
+        emu12.write32(view12 + 0x00, A["bmp_vt"]); emu12.write32(view12 + 0x10, win12)
+        emu12.write32(view12 + 0x14, env12["rprov"]); emu12.write32(view12 + 0x1C, 0x6129)
+        emu12.write32(view12 + 0x20, 0x00000800)
+        for k, v in enumerate((19, 0, 110, 138)):
+            emu12.write32(view12 + 0x58 + 4 * k, v)
+        paint_target12 = (A["bmp_vt"] + emu12._s32(word(enhanced_osos, A["bmp_paint_slot"]))) & 0xFFFFFFFF
+
+        def _render12():
+            emu12.write_bytes(fb12, b"\x00" * (stride12 * 110))
+            _call(emu12, paint_target12, view12, max_steps=1_800_000)
+            return _fb_2bpp_pixels(emu12, fb12)
+
+        _populate_db(
+            emu12, st12, env12,
+            ["Symphonic Advisory Circle Orchestra Extended Title"],
+            ["Short"],
+            [(f"Song {k:02d}", 0) for k in range(10)],
+        )
+        _call(emu12, syms["search_vm_action"], SRCH_ACT_FRESH)
+        _call(emu12, syms["search_vm_action"], SRCH_ACT_ENTER)
+        emu12.write8(g_search + 0x340, 18)  # 's'
+        _call(emu12, syms["search_vm_action"], SRCH_ACT_SELECT)
+        emu12.write8(g_search + 0x340, 37)  # [Done] -> MODE_RESULTS (12 hits)
+        _call(emu12, syms["search_vm_action"], SRCH_ACT_SELECT)
+        assert emu12.read8(g_search + 0x33D) == 1 and emu12.read8(g_search + 0x342) == 12 and emu12.read8(g_search + 0x343) == 0
+
+        # Normal Text Speed (prefs[0xB22] bits 1..3 = 0): initial frame arms timer for 950 ms at marquee_px=0
+        emu12.write8(env12["prefs"] + 0xB22, 0)
+        px0 = _render12()
+        assert st12["t_start"] >= 1 and st12["t_set"][-1][1] == 950
+        assert emu12.read8(g_search + 0x34F) == 1 and emu12.read16(g_search + 0x34A) == 0
+        m_max = emu12.read16(g_search + 0x34C)
+        assert m_max > 40, f"Expected >40px overflow on long artist title, got max={m_max}"
+
+        def _row0_slices(px):
+            badge = [px[y][x] for y in range(22, 33) for x in range(3, 14)]
+            gap = [px[y][x] for y in range(19, 37) for x in range(14, 17)]
+            title = [px[y][x] for y in range(21, 35) for x in range(17, 117)]
+            chev = [px[y][x] for y in range(23, 34) for x in range(117, 128)]
+            sb = [px[y][x] for y in range(19, 110) for x in range(128, 138)]
+            return badge, gap, title, chev, sb
+
+        b0, g0, t0, c0, sb0 = _row0_slices(px0)
+        assert sum(1 for v in t0 if v == 0) >= 40
+
+        tev = emu12.alloc(0x20)
+        emu12.write32(tev + 4, 0x74696D65)        # 'time'
+        emu12.write32(tev + 8, g_search + 0x350)   # g_search.ui_timer
+
+        # Fire first TAG_TIME tick -> advances marquee_px=8 and schedules 140 ms tick without corrupting badge/gap/chevron/scrollbar
+        inv_before = int(st12["inv"])
+        assert _call(emu12, syms["search_ui_event"], env12["owner"], tev) == 1
+        assert int(st12["inv"]) > inv_before and st12["t_set"][-1][1] == 140
+        assert emu12.read16(g_search + 0x34A) == 8 and emu12.read8(g_search + 0x341) == 1
+        px1 = _render12()
+        b1, g1, t1, c1, sb1 = _row0_slices(px1)
+        assert t1 != t0, "Marquee title pixels did not shift horizontally!"
+        assert (b1, g1, c1, sb1) == (b0, g0, c0, sb0), "Scrolled marquee corrupted badge, chevron, or scrollbar!"
+
+        # Advance until end_hold (phase=2) -> reset back to 0 on next tick
+        guard = 0
+        while emu12.read8(g_search + 0x341) != 2:
+            assert _call(emu12, syms["search_ui_event"], env12["owner"], tev) == 1
+            guard += 1
+            assert guard < 64
+        assert emu12.read16(g_search + 0x34A) == m_max and st12["t_set"][-1][1] == 950
+        assert _call(emu12, syms["search_ui_event"], env12["owner"], tev) == 1
+        assert emu12.read16(g_search + 0x34A) == 0 and emu12.read8(g_search + 0x341) == 0 and st12["t_set"][-1][1] == 950
+
+        # Text Speed Faster (mode=3 -> 70ms/450ms) and Off (mode=4 -> stops timer & keeps 0)
+        emu12.write8(env12["prefs"] + 0xB22, 3 << 1)
+        assert _call(emu12, syms["search_ui_event"], env12["owner"], tev) == 1
+        assert st12["t_set"][-1][1] == 70 and emu12.read16(g_search + 0x34A) == 8
+        stops_before = int(st12["t_stop"])
+        emu12.write8(env12["prefs"] + 0xB22, 4 << 1)
+        assert _call(emu12, syms["search_ui_event"], env12["owner"], tev) == 1
+        assert emu12.read16(g_search + 0x34A) == 0 and emu12.read8(g_search + 0x34F) == 0 and int(st12["t_stop"]) > stops_before
+        emu12.write8(env12["prefs"] + 0xB22, 0)
+
+        # Short row selection (row 1: "Short" < 60 px) -> resets marquee & stops timer
+        _render12()
+        assert emu12.read8(g_search + 0x34F) == 1
+        wev12 = emu12.alloc(0x20); emu12.write32(wev12 + 4, 0x5765656C); st12["wheel_d"] = 1
+        for _ in range(4):
+            _call(emu12, syms["search_ui_event"], env12["owner"], wev12)
+        assert emu12.read8(g_search + 0x343) == 1
+        stops_before = int(st12["t_stop"])
+        _render12()
+        assert emu12.read8(g_search + 0x34F) == 0 and emu12.read16(g_search + 0x34A) == 0 and int(st12["t_stop"]) > stops_before
+
+        # Moving back to long row -> MENU -> MODE_DOCK stops timer; LEAVE stops timer; Disk Mode stops timer
+        st12["wheel_d"] = -1
+        for _ in range(4):
+            _call(emu12, syms["search_ui_event"], env12["owner"], wev12)
+        _render12()
+        _call(emu12, syms["search_ui_event"], env12["owner"], tev)
+        assert emu12.read8(g_search + 0x34F) == 1 and emu12.read16(g_search + 0x34A) > 0
+        stops_before = int(st12["t_stop"])
+        assert _call(emu12, syms["search_vm_action"], SRCH_ACT_MENU) == 0
+        assert emu12.read8(g_search + 0x34F) == 0 and emu12.read16(g_search + 0x34A) == 0 and int(st12["t_stop"]) > stops_before
+
+        emu12.write8(g_search + 0x340, 37)
+        _call(emu12, syms["search_vm_action"], SRCH_ACT_SELECT)
+        _render12()
+        assert emu12.read8(g_search + 0x34F) == 1
+        stops_before = int(st12["t_stop"])
+        _call(emu12, syms["search_vm_action"], SRCH_ACT_LEAVE)
+        assert emu12.read8(g_search + 0x34F) == 0 and int(st12["t_stop"]) > stops_before
+
+        _call(emu12, syms["search_vm_action"], SRCH_ACT_ENTER)
+        _render12()
+        assert emu12.read8(g_search + 0x34F) == 1
+        stops_before = int(st12["t_stop"])
+        _call(emu12, syms["search_on_disk_mode"])
+        assert emu12.read8(g_search + 0x34F) == 0 and int(st12["t_stop"]) > stops_before
+
+        details.append(
+            f"PASS: SR-ROM-12 ({target_name}) selected-row marquee timer (hold->step->end_hold->reset, Text Speed 0/3/4, "
+            f"badge/chevron/scrollbar clip isolation & short-row/MENU/LEAVE/Disk-Mode stop) verified."
+        )
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: SR-ROM-12 ({target_name}): {exc}")
 
     return ok, details
 
@@ -34166,8 +34383,8 @@ def verify_settings_submenus_rom_strict(
             if len(feat_set) == 1:
                 assert int(sec_m["text"]) == 0 and int(sec_m["rodata"]) == 0 and int(sec_m["bss"]) == 0 and int(sec_m["elf_bytes"]) == 0
             elif feat_set == set(build_enhanced_141.DEFAULT_FEATURES.split(",")):
-                exp_txt = 135440 if target_name == "mini2g" else 135416
-                assert int(sec_m["text"]) == exp_txt and int(sec_m["rodata"]) == 8684 and int(sec_m["bss"]) == 33948
+                exp_txt = 137520 if target_name == "mini2g" else 137476
+                assert int(sec_m["text"]) == exp_txt and int(sec_m["rodata"]) == 8680 and int(sec_m["bss"]) == 33948
 
         assert 0 < max_excursion < 2560
         details.append(
@@ -34612,19 +34829,19 @@ def verify_portuguese_locale_rom_strict(
             paint_target = (A["bmp_vt"] + emu._s32(word(enhanced_osos, A["bmp_paint_slot"]))) & 0xFFFFFFFF
 
             emu.write_bytes(g_search, b"\x00" * 976)
-            emu.write8(g_search + 0x33D, 0); emu.write8(g_search + 0x33E, 1); emu.write8(g_search + 0x341, 30)
-            for sel_b in (36, 37):
+            emu.write8(g_search + 0x33D, 0); emu.write8(g_search + 0x33E, 1); emu.write16(g_search + 0x348, 0)
+            for sel_b in (37, 36):
                 emu.write8(g_search + 0x340, sel_b)
                 emu.write_bytes(fb_ptr, b"\x00" * (stride * 110))
                 _call(paint_target, view_srch, max_steps=1_800_000)
                 assert emu.read8(g_search + 0x346) == 30 and emu.read8(g_search + 0x347) == 24, (
                     f"fiFI btn widths clr={emu.read8(g_search+0x346)} done={emu.read8(g_search+0x347)}"
                 )
-                assert emu.read8(g_search + 0x341) == 30, f"fiFI dock_win={emu.read8(g_search+0x341)} != 30"
+                assert emu.read16(g_search + 0x348) == 328, f"fiFI ribbon_scroll_px={emu.read16(g_search+0x348)} != 328"
                 px = _fb_2bpp_pixels(emu, fb_ptr)
                 exp_w = 30 if sel_b == 36 else 24
-                unsel_bx, unsel_bw = (101, 24) if sel_b == 36 else (70, 30)
-                sel_bx = 70 if sel_b == 36 else 101
+                unsel_bx, unsel_bw = (109, 24) if sel_b == 36 else (78, 30)
+                sel_bx = 78 if sel_b == 36 else 109
                 white_ink = sum(1 for y in range(19 + 72, 19 + 85) for x in range(sel_bx + 1, sel_bx + exp_w - 1) if px[y][x] == 0)
                 blk_px = sum(1 for y in range(19 + 70, 19 + 87) for x in range(sel_bx, sel_bx + exp_w) if px[y][x] == 3)
                 assert white_ink >= 15 and blk_px >= exp_w * 12, f"sel={sel_b} white_ink={white_ink} blk_px={blk_px}"
@@ -34632,6 +34849,7 @@ def verify_portuguese_locale_rom_strict(
                 bad_fill = sum(1 for y in range(19 + 71, 19 + 86) for x in range(unsel_bx + 1, unsel_bx + unsel_bw - 1) if px[y][x] in (1, 2))
                 unsel_ink = sum(1 for y in range(19 + 71, 19 + 86) for x in range(unsel_bx + 1, unsel_bx + unsel_bw - 1) if px[y][x] == 3)
                 assert bad_fill == 0 and unsel_ink >= 18, f"unsel={sel_b} bad_fill={bad_fill} ink={unsel_ink}"
+                assert all(px[19 + y][133] == 0 and px[19 + y][134] == 2 for y in range(70, 87)), "fiFI right end-cap border at x=134 broken!"
 
         details.append(
             f"PASS: PT-3 ({target_name}) un-stubbed StrictARMv4TEmu slot [4] fiFI (Menu 0x2799[9]='Português', "

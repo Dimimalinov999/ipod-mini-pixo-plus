@@ -1,10 +1,11 @@
-/* Phase 35B Clean-Room Music -> Search (View 0x6123 / BitmapView 0x6129)
+/* Phase 35B/35F Clean-Room Music -> Search (View 0x6123 / BitmapView 0x6129)
  * for iPod Mini 2G (PP5022) & Mini 1G (PP5020), Pixo OS 1.4.1.
  *
  * - 2bpp 138x91 unified canvas (y = 19..109; header + y = 18 hairline intact)
  * - Zero-I/O UTF-16LE 'strc' streaming scanner (NFC + NFD + digram folding)
  * - 2-tier ranking (word-prefix ahead of substring), Artists -> Albums -> Songs
  * - Strict <=256 song narrowing guard + u32 pure-ASCII fast path
+ * - Pixel-scrolled GrafPort-clipped Sprout ribbon, 10px stock ScrollBar & marquee
  * - Zero .data, zero runtime / or % (__aeabi_*div* banned), zero blx,
  *   <96 B C stack frames inside ScriptVM callbacks (4 KiB stack budget).
  */
@@ -26,6 +27,7 @@ typedef u16 __attribute__((__may_alias__)) srch_u16_alias;
 #define HALF(p, n)       (*(volatile u16 *)((u8 *)(p) + (n)))
 #define WORD(p, n)       (*(volatile u32 *)((u8 *)(p) + (n)))
 #define SWORD(p, n)      (*(volatile i32 *)((const u8 *)(p) + (n)))
+#define PTR(p, n)        (*(void *volatile *)((u8 *)(p) + (n)))
 
 #define SRCH_VIEW_ID         0x6123u
 #define SRCH_BMP_ID          0x6129u
@@ -50,6 +52,7 @@ typedef u16 __attribute__((__may_alias__)) srch_u16_alias;
 #define SRCH_STR_4CC         0x53747220u /* 'Str ' */
 #define SRCH_BMAP_4CC        0x424D6170u /* 'BMap' */
 #define SRCH_WHEEL_4CC       0x5765656Cu /* 'Weel' */
+#define SRCH_TIME_4CC        0x74696D65u /* 'time' */
 #define SRCH_STRC_MAGIC      0x73747263u /* 'strc' */
 
 #define SRCH_MODE_DOCK       0u
@@ -134,19 +137,34 @@ typedef struct {
     u8        mode;           /* +0x33D: 0 = MODE_DOCK, 1 = MODE_RESULTS */
     u8        visible;        /* +0x33E: 1 while View 0x6123 is active */
     u8        drilled_dirty;  /* +0x33F: 1 when MusicQuery filters need reset */
-    u8        dock_sel;       /* +0x340: 0..37 */
-    u8        dock_win;       /* +0x341: leftmost visible ribbon slot */
-    u8        hit_count;      /* +0x342: 0..64 */
-    u8        res_sel;        /* +0x343: 0..63 */
-    u8        res_top;        /* +0x344: 0..59 */
-    u8        swallow_sel_up; /* +0x345: swallow Select release after Hold-Select */
-    u8        btn_w_clr;      /* +0x346: cached [clr] box width (>=24) */
-    u8        btn_w_done;     /* +0x347: cached [Done] box width (>=24) */
-    u8        pad[8];         /* +0x348..0x34F: 848 B boundary */
-    char      row_utf8[128];  /* +0x350..0x3CF: shared paint / t1_idx[64] scratch */
+    u8        dock_sel;         /* +0x340: 0..37 */
+    u8        marquee_phase;    /* +0x341: 0=start_hold, 1=scroll, 2=end_hold */
+    u8        hit_count;        /* +0x342: 0..64 */
+    u8        res_sel;          /* +0x343: 0..63 */
+    u8        res_top;          /* +0x344: 0..59 */
+    u8        swallow_sel_up;   /* +0x345: swallow Select release after Hold-Select */
+    u8        btn_w_clr;        /* +0x346: cached [clr] box width (>=24) */
+    u8        btn_w_done;       /* +0x347: cached [Done] box width (>=24) */
+    u16       ribbon_scroll_px; /* +0x348: pixel camera in [0 .. total_ribbon_px - 132] */
+    u16       marquee_px;       /* +0x34A: horizontal pixel offset for selected row */
+    u16       marquee_max_px;   /* +0x34C: sel_text_w - avail_w when overflowing */
+    u8        timer_ready;      /* +0x34E: 1 once ui_timer is initialized */
+    u8        timer_active;     /* +0x34F: 1 while ui_timer is armed */
+    u32       ui_timer[10];     /* +0x350..0x377: 40 B Pixo 0x2500 UI timer */
+    char      row_utf8[88];     /* +0x378..0x3CF: shared paint / lo 44 u16s of t1_idx[64] */
 } SearchState;
 
 _Static_assert(sizeof(SearchState) == 976u, "SearchState must be 976 bytes");
+
+/* {tick_ms, step_px, hold_50ms} indexed by prefs[0xB22] bits 1..3 (0..3; 4=Off) */
+static const u32 k_style_espy10b[4] = {0x252Fu, 10u, 0u, 1u};
+static const u32 k_style_espy10[4]  = {0x252Fu, 10u, 0u, 0u};
+static const u8  k_marq_cfg[4][3] = {
+    { 140u, 8u, 19u }, /* 0: Normal (950 ms hold) */
+    { 140u, 4u, 20u }, /* 1: Slow  (1000 ms hold) */
+    { 100u, 8u, 15u }, /* 2: Fast   (750 ms hold) */
+    {  70u, 8u,  9u }, /* 3: Faster (450 ms hold) */
+};
 
 SearchState g_search;
 
@@ -235,6 +253,47 @@ static void search_invalidate_owner(void *owner) {
 
 static void search_invalidate(void) {
     search_invalidate_owner(search_renderer());
+}
+
+static u32 search_text_speed_mode(void) {
+    u8 *ui = *(u8 *volatile *)FW_A_1041E7B4;
+    u8 *query = ui ? (u8 *)WORD(ui, 0x1Cu) : (u8 *)0;
+    u8 *prefs = query ? (u8 *)WORD(query, 0x00u) : (u8 *)0;
+    if (!prefs)
+        prefs = *(u8 *volatile *)FW_A_10419D18;
+    if (!prefs)
+        return 0u;
+    u32 mode = ((u32)BYTE(prefs, 0xB22u) >> 1) & 7u;
+    return (mode > 4u) ? 0u : mode;
+}
+
+static void search_stop_timer(void) {
+    if (g_search.timer_ready != 0u)
+        CALL(FW_A_000CC7F4, void (*)(void *))(g_search.ui_timer);
+    g_search.timer_active = 0u;
+}
+
+static void search_reset_marquee(void) {
+    search_stop_timer();
+    g_search.marquee_px = 0u;
+    g_search.marquee_max_px = 0u;
+    g_search.marquee_phase = 0u;
+}
+
+static void search_arm_timer_ms(void *owner, u32 ms) {
+    if (!owner)
+        return;
+    if (ms == 0u)
+        ms = 140u;
+    if (g_search.timer_ready == 0u || g_search.ui_timer[8] != (u32)owner) {
+        if (g_search.timer_ready != 0u)
+            CALL(FW_A_000CC7F4, void (*)(void *))(g_search.ui_timer);
+        CALL(FW_A_00087184, void (*)(void *, void *, u32))(owner, g_search.ui_timer, 0u);
+        g_search.timer_ready = 1u;
+    }
+    CALL(FW_A_000C6DB4, void (*)(void *, u32))(g_search.ui_timer, ms);
+    CALL(FW_A_000CBA30, void (*)(void *))(g_search.ui_timer);
+    g_search.timer_active = 1u;
 }
 
 static inline u32 search_is_sep(u8 c) {
@@ -527,12 +586,34 @@ static void search_ensure_master_arrays(u8 *ui, u8 *query) {
     g_search.drilled_dirty = 0u;
 }
 
-static void search_flush_t1_hits(u32 cat_type, u32 t1_cnt, srch_u16_alias *t1_buf) {
+#define SRCH_T1_LO_CAP (sizeof(g_search.row_utf8) >> 1)
+
+typedef struct {
+    srch_u16_alias *lo;
+    u16 hi[SRCH_MAX_HITS - SRCH_T1_LO_CAP];
+} SearchT1Buf;
+
+static inline void search_t1_push(SearchT1Buf *tb, u32 *cnt, u16 val) {
+    u32 idx = *cnt;
+    if (idx < SRCH_MAX_HITS) {
+        if (idx < SRCH_T1_LO_CAP)
+            tb->lo[idx] = val;
+        else
+            tb->hi[idx - SRCH_T1_LO_CAP] = val;
+        *cnt = idx + 1u;
+    }
+}
+
+static inline u16 search_t1_get(const SearchT1Buf *tb, u32 idx) {
+    return (idx < SRCH_T1_LO_CAP) ? tb->lo[idx] : tb->hi[idx - SRCH_T1_LO_CAP];
+}
+
+static void search_flush_t1_hits(u32 cat_type, u32 t1_cnt, const SearchT1Buf *t1_buf) {
     for (u32 k = 0u; k < t1_cnt && g_search.hit_count < SRCH_MAX_HITS; ++k) {
         u32 p = g_search.hit_count++;
         g_search.hits[p].type = (u8)cat_type;
         g_search.hits[p].tier = SRCH_TIER_SUBSTRING;
-        g_search.hits[p].idx = t1_buf[k];
+        g_search.hits[p].idx = search_t1_get(t1_buf, k);
     }
 }
 
@@ -541,7 +622,7 @@ __attribute__((noinline)) static void search_scan_id_category(
     const u32 *ids,
     u32 id_cnt,
     const StrcFast *sf,
-    srch_u16_alias *t1_buf
+    SearchT1Buf *t1_buf
 ) {
     if (!ids || id_cnt == 0u || g_search.hit_count >= SRCH_MAX_HITS) return;
     u32 t1_cnt = 0u;
@@ -560,7 +641,7 @@ __attribute__((noinline)) static void search_scan_id_category(
             g_search.hits[hpos].idx = (u16)i;
             if (g_search.hit_count >= SRCH_MAX_HITS) break;
         } else if (tier == SRCH_TIER_SUBSTRING && g_search.hit_count + t1_cnt < SRCH_MAX_HITS) {
-            t1_buf[t1_cnt++] = (u16)i;
+            search_t1_push(t1_buf, &t1_cnt, (u16)i);
         }
     }
     search_flush_t1_hits(cat_type, t1_cnt, t1_buf);
@@ -576,7 +657,7 @@ __attribute__((noinline)) static int search_song_on_candidate(
     u32 idx,
     u32 tier,
     SongScanAcc *acc,
-    srch_u16_alias *t1_buf
+    SearchT1Buf *t1_buf
 ) {
     u32 cand_total = acc->cand_total;
     if (cand_total < SRCH_MAX_CAND)
@@ -592,7 +673,7 @@ __attribute__((noinline)) static int search_song_on_candidate(
             g_search.hits[hpos].idx = (u16)idx;
         }
     } else if (g_search.hit_count + acc->t1_cnt < SRCH_MAX_HITS) {
-        t1_buf[acc->t1_cnt++] = (u16)idx;
+        search_t1_push(t1_buf, &acc->t1_cnt, (u16)idx);
     }
 
     if (g_search.hit_count >= SRCH_MAX_HITS && cand_total > SRCH_MAX_CAND) {
@@ -607,7 +688,7 @@ __attribute__((noinline)) static void search_scan_songs_fast_ascii(
     u32 song_cnt,
     const StrcFast *sf,
     SongScanAcc *acc,
-    srch_u16_alias *t1_buf
+    SearchT1Buf *t1_buf
 ) {
     u8 *const *cur = song_items;
     u8 *const *end = song_items + song_cnt;
@@ -648,7 +729,7 @@ __attribute__((noinline)) static void search_scan_songs(
     u8 *const *song_items,
     u32 song_cnt,
     const StrcFast *sf,
-    srch_u16_alias *t1_buf
+    SearchT1Buf *t1_buf
 ) {
     if (!song_items || song_cnt == 0u) {
         g_search.narrow_valid = 1u;
@@ -731,6 +812,8 @@ __attribute__((noinline)) void search_run_query(void) {
     u8 *query = ui ? (u8 *)WORD(ui, 0x1Cu) : (u8 *)0;
     u8 *db = query ? (u8 *)WORD(query, 0xA70u) : (u8 *)0;
 
+    search_reset_marquee();
+
     if (!db) {
         g_search.hit_count = 0u;
         g_search.res_sel = 0u;
@@ -756,7 +839,8 @@ __attribute__((noinline)) void search_run_query(void) {
     CALL(FW_A_00093A78, void (*)(u8 *))(db);
 
     g_search.hit_count = 0u;
-    srch_u16_alias *t1_buf = (srch_u16_alias *)(void *)g_search.row_utf8;
+    SearchT1Buf t1_buf;
+    t1_buf.lo = (srch_u16_alias *)(void *)g_search.row_utf8;
     StrcFast sf;
 
     if (g_search.hit_count < SRCH_MAX_HITS) {
@@ -766,7 +850,7 @@ __attribute__((noinline)) void search_run_query(void) {
             (const u32 *)WORD(query, 0xA8Cu),
             WORD(query, 0xA90u),
             &sf,
-            t1_buf
+            &t1_buf
         );
     }
     if (g_search.hit_count < SRCH_MAX_HITS) {
@@ -776,12 +860,12 @@ __attribute__((noinline)) void search_run_query(void) {
             (const u32 *)WORD(query, 0xA9Cu),
             WORD(query, 0xAA0u),
             &sf,
-            t1_buf
+            &t1_buf
         );
     }
 
     search_open_strc(db, 0x0B0u, &sf);
-    search_scan_songs((u8 *const *)WORD(query, 0xAACu), WORD(query, 0xAB0u), &sf, t1_buf);
+    search_scan_songs((u8 *const *)WORD(query, 0xAACu), WORD(query, 0xAB0u), &sf, &t1_buf);
 
     CALL(FW_A_000D8170, void (*)(u8 *))(db);
 
@@ -972,17 +1056,32 @@ static inline u32 search_slot_px_w(u32 slot) {
     return 1u + (u32)(g_search.btn_w_done ? g_search.btn_w_done : 35u);
 }
 
-static void search_sync_dock_window(void) {
+static u32 search_slot_vx(u32 slot) {
+    u32 vx = 2u; /* vx=0 left end-cap border, vx=1 inner 1px white pad */
+    for (u32 k = 0u; k < slot; ++k)
+        vx += search_slot_px_w(k);
+    return vx;
+}
+
+static u32 search_total_ribbon_px(void) {
+    return search_slot_vx(SRCH_SLOT_MAX + 1u) + 2u; /* +2: vx=total-2 white pad, vx=total-1 right end-cap */
+}
+
+static void search_sync_dock_scroll(void) {
     u32 sel = (u32)g_search.dock_sel;
-    u32 win = (u32)g_search.dock_win;
-    if (sel < win) win = sel;
-    for (;;) {
-        u32 w = 0u;
-        for (u32 k = win; k <= sel; ++k) w += search_slot_px_w(k);
-        if (w <= 132u || win >= sel) break;
-        win++;
-    }
-    g_search.dock_win = (u8)win;
+    if (sel > SRCH_SLOT_MAX) sel = SRCH_SLOT_MAX;
+    u32 total = search_total_ribbon_px();
+    u32 max_scroll = (total > 132u) ? (total - 132u) : 0u;
+
+    u32 keep_l = (sel == 0u) ? 0u : search_slot_vx(sel);
+    u32 keep_r = (sel == SRCH_SLOT_DONE) ? total : (search_slot_vx(sel) + search_slot_px_w(sel));
+
+    u32 sc = (u32)g_search.ribbon_scroll_px;
+    if (sc > max_scroll) sc = max_scroll;
+    if (keep_l < sc) sc = keep_l;
+    if (keep_r > sc + 132u) sc = keep_r - 132u;
+    if (sc > max_scroll) sc = max_scroll;
+    g_search.ribbon_scroll_px = (u16)sc;
 }
 
 static u32 search_activate_hit(u8 *ui, u32 hit_pos) {
@@ -993,60 +1092,10 @@ static u32 search_activate_hit(u8 *ui, u32 hit_pos) {
     return search_play_song_hits(ui, hit_pos);
 }
 
-u32 search_vm_action(u32 prop_id) {
-    u8 *ui = *(u8 *volatile *)FW_A_1041E7B4;
-    u8 *query = ui ? (u8 *)WORD(ui, 0x1Cu) : (u8 *)0;
-
-    if (prop_id == SRCH_ACT_FRESH) {
-        g_search.mode = SRCH_MODE_DOCK;
-        g_search.qlen = 0u;
-        g_search.query[0] = '\0';
-        g_search.narrow_valid = 0u;
-        g_search.song_cand_cnt = 0u;
-        g_search.narrow_len = 0u;
-        g_search.hit_count = 0u;
-        g_search.dock_sel = 0u;
-        g_search.dock_win = 0u;
-        g_search.res_sel = 0u;
-        g_search.res_top = 0u;
-        g_search.wheel_acc = 0;
-        g_search.drilled_dirty = 1u;
-        g_search.swallow_sel_up = 0u;
-        return 0u;
-    }
-
-    if (prop_id == SRCH_ACT_ENTER) {
-        g_search.visible = 1u;
-        g_search.wheel_acc = 0;
-        g_search.swallow_sel_up = 0u;
-        if (ui && query) {
-            u8 *db = (u8 *)WORD(query, 0xA70u);
-            if (db && g_search.db_ptr != (u32)db) {
-                g_search.db_ptr = (u32)db;
-                g_search.narrow_valid = 0u;
-                g_search.song_cand_cnt = 0u;
-            }
-            search_ensure_master_arrays(ui, query);
-            if (g_search.qlen > 0u && g_search.hit_count == 0u)
-                search_run_query();
-        }
-        search_invalidate();
-        return 0u;
-    }
-
-    if (prop_id == SRCH_ACT_LEAVE) {
-        g_search.visible = 0u;
-        g_search.wheel_acc = 0;
-        g_search.swallow_sel_up = 0u;
-        return 0u;
-    }
-
-    if (prop_id == SRCH_ACT_IS_RESULTS) {
-        return (g_search.mode == SRCH_MODE_RESULTS) ? 1u : 0u;
-    }
-
+__attribute__((noinline)) static u32 search_vm_nav_action(u32 prop_id) {
+    g_search.swallow_sel_up = 0u;
     if (prop_id == SRCH_ACT_MENU) {
-        g_search.swallow_sel_up = 0u;
+        search_reset_marquee();
         if (g_search.mode == SRCH_MODE_RESULTS) {
             g_search.mode = SRCH_MODE_DOCK;
             g_search.wheel_acc = 0;
@@ -1059,7 +1108,6 @@ u32 search_vm_action(u32 prop_id) {
     }
 
     if (prop_id == SRCH_ACT_NEXT) {
-        g_search.swallow_sel_up = 0u;
         if (g_search.mode == SRCH_MODE_DOCK) {
             if (g_search.qlen > 0u && g_search.qlen < SRCH_MAX_QUERY &&
                 g_search.query[g_search.qlen - 1u] != ' ') {
@@ -1074,7 +1122,6 @@ u32 search_vm_action(u32 prop_id) {
     }
 
     if (prop_id == SRCH_ACT_PREV) {
-        g_search.swallow_sel_up = 0u;
         if (g_search.mode == SRCH_MODE_DOCK) {
             if (g_search.qlen > 0u) {
                 g_search.query[--g_search.qlen] = '\0';
@@ -1086,6 +1133,10 @@ u32 search_vm_action(u32 prop_id) {
         return 1u;
     }
 
+    return 0u;
+}
+
+__attribute__((noinline)) static u32 search_vm_select_action(u8 *ui, u8 *query, u32 prop_id) {
     if (prop_id == SRCH_ACT_HOLD_SELECT) {
         if (g_search.mode == SRCH_MODE_DOCK) {
             g_search.swallow_sel_up = 1u;
@@ -1094,6 +1145,7 @@ u32 search_vm_action(u32 prop_id) {
                 g_search.res_sel = 0u;
                 g_search.res_top = 0u;
                 g_search.wheel_acc = 0;
+                search_reset_marquee();
                 search_invalidate();
             }
             return 0u;
@@ -1122,58 +1174,121 @@ u32 search_vm_action(u32 prop_id) {
                 }
             }
 #else
+            (void)query;
             ret = search_activate_hit(ui, (u32)g_search.res_sel);
 #endif
         }
         if (ret == 0u)
             g_search.swallow_sel_up = 1u;
+        else
+            search_reset_marquee();
         return ret;
     }
 
-    if (prop_id == SRCH_ACT_SELECT) {
-        if (g_search.swallow_sel_up != 0u) {
-            g_search.swallow_sel_up = 0u;
+    if (g_search.swallow_sel_up != 0u) {
+        g_search.swallow_sel_up = 0u;
+        return 0u;
+    }
+    if (g_search.mode == SRCH_MODE_RESULTS) {
+        search_reset_marquee();
+        if (g_search.hit_count == 0u) {
+            g_search.mode = SRCH_MODE_DOCK;
+            g_search.wheel_acc = 0;
+            search_invalidate();
             return 0u;
         }
-        if (g_search.mode == SRCH_MODE_RESULTS) {
-            if (g_search.hit_count == 0u) {
-                g_search.mode = SRCH_MODE_DOCK;
-                g_search.wheel_acc = 0;
-                search_invalidate();
-                return 0u;
-            }
-            return search_activate_hit(ui, (u32)g_search.res_sel);
+        return search_activate_hit(ui, (u32)g_search.res_sel);
+    }
+    u32 sel = (u32)g_search.dock_sel;
+    if (sel == SRCH_SLOT_DONE) {
+        if (g_search.hit_count > 0u) {
+            g_search.mode = SRCH_MODE_RESULTS;
+            g_search.res_sel = 0u;
+            g_search.res_top = 0u;
+            g_search.wheel_acc = 0;
+            search_reset_marquee();
+            search_invalidate();
         }
-        u32 sel = (u32)g_search.dock_sel;
-        if (sel == SRCH_SLOT_DONE) {
-            if (g_search.hit_count > 0u) {
-                g_search.mode = SRCH_MODE_RESULTS;
-                g_search.res_sel = 0u;
-                g_search.res_top = 0u;
-                g_search.wheel_acc = 0;
-                search_invalidate();
-            }
-            return 0u;
-        }
-        if (sel == SRCH_SLOT_CLR) {
-            if (g_search.qlen > 0u) {
-                g_search.qlen = 0u;
-                g_search.query[0] = '\0';
-                search_run_query();
-                search_invalidate();
-            }
-            return 0u;
-        }
-        if (g_search.qlen < SRCH_MAX_QUERY) {
-            g_search.query[g_search.qlen++] = search_dock_char(sel);
-            g_search.query[g_search.qlen] = '\0';
+        return 0u;
+    }
+    if (sel == SRCH_SLOT_CLR) {
+        if (g_search.qlen > 0u) {
+            g_search.qlen = 0u;
+            g_search.query[0] = '\0';
             search_run_query();
             search_invalidate();
         }
         return 0u;
     }
-
+    if (g_search.qlen < SRCH_MAX_QUERY) {
+        g_search.query[g_search.qlen++] = search_dock_char(sel);
+        g_search.query[g_search.qlen] = '\0';
+        search_run_query();
+        search_invalidate();
+    }
     return 0u;
+}
+
+u32 search_vm_action(u32 prop_id) {
+    u8 *ui = *(u8 *volatile *)FW_A_1041E7B4;
+    u8 *query = ui ? (u8 *)WORD(ui, 0x1Cu) : (u8 *)0;
+
+    if (prop_id == SRCH_ACT_FRESH) {
+        search_reset_marquee();
+        g_search.mode = SRCH_MODE_DOCK;
+        g_search.qlen = 0u;
+        g_search.query[0] = '\0';
+        g_search.narrow_valid = 0u;
+        g_search.song_cand_cnt = 0u;
+        g_search.narrow_len = 0u;
+        g_search.hit_count = 0u;
+        g_search.dock_sel = 0u;
+        g_search.ribbon_scroll_px = 0u;
+        g_search.res_sel = 0u;
+        g_search.res_top = 0u;
+        g_search.wheel_acc = 0;
+        g_search.drilled_dirty = 1u;
+        g_search.swallow_sel_up = 0u;
+        return 0u;
+    }
+
+    if (prop_id == SRCH_ACT_ENTER) {
+        g_search.visible = 1u;
+        g_search.wheel_acc = 0;
+        g_search.swallow_sel_up = 0u;
+        search_reset_marquee();
+        if (ui && query) {
+            u8 *db = (u8 *)WORD(query, 0xA70u);
+            if (db && g_search.db_ptr != (u32)db) {
+                g_search.db_ptr = (u32)db;
+                g_search.narrow_valid = 0u;
+                g_search.song_cand_cnt = 0u;
+            }
+            search_ensure_master_arrays(ui, query);
+            if (g_search.qlen > 0u && g_search.hit_count == 0u)
+                search_run_query();
+        }
+        search_invalidate();
+        return 0u;
+    }
+
+    if (prop_id == SRCH_ACT_LEAVE) {
+        g_search.visible = 0u;
+        g_search.wheel_acc = 0;
+        g_search.swallow_sel_up = 0u;
+        search_reset_marquee();
+        return 0u;
+    }
+
+    if (prop_id == SRCH_ACT_IS_RESULTS) {
+        return (g_search.mode == SRCH_MODE_RESULTS) ? 1u : 0u;
+    }
+
+    if (prop_id == SRCH_ACT_HOLD_SELECT || prop_id == SRCH_ACT_SELECT) {
+        return search_vm_select_action(ui, query, prop_id);
+    }
+
+    return search_vm_nav_action(prop_id);
 }
 
 static int search_extract_wheel_delta(void *event, short *out_delta) {
@@ -1209,7 +1324,10 @@ static int search_wheel_step(i32 delta) {
         if (nxt > (i32)SRCH_SLOT_MAX) nxt = (i32)SRCH_SLOT_MAX;
         if (nxt != (i32)g_search.dock_sel) {
             g_search.dock_sel = (u8)nxt;
-            search_sync_dock_window();
+            if (nxt == 0)
+                g_search.ribbon_scroll_px = 0u;
+            else
+                search_sync_dock_scroll();
             moved = 1;
         }
     } else if (g_search.hit_count > 0u) {
@@ -1223,6 +1341,7 @@ static int search_wheel_step(i32 delta) {
                 g_search.res_top = (u8)nxt;
             else if (nxt >= (i32)g_search.res_top + 5)
                 g_search.res_top = (u8)(nxt - 4);
+            search_reset_marquee();
             moved = 1;
         }
     }
@@ -1253,6 +1372,46 @@ int search_dispatch(u32 command, void *event) {
 }
 
 int search_ui_event(void *owner, void *event) {
+    if (event && WORD(event, 4u) == SRCH_TIME_4CC &&
+        PTR(event, 8u) == (void *)g_search.ui_timer) {
+        g_search.timer_active = 0u;
+        if (g_search.visible == 0u || g_search.mode != SRCH_MODE_RESULTS ||
+            g_search.hit_count == 0u || g_search.marquee_max_px == 0u) {
+            search_stop_timer();
+            return 1;
+        }
+        u32 speed = search_text_speed_mode();
+        if (speed >= 4u) {
+            search_reset_marquee();
+            search_invalidate_owner(owner ? owner : search_renderer());
+            return 1;
+        }
+        void *dst = owner ? owner : search_renderer();
+        if (search_is_locked()) {
+            search_arm_timer_ms(dst, (u32)k_marq_cfg[speed][0]);
+            return 1;
+        }
+        u32 next_ms;
+        if (g_search.marquee_phase != 2u) {
+            g_search.marquee_phase = 1u;
+            u32 nx = (u32)g_search.marquee_px + (u32)k_marq_cfg[speed][1];
+            if (nx >= (u32)g_search.marquee_max_px) {
+                g_search.marquee_px = g_search.marquee_max_px;
+                g_search.marquee_phase = 2u;
+                next_ms = (u32)k_marq_cfg[speed][2] * 50u;
+            } else {
+                g_search.marquee_px = (u16)nx;
+                next_ms = (u32)k_marq_cfg[speed][0];
+            }
+        } else {
+            g_search.marquee_px = 0u;
+            g_search.marquee_phase = 0u;
+            next_ms = (u32)k_marq_cfg[speed][2] * 50u;
+        }
+        search_arm_timer_ms(dst, next_ms);
+        search_invalidate_owner(dst);
+        return 1;
+    }
     if (g_search.visible != 0u && !search_is_locked() &&
         event && WORD(event, 4u) == SRCH_WHEEL_4CC) {
         short delta = 0;
@@ -1277,6 +1436,7 @@ int search_ui_event(void *owner, void *event) {
 }
 
 void search_on_disk_mode(void) {
+    search_reset_marquee();
     g_search.db_ptr = 0u;
     g_search.narrow_valid = 0u;
     g_search.song_cand_cnt = 0u;
@@ -1296,6 +1456,33 @@ static void search_fill_box(void *ctx, i32 top, i32 left, i32 bottom, i32 right)
     if (top >= bottom || left >= right) return;
     i32 rect[4] = {top, left, bottom, right};
     CALL(FW_A_0009F054, void (*)(void *, const i32 *))(ctx, rect);
+}
+
+static void search_save_clip(const void *ctx, i32 out_clip[4]) {
+    out_clip[0] = SWORD(ctx, 0x34u);
+    out_clip[1] = SWORD(ctx, 0x38u);
+    out_clip[2] = SWORD(ctx, 0x3Cu);
+    out_clip[3] = SWORD(ctx, 0x40u);
+}
+
+static void search_restore_clip(void *ctx, const i32 base_clip[4]) {
+    void *surf = (void *)WORD(ctx, 0x1Cu);
+    CALL(FW_A_000C3B40, void (*)(void *, void *, const i32 *))(ctx, surf, base_clip);
+}
+
+static void search_set_local_clip(void *ctx, const i32 base_clip[4],
+                                  i32 top, i32 left, i32 bottom, i32 right) {
+    i32 ox = SWORD(ctx, 0x2Cu);
+    i32 oy = SWORD(ctx, 0x30u);
+    i32 rect[4] = {oy + top, ox + left, oy + bottom, ox + right};
+    if (rect[0] < base_clip[0]) rect[0] = base_clip[0];
+    if (rect[1] < base_clip[1]) rect[1] = base_clip[1];
+    if (rect[2] > base_clip[2]) rect[2] = base_clip[2];
+    if (rect[3] > base_clip[3]) rect[3] = base_clip[3];
+    if (rect[0] > rect[2]) rect[0] = rect[2];
+    if (rect[1] > rect[3]) rect[1] = rect[3];
+    void *surf = (void *)WORD(ctx, 0x1Cu);
+    CALL(FW_A_000C3B40, void (*)(void *, void *, const i32 *))(ctx, surf, rect);
 }
 
 static void search_draw_str(void *ctx, i32 x, i32 baseline, i32 max_w, u32 align, const char *s, int inverted) {
@@ -1385,18 +1572,18 @@ static void search_draw_badge(void *ctx, i32 top, u8 hit_type, int inverted) {
 }
 
 static void search_paint_dock(void *view, void *ctx) {
-    static const u32 style_espy10b[4] = {0x252Fu, 10u, 0u, 1u};
-    static const u32 style_espy10[4]  = {0x252Fu, 10u, 0u, 0u};
     u32 white  = SRCH_COL_WHITE;
     u32 ltgrey = SRCH_COL_LTGREY;
     u32 dkgrey = SRCH_COL_DKGREY;
     u32 black  = SRCH_COL_BLACK;
     u8 align = 0u;
+    i32 base_clip[4];
+    search_save_clip(ctx, base_clip);
 
     /* 1. Top 3 Preview Rows (local y = 1..45, 3 x 15 px) */
     if (g_search.qlen > 0u && g_search.hit_count == 0u) {
         const char *none = search_loc_str(SRCH_STR_NOMATCH, "No Matches");
-        CALL(FW_A_000C3DAC, void (*)(void *, const void *, void *, void *))(view, style_espy10b, ctx, &align);
+        CALL(FW_A_000C3DAC, void (*)(void *, const void *, void *, void *))(view, k_style_espy10b, ctx, &align);
         i32 nw = CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, none);
         i32 nx = (138 - nw) >> 1;
         if (nx < 4) nx = 4;
@@ -1408,7 +1595,7 @@ static void search_paint_dock(void *view, void *ctx) {
             u8 htype = g_search.hits[k].type;
             search_draw_badge(ctx, rtop + 2, htype, 0);
             search_load_hit_label(k);
-            CALL(FW_A_000C3DAC, void (*)(void *, const void *, void *, void *))(view, style_espy10, ctx, &align);
+            CALL(FW_A_000C3DAC, void (*)(void *, const void *, void *, void *))(view, k_style_espy10, ctx, &align);
             i32 max_w = (htype != SRCH_HIT_SONG) ? 109 : 117;
             search_draw_str(ctx, 17, rtop + 11, max_w, (u32)align, g_search.row_utf8, 0);
             if (htype != SRCH_HIT_SONG) {
@@ -1428,7 +1615,7 @@ static void search_paint_dock(void *view, void *ctx) {
     CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &white);
     search_fill_box(ctx, 49, 4, 65, 134);
 
-    CALL(FW_A_000C3DAC, void (*)(void *, const void *, void *, void *))(view, style_espy10b, ctx, &align);
+    CALL(FW_A_000C3DAC, void (*)(void *, const void *, void *, void *))(view, k_style_espy10b, ctx, &align);
     const char *qp = g_search.query;
     while (*qp != '\0' && CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, qp) > 122)
         qp++;
@@ -1453,35 +1640,46 @@ static void search_paint_dock(void *view, void *ctx) {
     if (dw > 60) dw = 60;
     g_search.btn_w_clr = (u8)cw;
     g_search.btn_w_done = (u8)dw;
-    search_sync_dock_window();
+    search_sync_dock_scroll();
 
+    i32 sc = (i32)g_search.ribbon_scroll_px;
+    u32 total_px = search_total_ribbon_px();
+
+    search_set_local_clip(ctx, base_clip, 68, 3, 89, 135);
     CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &dkgrey);
     search_fill_box(ctx, 68, 3, 69, 135);
     search_fill_box(ctx, 88, 3, 89, 135);
 
-    i32 px = 3;
+    i32 lx = 3 - sc;
+    if (lx + 1 > 3 && lx < 135)
+        search_fill_box(ctx, 68, lx, 89, lx + 1);
+
+    i32 vx = 2;
     char ch_buf[2];
     ch_buf[1] = '\0';
 
-    for (u32 s = (u32)g_search.dock_win; s <= SRCH_SLOT_MAX; ++s) {
+    for (u32 s = 0u; s <= SRCH_SLOT_MAX; ++s) {
         i32 sw = (i32)search_slot_px_w(s);
-        if (px + sw > 135) break;
-        int active = (s == (u32)g_search.dock_sel) ? 1 : 0;
+        i32 sx = 3 + vx - sc;
+        vx += sw;
+        if (sx >= 135) break;
+        if (sx + sw <= 3) continue;
 
+        int active = (s == (u32)g_search.dock_sel) ? 1 : 0;
         if (s < SRCH_SLOT_CLR) {
             ch_buf[0] = search_dock_char(s);
             if (active) {
                 CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
-                search_fill_box(ctx, 69, px, 88, px + sw);
+                search_fill_box(ctx, 69, sx, 88, sx + sw);
             } else {
                 CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &ltgrey);
-                search_fill_box(ctx, 70, px, 87, px + sw);
+                search_fill_box(ctx, 70, sx, 87, sx + sw);
             }
             i32 lw = CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, ch_buf);
-            i32 tx = px + ((sw - lw) >> 1);
+            i32 tx = sx + ((sw - lw) >> 1);
             search_draw_str(ctx, tx, 82, 24, (u32)align, ch_buf, active);
         } else {
-            i32 bx = px + 1;
+            i32 bx = sx + 1;
             i32 bw = sw - 1;
             const char *lbl = (s == SRCH_SLOT_CLR) ? clr_lbl : done_lbl;
             if (active) {
@@ -1496,22 +1694,29 @@ static void search_paint_dock(void *view, void *ctx) {
             }
             i32 lw = CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, lbl);
             i32 tx = bx + ((bw - lw) >> 1);
-            search_draw_str(ctx, tx, 82, bw, (u32)align, lbl, active);
+            search_draw_str(ctx, tx, 82, bw + 4, (u32)align, lbl, active);
         }
-
-        px += sw;
     }
+
+    i32 rx = 3 + (i32)(total_px - 1u) - sc;
+    if (rx + 1 > 3 && rx < 135) {
+        CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &dkgrey);
+        search_fill_box(ctx, 68, rx, 89, rx + 1);
+    }
+    search_restore_clip(ctx, base_clip);
 }
 
 static void search_paint_results(void *view, void *ctx) {
-    static const u32 style_espy10b[4] = {0x252Fu, 10u, 0u, 1u};
-    u32 white  = SRCH_COL_WHITE;
-    u32 dkgrey = SRCH_COL_DKGREY;
-    u32 black  = SRCH_COL_BLACK;
+    u32 white = SRCH_COL_WHITE;
+    u32 black = SRCH_COL_BLACK;
     u8 align = 0u;
+    i32 base_clip[4];
+    search_save_clip(ctx, base_clip);
 
     u32 total = (u32)g_search.hit_count;
-    i32 bar_r = (total > 5u) ? 134 : 138;
+    i32 bar_r = (total > 5u) ? 128 : 138;
+    u32 speed = search_text_speed_mode();
+    int any_marquee = 0;
 
     for (u32 vis = 0u; vis < 5u; ++vis) {
         u32 r = (u32)g_search.res_top + vis;
@@ -1527,14 +1732,37 @@ static void search_paint_results(void *view, void *ctx) {
         search_draw_badge(ctx, rtop + 3, htype, active);
         search_load_hit_label(r);
 
-        CALL(FW_A_000C3DAC, void (*)(void *, const void *, void *, void *))(view, style_espy10b, ctx, &align);
-        i32 max_w = (htype != SRCH_HIT_SONG) ? (bar_r - 27) : (bar_r - 21);
-        search_draw_str(ctx, 17, rtop + 13, max_w, (u32)align, g_search.row_utf8, active);
+        CALL(FW_A_000C3DAC, void (*)(void *, const void *, void *, void *))(view, k_style_espy10b, ctx, &align);
+        i32 avail_w = (htype != SRCH_HIT_SONG) ? (bar_r - 28) : (bar_r - 20);
+        if (active && speed < 4u) {
+            i32 sel_w = CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, g_search.row_utf8);
+            if (sel_w > avail_w) {
+                any_marquee = 1;
+                u16 max_px = (u16)(sel_w - avail_w);
+                g_search.marquee_max_px = max_px;
+                if (g_search.marquee_px > max_px)
+                    g_search.marquee_px = max_px;
+                search_set_local_clip(ctx, base_clip, rtop, 17, rtop + 18, 17 + avail_w);
+                search_draw_str(ctx, 17 - (i32)g_search.marquee_px, rtop + 13,
+                                sel_w + 16, (u32)align, g_search.row_utf8, active);
+                search_restore_clip(ctx, base_clip);
+                if (g_search.timer_active == 0u && g_search.visible != 0u) {
+                    u32 ms = (g_search.marquee_phase == 1u)
+                        ? (u32)k_marq_cfg[speed][0]
+                        : (u32)k_marq_cfg[speed][2] * 50u;
+                    search_arm_timer_ms(search_renderer(), ms);
+                }
+            } else {
+                search_draw_str(ctx, 17, rtop + 13, avail_w, (u32)align, g_search.row_utf8, active);
+            }
+        } else {
+            search_draw_str(ctx, 17, rtop + 13, avail_w, (u32)align, g_search.row_utf8, active);
+        }
 
         if (htype != SRCH_HIT_SONG) {
             u32 chev_col = active ? white : black;
             CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &chev_col);
-            i32 cx = bar_r - 7;
+            i32 cx = bar_r - 8;
             for (i32 d = 0; d < 5; ++d) {
                 search_fill_box(ctx, rtop + 5 + d, cx + d, rtop + 6 + d, cx + d + 2);
                 if (d < 4)
@@ -1543,18 +1771,23 @@ static void search_paint_results(void *view, void *ctx) {
         }
     }
 
+    if (!any_marquee)
+        search_reset_marquee();
+
+    /* Stock ScrollBar 0x1F00 (10px wide x=128..137, open top closed by y=18 hairline, 6px thumb x=130..135) */
     if (total > 5u) {
         u32 track_h = 88u;
-        CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &dkgrey);
-        search_fill_box(ctx, 1, 135, 89, 137);
+        CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
+        search_fill_box(ctx, 0, 128, 91, 129);
+        search_fill_box(ctx, 0, 137, 91, 138);
+        search_fill_box(ctx, 90, 128, 91, 138);
 
         u32 thumb_h = search_udiv(5u * track_h, total);
         if (thumb_h < 8u) thumb_h = 8u;
         if (thumb_h > track_h) thumb_h = track_h;
         u32 max_top = total - 5u;
         u32 thumb_y = 1u + ((max_top > 0u) ? search_udiv((u32)g_search.res_top * (track_h - thumb_h), max_top) : 0u);
-        CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
-        search_fill_box(ctx, (i32)thumb_y, 135, (i32)(thumb_y + thumb_h), 137);
+        search_fill_box(ctx, (i32)thumb_y, 130, (i32)(thumb_y + thumb_h), 136);
     }
 }
 
@@ -1569,10 +1802,12 @@ void search_paint(void *view) {
     CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &white);
     search_fill_box(ctx, 0, 0, 91, 138);
 
-    if (g_search.mode == SRCH_MODE_RESULTS)
+    if (g_search.mode == SRCH_MODE_RESULTS) {
         search_paint_results(view, ctx);
-    else
+    } else {
+        search_reset_marquee();
         search_paint_dock(view, ctx);
+    }
 
     CALL(FW_A_000F98A4, void (*)(void *, u32))(ctx, 0u);
 }
