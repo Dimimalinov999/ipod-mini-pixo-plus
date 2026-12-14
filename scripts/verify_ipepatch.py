@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Verify dist/*.ipepatch (v1.2.0 dual-target 1G & 2G). Works only in a temp dir that is always removed.
+"""Verify dist/*.ipepatch (v1.3.0 dual-target 1G & 2G). Works only in a temp dir that is always removed.
 
 Checks:
-  - v1.1.0 patch removed; both v1.2.0 mini2g & mini1g patches valid
+  - v1.1.0 & v1.2.0 patches removed; both v1.3.0 mini2g & mini1g patches valid
   - Zero >=64B stock Apple ROM spans across BOTH 2G & 1G stock ROMs for both patches
   - Mini 2G: MacPod / album MacPod / WinPod (+high dpua + album) / compact / .ipsw / raw osos
   - Mini 1G: Apple 3.1.4.1 IPSW / HP 6.1.4.1 IPSW / compact Firmware-3.2.6.1 / synthetic 32M MacPod
@@ -36,6 +36,8 @@ import verify_containers_and_album_view as vc  # noqa: E402
 PATCH_2G = mk.OUT
 PATCH_1G = mk.OUT_1G
 LEGACY_PATCH = ROOT / "dist" / "pixo141plus-v1.1.0.ipepatch"
+LEGACY_PATCH_120_2G = ROOT / "dist" / "pixo141plus-v1.2.0-mini2g.ipepatch"
+LEGACY_PATCH_120_1G = ROOT / "dist" / "pixo141plus-v1.2.0-mini1g.ipepatch"
 
 H_MDFW_2G, H_OSOS_2G = mk.H_MDFW, mk.H_FINAL
 H_FW_1G, H_OSOS_1G = mk.H_FW_1G, mk.H_FINAL_1G
@@ -115,30 +117,33 @@ def build_synthetic_1g_winpod(base_fw: bytes, stock_osos_1g: bytes, *, high_dpua
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="ipepatch_verify_", dir="/tmp"))
     try:
-        check("superseded v1.1.0 patch removed", not LEGACY_PATCH.exists())
-        check("v1.2.0 mini2g & mini1g patches exist", PATCH_2G.is_file() and PATCH_1G.is_file())
+        check(
+            "superseded v1.1.0/v1.2.0 patches removed",
+            not LEGACY_PATCH.exists() and not LEGACY_PATCH_120_2G.exists() and not LEGACY_PATCH_120_1G.exists(),
+        )
+        check("v1.3.0 mini2g & mini1g patches exist", PATCH_2G.is_file() and PATCH_1G.is_file())
 
         meta2, blob2 = ap.read_patch(PATCH_2G)
         meta1, blob1 = ap.read_patch(PATCH_1G)
 
         check(
-            "mini2g patch metadata v1.2.0",
-            meta2.get("version") == "1.2.0"
+            "mini2g patch metadata v1.3.0",
+            meta2.get("version") == "1.3.0"
             and meta2.get("target") == "mini2g"
             and meta2.get("experimental") is False
-            and meta2.get("tail") == [0x33EC3C, 0x3729BC]
-            and meta2.get("dpua_shift_bytes") == 212480
-            and meta2.get("dpua_dev_offset") == "0x377200"
+            and meta2.get("tail") == [0x33EC3C, 0x384DF0]
+            and meta2.get("dpua_shift_bytes") == 287232
+            and meta2.get("dpua_dev_offset") == "0x389600"
             and meta2.get("dst_osos_sha256") == H_OSOS_2G,
         )
         check(
-            "mini1g patch metadata v1.2.0",
-            meta1.get("version") == "1.2.0"
+            "mini1g patch metadata v1.3.0",
+            meta1.get("version") == "1.3.0"
             and meta1.get("target") == "mini1g"
             and meta1.get("experimental") is True
-            and meta1.get("tail") == [0x33ECE4, 0x372A40]
-            and meta1.get("dpua_shift_bytes") == 212480
-            and meta1.get("dpua_dev_offset") == "0x377200"
+            and meta1.get("tail") == [0x33ECE4, 0x384E80]
+            and meta1.get("dpua_shift_bytes") == 287232
+            and meta1.get("dpua_dev_offset") == "0x389600"
             and meta1.get("dst_osos_sha256") == H_OSOS_1G,
         )
 
@@ -216,9 +221,9 @@ def main() -> int:
         # ---- 2. Mini 1G container round-trips ----
         fw1_out, fw1_kind = ap.patch_bytes(meta1, blob1, fw_3261)
         check("1G Firmware-3.2.6.1 -> compact_ata SHA-256",
-              sha(fw1_out) == H_FW_1G and fw1_kind == "compact_ata" and len(fw1_out) == 4_721_152, sha(fw1_out))
+              sha(fw1_out) == H_FW_1G and fw1_kind == "compact_ata" and len(fw1_out) == 4_795_904, sha(fw1_out))
         check("1G Firmware-3.2.6.1 -> osos SHA-256 & trailer",
-              sha(osos_of(fw1_out)) == H_OSOS_1G and fw1_out[0x3771FC:0x377200] == fw_3261[0x3433FC:0x343400])
+              sha(osos_of(fw1_out)) == H_OSOS_1G and fw1_out[0x3895FC:0x389600] == fw_3261[0x3433FC:0x343400])
 
         for label, ipsw_path, inner_name in (
             ("Apple 3.1.4.1", ipsw_3141, "Firmware-3.2.6.1"),
@@ -249,8 +254,8 @@ def main() -> int:
               mk1s == "macpod_32m" and mk1a == "macpod_32m" and len(mo1s) == ap.MACPOD_32M_SIZE
               and mo1s == mo1a and sha(osos_of(mo1s)) == H_OSOS_1G
               and [e["tag"] for e in slots_m1] == [b"soso", b"dpua"]
-              and slots_m1[1]["dev"] == 0x377200 and mo1s[0x3771FC:0x377200] == fw_3261[0x3433FC:0x343400]
-              and mo1s[0x377400 : 0x377400 + 0x109448] == fw_3261[0x343600 : 0x343600 + 0x109448])
+              and slots_m1[1]["dev"] == 0x389600 and mo1s[0x3895FC:0x389600] == fw_3261[0x3433FC:0x343400]
+              and mo1s[0x389800 : 0x389800 + 0x109448] == fw_3261[0x343600 : 0x343600 + 0x109448])
 
         for high in (False, True):
             win1 = build_synthetic_1g_winpod(fw_3261, stock_osos_1g, high_dpua=high)
@@ -265,15 +270,15 @@ def main() -> int:
                   and sha(osos_of(wo1)) == H_OSOS_1G
                   and tags_w1 == [b"soso", b"dpua", b"kbso"]
                   and wo1[-512:-496] == b"WINPOD_END_GUARD"
-                  and dpua_w1["dev"] == (0x1000000 if high else 0x377200)
-                  and kbso_w1["dev"] >= 0x480A00)
+                  and dpua_w1["dev"] == (0x1000000 if high else 0x389600)
+                  and kbso_w1["dev"] >= 0x492E00)
 
         # ---- 3. Cross-generation mismatch & negative rejections ----
         mismatch_cases = [
-            ("2G patch rejects 1G raw osos", meta2, blob2, stock_osos_1g, "1st Gen", "pixo141plus-v1.2.0-mini1g.ipepatch"),
-            ("2G patch rejects 1G Firmware-3.2.6.1", meta2, blob2, fw_3261, "1st Gen", "pixo141plus-v1.2.0-mini1g.ipepatch"),
-            ("1G patch rejects 2G raw osos", meta1, blob1, stock_osos_2g, "2nd Gen", "pixo141plus-v1.2.0-mini2g.ipepatch"),
-            ("1G patch rejects 2G stock_mdfw.bin", meta1, blob1, stock_mdfw_2g, "2nd Gen", "pixo141plus-v1.2.0-mini2g.ipepatch"),
+            ("2G patch rejects 1G raw osos", meta2, blob2, stock_osos_1g, "1st Gen", "pixo141plus-v1.3.0-mini1g.ipepatch"),
+            ("2G patch rejects 1G Firmware-3.2.6.1", meta2, blob2, fw_3261, "1st Gen", "pixo141plus-v1.3.0-mini1g.ipepatch"),
+            ("1G patch rejects 2G raw osos", meta1, blob1, stock_osos_2g, "2nd Gen", "pixo141plus-v1.3.0-mini2g.ipepatch"),
+            ("1G patch rejects 2G stock_mdfw.bin", meta1, blob1, stock_mdfw_2g, "2nd Gen", "pixo141plus-v1.3.0-mini2g.ipepatch"),
         ]
         for nm, m, b, data, exp_gen, exp_fn in mismatch_cases:
             try:
@@ -289,13 +294,13 @@ def main() -> int:
             check("2G patch rejects 1G iPod_3.1.4.1.ipsw", False)
         except ValueError as exc:
             check("2G patch rejects 1G iPod_3.1.4.1.ipsw",
-                  "1st Gen" in str(exc) and "pixo141plus-v1.2.0-mini1g.ipepatch" in str(exc) and not (tmp / "bad_cross.ipsw").exists())
+                  "1st Gen" in str(exc) and "pixo141plus-v1.3.0-mini1g.ipepatch" in str(exc) and not (tmp / "bad_cross.ipsw").exists())
         try:
             ap.patch_file(meta1, blob1, tmp / "in_2g.ipsw", tmp / "bad_cross2.ipsw")
             check("1G patch rejects 2G .ipsw", False)
         except ValueError as exc:
             check("1G patch rejects 2G .ipsw",
-                  "2nd Gen" in str(exc) and "pixo141plus-v1.2.0-mini2g.ipepatch" in str(exc) and not (tmp / "bad_cross2.ipsw").exists())
+                  "2nd Gen" in str(exc) and "pixo141plus-v1.3.0-mini2g.ipepatch" in str(exc) and not (tmp / "bad_cross2.ipsw").exists())
 
         bad2 = bytearray(stock_osos_2g); bad2[1000] ^= 1
         bad1 = bytearray(stock_osos_1g); bad1[1000] ^= 1
@@ -325,7 +330,7 @@ def main() -> int:
         r_cross = subprocess.run([sys.executable, str(HERE / "apply_patch.py"), str(PATCH_2G),
                                   str(ipsw_3141), str(tmp / "cli_bad.ipsw")], capture_output=True, text=True)
         check("CLI cross-gen mismatch fails closed with hint",
-              r_cross.returncode != 0 and "1st Gen" in r_cross.stderr and "pixo141plus-v1.2.0-mini1g.ipepatch" in r_cross.stderr)
+              r_cross.returncode != 0 and "1st Gen" in r_cross.stderr and "pixo141plus-v1.3.0-mini1g.ipepatch" in r_cross.stderr)
 
         auto_2g = tmp / "auto_2g.bin"
         auto_1g = tmp / "auto_1g.ipsw"

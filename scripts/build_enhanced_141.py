@@ -6180,6 +6180,42 @@ def mutate_i18n_resources(composer: PixoResourceComposer) -> dict:
         composer.put("Str ", res_id, blob, require_new=True)
         main_added.append(f"0x{res_id:04X}")
 
+    main_overridden: list[str] = []
+    for key_hex, spec in sorted(data.get("main_overrides", {}).items(), key=lambda kv: int(kv[0], 16)):
+        if spec["feature"] not in enabled:
+            continue
+        res_id = int(key_hex, 16)
+        blob = spec["text"].encode("utf-8") + b"\x00"
+        composer.put("Str ", res_id, blob, require_new=False)
+        main_overridden.append(f"0x{res_id:04X}")
+
+    swap_summary: dict[str, list[str]] = {}
+    for locale_4cc, swap in data.get("stock_locale_swaps", {}).items():
+        if not composer.has_locale(locale_4cc):
+            raise ValueError(f"Unknown Pixo locale 4CC in stock_locale_swaps: {locale_4cc!r}")
+        reuse_4cc = swap["reuse_locale"]
+        if not composer.has_locale(reuse_4cc):
+            raise ValueError(f"Unknown reuse_locale 4CC in stock_locale_swaps: {reuse_4cc!r}")
+        changed_keys: list[int] = []
+        for res_id in sorted(composer.locales[reuse_4cc]["orig_entries"]):
+            if res_id not in composer.locales[locale_4cc]["orig_entries"]:
+                raise ValueError(f"Missing target stock Str 0x{res_id:X} in {locale_4cc!r} for {reuse_4cc!r}")
+            off, sz = composer.locales[reuse_4cc]["orig_entries"][res_id]
+            blob = composer.base_osos[off : off + sz]
+            if blob != composer.get_locale_str(locale_4cc, res_id):
+                composer.put_locale_str(locale_4cc, res_id, blob, require_new=False)
+                changed_keys.append(res_id)
+        for key_hex, text in sorted(swap.get("overrides", {}).items(), key=lambda kv: int(kv[0], 16)):
+            res_id = int(key_hex, 16)
+            if res_id not in composer.locales[locale_4cc]["orig_entries"]:
+                raise ValueError(f"Unknown stock Str 0x{res_id:X} in {locale_4cc!r} override")
+            blob = text.encode("utf-8") + b"\x00"
+            if blob != composer.get_locale_str(locale_4cc, res_id):
+                composer.put_locale_str(locale_4cc, res_id, blob, require_new=False)
+                if res_id not in changed_keys:
+                    changed_keys.append(res_id)
+        swap_summary[locale_4cc] = [f"0x{k:04X}" for k in sorted(changed_keys)]
+
     key_owners = {int(k, 16): v for k, v in data["key_owners"].items()}
     auto_rules = {int(k, 16): v for k, v in data["auto_derive_from_locale"].items()}
     locale_summary: dict[str, list[str]] = {}
@@ -6219,6 +6255,8 @@ def mutate_i18n_resources(composer: PixoResourceComposer) -> dict:
     info = {
         "feature": "i18n",
         "main_added": main_added,
+        "main_overridden": main_overridden,
+        "stock_locale_swaps": swap_summary,
         "locales": locale_summary,
     }
     composer.change_log.append(info)
@@ -9532,8 +9570,8 @@ def repack_ata_container(
             src_start = orig_osos_end
             out[src_start + delta : src_end + delta] = base_raw[src_start:src_end]
         else:
-            src_start = e.file_offset
-            out[new_dev + vol_base : new_dev + vol_base + (src_end - src_start)] = base_raw[src_start:src_end]
+            src_start = e.dev_offset
+            out[new_dev : new_dev + (src_end - src_start)] = base_raw[src_start:src_end]
 
     # Write extended OSOS and zero alignment slack ONLY when OSOS expanded
     out[osos.file_offset : new_osos_end] = extended_osos

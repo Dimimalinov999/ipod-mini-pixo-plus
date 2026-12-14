@@ -27,6 +27,8 @@ u32 header_battery_select(void *ui, u32 view_id) {
     if (ext_or_chg != 0u) {
         if (CALL(FW_A_00067160, u32 (*)(void *))(ui) != 0u)
             return 3u;
+        pct = batt_pct_get_current(ui);
+        batt_pct_get_state(ui, &ext_or_chg, &charge_st);
         if (!en) {
             if (charge_st == 2u)
                 return 1u;
@@ -34,7 +36,6 @@ u32 header_battery_select(void *ui, u32 view_id) {
                 return 2u;
             return 0u;
         }
-        pct = batt_pct_get_current(ui);
         if (charge_st == 3u || charge_st == 2u || (charge_st == 0u && pct >= 100u))
             return 23u;
         return 22u;

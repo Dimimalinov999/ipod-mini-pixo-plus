@@ -2,10 +2,10 @@
 
 [Español](README.es.md) · [User Manual](docs/USER_MANUAL.md) · [Manual de Usuario](docs/MANUAL_DE_USUARIO.md) · [Architecture](docs/ARCHITECTURE.md) · [Release notes](RELEASE_NOTES.md)
 
-40 enhancements (`39` core features + `1` `[Experimental]` 30-pin Bluetooth adapter module) across `5` full UI languages for Apple's final `1.4.1` firmware on both generations of the **iPod mini** (model `A1051`):
+46 enhancements (`45` core features + `1` `[Experimental]` 30-pin Bluetooth adapter module) across `6` full UI languages for Apple's final `1.4.1` firmware on both generations of the **iPod mini** (model `A1051`):
 
-- **iPod mini 2nd Generation (`2005`, `PP5022`, `7.1.4.1`)** — **Hardware-Tested** (`v1.2.0` is functionally identical to `v1.1.0` aside from renaming `Settings → Menu Scroll` to `Settings → Text Speed`).
-- **iPod mini 1st Generation (`2004`, `PP5020`, Apple `3.1.4.1` & HP `6.1.4.1`)** — **`[Experimental / Community Hardware Testing]`** (all `40` features and `5` UI languages built and verified across static/CPU/container/ScriptVM suites; community hardware feedback welcome!).
+- **iPod mini 2nd Generation (`2005`, `PP5022`, `7.1.4.1`)** — **Hardware-Tested** (`v1.3.0`).
+- **iPod mini 1st Generation (`2004`, `PP5020`, Apple `3.1.4.1` & HP `6.1.4.1`)** — **`[Experimental / Community Hardware Testing]`** (all `46` features and `6` UI languages built and verified across static/CPU/container/ScriptVM suites; community hardware feedback welcome!).
 
 Works on Mac-formatted (`HFS+`), Windows-formatted (`FAT32`) and CompactFlash / SD / iFlash / Microdrive iPod minis. Nothing from Apple is distributed: you apply a data-only `.ipepatch` to **your own** stock firmware; no compiler and no Windows are required.
 
@@ -20,7 +20,7 @@ Both generations are stamped **`A1051`** on the rear shell, and **both `iPod_3.1
 
 You do **not** have to guess when patching: the **browser patcher**, **`pixo141plus-patcher`**, **`pixo141plus-flasher`**, and `apply_patch.py auto` **auto-detect** 1st Gen vs 2nd Gen from your input and refuse mismatched `.ipepatch` pairings.
 
-## Features (40 on both 1G & 2G)
+## Features (46 on both 1G & 2G)
 
 ### Audio, gapless & hardware DSP
 - `gapless` — sample-accurate AAC / MP3 / ALAC gapless playback, with an asynchronous `-3.5 s` CF-to-SD / iFlash / Microdrive pre-wake and a COP-safe handoff (fits inside Mini 1G `PP5020` `96 KiB` IRAM as well as Mini 2G `128 KiB` IRAM).
@@ -37,10 +37,13 @@ You do **not** have to guess when patching: the **browser patcher**, **`pixo141p
 - `artist_chrono` — album sorting by `Title` / `Year+` / `Year-`.
 - `media_filter` (with `media_actions`) — Music, Podcasts and `.m4b`/`.aa` Audiobooks kept separate.
 - `quick_scroll` (`letters_scroll`, `scroll_hotpaths`, `artists_comp`) — `#` + `A–Z` overlay with European diacritics; `disc_headings` — `Disc N` dividers.
+- `search` — `Music → Search` (pinnable to `Main Menu`): zero-I/O UTF-16LE `'strc'` incremental Artist / Album / Song search with NFD/digram folding, word-prefix ranking, `138x91` 2bpp Sprout dock ribbon, direct play or Hold-Select *Play Next*.
 - `np_actions`, `otg_actions`, `sleep_shortcut` — Hold-Select action sheets.
 
 ### Playback UX & spoken word
-- `album_view` — live `Settings → Now Playing` toggle between **`3 Lines`** (`Title`, `Artist`, `Album` / Podcast Date — default) and classic stock **`2 Lines`** (`Title`, `Artist`), preserving header `Ch. X of Y` badges in both layouts.
+- `album_view` — live `Settings → Display → Now Playing` toggle between **`3 Lines`** (`Title`, `Artist`, `Album` / Podcast Date — default) and classic stock **`2 Lines`** (`Title`, `Artist`), preserving header `Ch. X of Y` badges in both layouts.
+- `lyrics` — `Settings → Display → Lyrics`: Hold-Select preview (`2.5 s`) in Now Playing for MP4 (`©lyr`), ID3v2 (`ULT`/`USLT`/`SYLT`), and LRC lyrics with zero-spin-up Flash prefetch.
+- `skip_shuffle` — honors each track's *Skip when shuffling* tag in shuffled playback.
 - `np_spoken_meta` — Podcast show / release date; live `.m4b`/`.aa` chapter titles and counters.
 - `skip_guard` — configurable Podcast / Audiobook skip intervals.
 - `media_restart` — `Start Over` on spoken-word sheets.
@@ -49,17 +52,17 @@ You do **not** have to guess when patching: the **browser patcher**, **`pixo141p
 - `smart_scrobble` — play count and timestamp commit at `50%` or `4 min` (scrub-proof) + `|<<` Run-It-Back.
 
 ### System, power & localization
-- `header_battery`, `about_battery` — calibrated `Q4` voltage curve (using Apple's per-generation 15-point Li-Ion table: `0x103902C2` on 2G, `0x103902A4` on 1G across FireWire and USB), Microdrive spin-up blanker, top-right `XX%` with upright Battery / Bolt / Plug icons, automatic `About` row de-duplication.
-- `pomodoro`, `timer_recovery`, `alarm_light`, `alarm_pattern`, `clock_shortcuts`.
-- `hold_menu` (`Hold MENU` → Home; when already on the Main Menu, toggles the LCD backlight `On`/`Off`), `menu_scroll` (`Settings → Text Speed` 5-speed horizontal marquee scrolling in menus: `Normal` [default] / `Slow` [`4 px` smooth step matching stock Now Playing] / `Fast` / `Faster` / `Off` [stock static `...` truncation], without altering Now Playing's title scroll), `perf_fixes`, `lcd_serialization`.
-- `i18n` — `5` full UI languages (`English`, `Español`, `Deutsch`, `Français`, `Italiano` — `94` localized UI keys / `376` translated strings, `0` missing glyphs) with automatic English fallback across the remaining `14` stock bundles.
+- `header_battery`, `about_battery` — calibrated `Q4` voltage curve (using Apple's per-generation 15-point Li-Ion table: `0x103902C2` on 2G, `0x103902A4` on 1G across FireWire and USB), Microdrive spin-up blanker, top-right `XX%` with upright Battery / Bolt / Plug icons, automatic `About` row de-duplication, and overnight-unplug / deep-sleep charge continuity.
+- `stopwatch` (`Extras → Stopwatch`, `10 ms` 64-lap stopwatch, pinnable to `Main Menu`), `screen_lock` (`Extras → Screen Lock`, 4-digit padlock PIN with automatic USB Disk Mode unlock, pinnable to `Main Menu`), `pomodoro`, `timer_recovery`, `alarm_light`, `alarm_pattern`, `clock_shortcuts`.
+- `hold_menu` (`Settings → Main Menu → Hold Menu`: `Home` or `Light`; in `Home`, `Hold MENU` jumps to the Main Menu or toggles LCD backlight when already there), `menu_scroll` (`Settings → Display → Text Speed`: `Normal` / `Slow` [`4 px`] / `Fast` / `Faster` / `Off`), `settings_submenus` (`Settings → Sound`, `Display`, `Playback` submenus), `perf_fixes`, `lcd_serialization`.
+- `i18n` — `6` full UI languages (`English`, `Español`, `Deutsch`, `Français`, `Italiano`, `Português` — `0` missing glyphs across all Pixo bitmap fonts) with automatic English fallback across the remaining `13` stock bundles.
 
 ## How to install
 
 ### Easiest: patch Apple's (or HP's) own IPSW (no dump, no `ipodpatcher`)
 
 > [!NOTE]
-> Verified against our build oracles: `iPod_7.1.4.1.ipsw` patches to Mini 2G `osos` (`f176b100…698c2d`), and `iPod_3.1.4.1.ipsw` / `iPod_6.1.4.1.ipsw` patch to Mini 1G `Firmware-3.2.6.1` / `Firmware-6.2.6.1` (`8becfcf3…93e995`, `osos` `2b2f443f…3fb055d`). Keep your original `.ipsw` as your recovery path.
+> Verified against our build oracles: `iPod_7.1.4.1.ipsw` patches to Mini 2G `osos` (`a55888e4…c25465e`), and `iPod_3.1.4.1.ipsw` / `iPod_6.1.4.1.ipsw` patch to Mini 1G `Firmware-3.2.6.1` / `Firmware-6.2.6.1` (`f1ddb5c7…41d3f25`, `osos` `f7159be8…acdf0e03`). Keep your original `.ipsw` as your recovery path.
 
 1. Download the official `1.4.1` IPSW for your generation from Apple:
    - **Mini 2G:** [`iPod_7.1.4.1.ipsw`](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2690.20060912.PdMin/iPod_7.1.4.1.ipsw) (SHA-256 `8811a6c77cd478c1051c1a3de0aef26b2f341abdd76ae040a046c49d6a949ae9`)
@@ -94,7 +97,7 @@ You need three things: **your own firmware dump**, **a way to apply the patch** 
 |---|---|---|
 | **A. Browser patcher** | Anyone; nothing to install | Open **https://rosselman.github.io/ipod-mini-pixo-plus/web/**, drop your 1G or 2G file, download the result. Auto-detects generation locally in the page. |
 | **B. Prebuilt app** | No Python | Download `pixo141plus-patcher-<windows-x64.exe / macos / linux-x64>` from the [latest release](https://github.com/Rosselman/ipod-mini-pixo-plus/releases/latest), double-click it (or drag your file onto it) and pick your firmware. Auto-detects 1G vs 2G. |
-| **C. Python script** | Developers | `python3 scripts/apply_patch.py auto IN OUT` (auto-detects using `dist/` patches; or pass `dist/pixo141plus-v1.2.0-mini2g.ipepatch` / `-mini1g.ipepatch`). Python 3.9+, stdlib only. |
+| **C. Python script** | Developers | `python3 scripts/apply_patch.py auto IN OUT` (auto-detects using `dist/` patches; or pass `dist/pixo141plus-v1.3.0-mini2g.ipepatch` / `-mini1g.ipepatch`). Python 3.9+, stdlib only. |
 
 The prebuilt apps are not code-signed: macOS may ask you to allow them in System Settings → Privacy & Security, and Windows SmartScreen may show "More info → Run anyway". You can always run `scripts/apply_patch.py` instead.
 
@@ -109,8 +112,8 @@ The prebuilt apps are not code-signed: macOS may ask you to allow them in System
    ```sh
    python3 scripts/apply_patch.py auto stock_mdfw.bin pixo141plus_mdfw.bin
    # or specify the generation patch explicitly:
-   python3 scripts/apply_patch.py dist/pixo141plus-v1.2.0-mini2g.ipepatch stock_mdfw.bin pixo141plus_mdfw.bin
-   python3 scripts/apply_patch.py dist/pixo141plus-v1.2.0-mini1g.ipepatch iPod_3.1.4.1.ipsw iPod_3.1.4.1_pixo141plus.ipsw
+   python3 scripts/apply_patch.py dist/pixo141plus-v1.3.0-mini2g.ipepatch stock_mdfw.bin pixo141plus_mdfw.bin
+   python3 scripts/apply_patch.py dist/pixo141plus-v1.3.0-mini1g.ipepatch iPod_3.1.4.1.ipsw iPod_3.1.4.1_pixo141plus.ipsw
    ```
    Accepted inputs: 32 MiB MacPod dump · 39.19 MiB (`41,094,144` B) WinPod dump · compact `!ATA` image · Apple/HP `.ipsw` · raw `osos` (`ipodpatcher -rb`). Stock `1.4.1` and Album-View pre-patched inputs give a bit-identical `osos`. The output is hash-checked before it is written and existing files are never overwritten.
 4. Flash the same kind of file you dumped:
@@ -120,7 +123,7 @@ The prebuilt apps are not code-signed: macOS may ask you to allow them in System
    sudo dd if=pixo141plus_mdfw.bin of=/dev/sdX2 bs=1M conv=fsync   # raw alternative
    ```
 
-Check your result: a 2G MacPod stock dump must produce `f84736ab…7ec0ae`, and a 1G `Firmware-3.2.6.1`/`6.2.6.1` image must produce `8becfcf3…93e995` (tables below).
+Check your result: a 2G MacPod stock dump must produce `20a176a8…c41510`, and a 1G `Firmware-3.2.6.1`/`6.2.6.1` image must produce `f1ddb5c7…41d3f25` (tables below).
 
 ## Build from source
 
@@ -141,20 +144,20 @@ python3 scripts/verify_mini1g_m1b.py && python3 scripts/verify_mini1g_m2.py && p
 python3 scripts/make_ipepatch.py && python3 scripts/verify_ipepatch.py
 ```
 
-Frozen canonical `v1.2.0` SHA-256 checksums:
+Frozen canonical `v1.3.0` SHA-256 checksums:
 
 | Target | Artifact | SHA-256 |
 |---|---|---|
-| `mini2g` | `dist/pixo141plus-v1.2.0-mini2g.ipepatch` (`65,522` B) | `2bdaf359426e83a40348ef2ea25857d2c2eaae0ab1dae6cfa502624aa127d0a9` |
-| `mini2g` | `mini2g_141_enhanced_mdfw.bin` (MacPod 32 MiB) | `f84736ab59219c1aa2ac6edc9972a059b2c9dd4f575fefe54f136c00d27ec0ae` |
-| `mini2g` | `mini2g_141_enhanced_osos.bin` (`3,615,164` B) | `f176b1003a7c99b7f8499c54609ed53361a0e3f3a58c97abc8b1c6f61e698c2d` |
-| `mini2g` | `build/enhanced_141.elf` (`133,944` B) | `2608c6a37b4d01f0d421d2046deb037c4912092056f4d9d9cc5dc58749482c9b` |
-| `mini1g` `[Exp.]` | `dist/pixo141plus-v1.2.0-mini1g.ipepatch` (`65,589` B) | `868374f8e2ab428a3f0b11e55a138be76e22106c7969d727e743fc131f04c84d` |
-| `mini1g` `[Exp.]` | `mini1g_141_enhanced_fw.bin` (`4,721,152` B compact `!ATA`) | `8becfcf33b31e84f2123067c146ce4ca6cee5ce61d6b876884b6c6199c93e995` |
-| `mini1g` `[Exp.]` | `mini1g_141_enhanced_osos.bin` (`3,615,296` B) | `2b2f443fa3fc9f8e54980a8edd17f38486ded7ef951c35a9dbd4f37fe3fb055d` |
-| `mini1g` `[Exp.]` | `build/mini1g/enhanced_141.elf` (`134,076` B) | `2940e62ef07d26feedb2a0f07b2aa958edd21aab3332beaec8a0a0ca626d5c62` |
+| `mini2g` | `dist/pixo141plus-v1.3.0-mini2g.ipepatch` (`95,264` B) | `79073aec45624daa1922971b3d9a399ac17b794bb7cb0be5b7b0750900022ed8` |
+| `mini2g` | `mini2g_141_enhanced_mdfw.bin` (MacPod 32 MiB) | `20a176a8bcc3618c4aab7020c06ead68cf652ce96ecbd361da13b22f63c41510` |
+| `mini2g` | `mini2g_141_enhanced_osos.bin` (`3,689,968` B) | `a55888e4c43e95731ee19ebab69f09a3b2734a3500b2aeac8cfb29253c25465e` |
+| `mini2g` | `build/enhanced_141.elf` (`195,448` B) | `422eb5960f1bbd529e80d1dada737ec6d867e04d3185e258db3873464e80015c` |
+| `mini1g` `[Exp.]` | `dist/pixo141plus-v1.3.0-mini1g.ipepatch` (`95,199` B) | `85d1903538747d51c6999b8ef00f932539d5ca0c4c76fa7dcee5dde7540462fb` |
+| `mini1g` `[Exp.]` | `mini1g_141_enhanced_fw.bin` (`4,795,904` B compact `!ATA`) | `f1ddb5c7db4694283729b076cad29d5de92d159352af547c55c5ebfc641d3f25` |
+| `mini1g` `[Exp.]` | `mini1g_141_enhanced_osos.bin` (`3,690,112` B) | `f7159be8d908f1c0d2d0f5e756b89a3d50c425f4111092a16e745331acdf0e03` |
+| `mini1g` `[Exp.]` | `build/mini1g/enhanced_141.elf` (`195,592` B) | `279b00bc7fb639bf1a8c9e1a9832c7f73d7bdb0adcb1a9028fc42fa4c3d56270` |
 
-`mini2g` `osos` grows `3,402,816` → `3,615,164` B (`.text` `88,040` B, `120,388` B headroom left); `mini1g` `osos` grows `3,402,984` → `3,615,296` B (`.text` `88,004` B, `120,256` B headroom left).
+`mini2g` `osos` grows `3,402,816` → `3,689,968` B (`.text` `135,440` B, `.rodata` `8,684` B, `45,584` B headroom left); `mini1g` `osos` grows `3,402,984` → `3,690,112` B (`.text` `135,416` B, `.rodata` `8,684` B, `45,440` B headroom left).
 
 ## Repository layout
 
@@ -164,7 +167,7 @@ Frozen canonical `v1.2.0` SHA-256 checksums:
 | `scripts/` | multi-target builder, verifiers, `make_ipepatch.py`, `apply_patch.py`, `pixo_patcher.py`, `pixo_flasher.py`, `verify_ipepatch.py` |
 | `web/` | in-browser auto-detecting patcher (static page + Pyodide; runs locally) |
 | `.github/workflows/` | builds & attaches the executables + `.ipepatch` assets on release/tag |
-| `dist/` | redistributable `v1.2.0` `.ipepatch` files (no Apple bytes) |
+| `dist/` | redistributable `v1.3.0` `.ipepatch` files (no Apple bytes) |
 | `docs/` | manuals (EN/ES) and multi-target architecture reference |
 | `baselines/`, `build/`, `extracted/` | local, git-ignored |
 

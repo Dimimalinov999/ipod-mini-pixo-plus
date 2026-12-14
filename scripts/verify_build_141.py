@@ -5180,15 +5180,27 @@ def audit_i18n_resources(
 
     data = json.loads((PATCHES_DIR / "i18n" / "translations.json").read_text(encoding="utf-8"))
     ext_main = data["externalized_main"]
+    main_overrides = data.get("main_overrides", {})
     key_owners = {int(k, 16): v for k, v in data["key_owners"].items()}
     auto_rules = {int(k, 16): v for k, v in data["auto_derive_from_locale"].items()}
+    stock_locale_swaps = data.get("stock_locale_swaps", {})
     configured_locales = data["locales"]
 
     # 1. Verify MAIN Str integrity & externalized entries (0x6170..0x6172)
+    active_main_overrides = {
+        int(k, 16): spec["text"].encode("utf-8") + b"\x00"
+        for k, spec in main_overrides.items()
+        if spec["feature"] in feat_set
+    }
     for sid, (off, sz) in stock_main_strs.items():
         if sid not in main_strs:
             ok = False
             details.append(f"FAIL: Stock MAIN Str 0x{sid:X} missing")
+        elif sid in active_main_overrides:
+            cur_off, cur_sz = main_strs[sid]
+            if enhanced_osos[cur_off : cur_off + cur_sz] != active_main_overrides[sid]:
+                ok = False
+                details.append(f"FAIL: Overridden MAIN Str 0x{sid:X} mismatch")
         elif main_strs[sid] != (off, sz) or enhanced_osos[off : off + sz] != clean_album_osos[off : off + sz]:
             ok = False
             details.append(f"FAIL: Stock MAIN Str 0x{sid:X} modified")
@@ -5224,7 +5236,7 @@ def audit_i18n_resources(
     # 2. Verify Scenario A3 untouched locales
     untouched_codes = [c for c in stock_locales if c not in configured_locales]
     expected_untouched = [
-        "daDK", "deCH", "fiFI", "frBE", "frCH", "jaJP", "koKR",
+        "daDK", "deCH", "frBE", "frCH", "jaJP", "koKR",
         "nlBE", "nlNL", "noNO", "ptBR", "svSE", "zhCN", "zhTW",
     ]
     if sorted(untouched_codes) != expected_untouched:
@@ -5254,6 +5266,7 @@ def audit_i18n_resources(
     f9 = PixoFont(clean_album_osos, *ESPY_9B_FONT)
     f12 = PixoFont(clean_album_osos, *CHICAGO_12_FONT)
     f7b = PixoFont(clean_album_osos, *PIXO_7B_FONT)
+    f6 = PixoFont(clean_album_osos, *PIXO_6_FONT)
 
     manifest_locales = manifest.get("applied", {}).get("resources", {}).get("locales", {})
     if set(manifest_locales.keys()) != set(configured_locales.keys()):
@@ -5285,16 +5298,54 @@ def audit_i18n_resources(
         sloc = stock_locales[code]
         eloc = enh_locales[code]
 
-        # All original entries must keep their exact rel_off and bytes
-        for sid, (soff, ssz) in sloc["entries"].items():
-            if sid not in eloc["entries"]:
-                ok = False
-                details.append(f"FAIL: Locale {code} dropped stock Str 0x{sid:X}")
-            elif eloc["rel_offs"][sid] != sloc["rel_offs"][sid] or enhanced_osos[
-                eloc["entries"][sid][0] : eloc["entries"][sid][0] + eloc["entries"][sid][1]
-            ] != clean_album_osos[soff : soff + ssz]:
-                ok = False
-                details.append(f"FAIL: Locale {code} altered stock Str 0x{sid:X} rel_off/bytes")
+        swap_spec = stock_locale_swaps.get(code)
+        expected_stock: dict[int, bytes] = {}
+        overridden_stock_keys: set[int] = set()
+        if swap_spec is not None:
+            reuse_entries = stock_locales[swap_spec["reuse_locale"]]["entries"]
+            swap_overrides = {
+                int(k, 16): v.encode("utf-8") + b"\x00"
+                for k, v in swap_spec.get("overrides", {}).items()
+            }
+            for sid, (soff, ssz) in sloc["entries"].items():
+                orig_raw = clean_album_osos[soff : soff + ssz]
+                if sid in swap_overrides:
+                    new_raw = swap_overrides[sid]
+                elif sid in reuse_entries:
+                    roff, rsz = reuse_entries[sid]
+                    new_raw = clean_album_osos[roff : roff + rsz]
+                else:
+                    new_raw = orig_raw
+                expected_stock[sid] = new_raw
+                if new_raw != orig_raw:
+                    overridden_stock_keys.add(sid)
+                if sid not in eloc["entries"]:
+                    ok = False
+                    details.append(f"FAIL: Locale {code} dropped stock Str 0x{sid:X}")
+                else:
+                    eoff, esz = eloc["entries"][sid]
+                    if enhanced_osos[eoff : eoff + esz] != new_raw:
+                        ok = False
+                        details.append(f"FAIL: Locale {code} stock swap Str 0x{sid:X} mismatch")
+                    if new_raw == orig_raw and eloc["rel_offs"][sid] != sloc["rel_offs"][sid]:
+                        ok = False
+                        details.append(f"FAIL: Locale {code} altered unchanged stock Str 0x{sid:X} rel_off")
+                    if new_raw != orig_raw and eoff % 4 != 0:
+                        ok = False
+                        details.append(f"FAIL: Locale {code} overridden stock Str 0x{sid:X} unaligned")
+        else:
+            # All original entries must keep their exact rel_off and bytes
+            for sid, (soff, ssz) in sloc["entries"].items():
+                orig_raw = clean_album_osos[soff : soff + ssz]
+                expected_stock[sid] = orig_raw
+                if sid not in eloc["entries"]:
+                    ok = False
+                    details.append(f"FAIL: Locale {code} dropped stock Str 0x{sid:X}")
+                elif eloc["rel_offs"][sid] != sloc["rel_offs"][sid] or enhanced_osos[
+                    eloc["entries"][sid][0] : eloc["entries"][sid][0] + eloc["entries"][sid][1]
+                ] != orig_raw:
+                    ok = False
+                    details.append(f"FAIL: Locale {code} altered stock Str 0x{sid:X} rel_off/bytes")
 
         # Expected active-feature translations
         expected_tr: dict[int, str] = {}
@@ -5302,9 +5353,8 @@ def audit_i18n_resources(
             if rule["feature"] not in feat_set:
                 continue
             src_id = int(rule["source_id"], 16)
-            if src_id in sloc["entries"]:
-                soff, ssz = sloc["entries"][src_id]
-                src_text = clean_album_osos[soff : soff + ssz].rstrip(b"\x00").decode("utf-8")
+            if src_id in expected_stock:
+                src_text = expected_stock[src_id].rstrip(b"\x00").decode("utf-8")
                 expected_tr[sid] = rule["prefix"] + src_text
         for key_hex, text in explicit_map.items():
             sid = int(key_hex, 16)
@@ -5347,7 +5397,7 @@ def audit_i18n_resources(
             mloc.get("orig_count") != len(sloc["entries"])
             or mloc.get("count") != len(eloc["entries"])
             or mloc.get("table_offset") != f"0x{eloc['str_tbl']:06X}"
-            or mloc.get("added_keys") != [f"0x{k:04X}" for k in sorted(expected_tr)]
+            or mloc.get("added_keys") != [f"0x{k:04X}" for k in sorted(overridden_stock_keys | set(expected_tr))]
         ):
             ok = False
             details.append(f"FAIL: Locale {code} manifest metadata mismatch: {mloc}")
@@ -5396,15 +5446,15 @@ def audit_i18n_resources(
                 ok = loc_ok = False
                 details.append(f"FAIL: Locale {code} Str 0x{sid:04X} contains banned chars {bad_ch} in {text!r}")
                 continue
-            missing_4f = [
+            missing_5f = [
                 f"{fname}:{miss}"
-                for fname, fobj in (("Espy10B", f10), ("Espy9B", f9), ("Chicago12", f12), ("Pixo7B", f7b))
+                for fname, fobj in (("Espy10B", f10), ("Espy9B", f9), ("Chicago12", f12), ("Pixo7B", f7b), ("Pixo6", f6))
                 for _, miss in (fobj.measure(text),)
                 if miss
             ]
-            if missing_4f:
+            if missing_5f:
                 ok = loc_ok = False
-                details.append(f"FAIL: Locale {code} Str 0x{sid:04X} missing glyphs {missing_4f} in {text!r}")
+                details.append(f"FAIL: Locale {code} Str 0x{sid:04X} missing glyphs {missing_5f} in {text!r}")
                 continue
 
             font = f12 if sid in chicago_130_keys else (f9 if sid == 0x6170 else f10)
@@ -5589,7 +5639,7 @@ def audit_i18n_resources(
         if loc_ok:
             details.append(
                 f"PASS: Locale {code} verified ({len(eloc['entries'])} Str entries at 0x{eloc['str_tbl']:06X}, "
-                f"{len(expected_tr)} active-feature translations, 0 missing glyphs across 4 fonts, {checked_widths} pixel-width checks <= budget)."
+                f"{len(expected_tr)} active-feature translations, 0 missing glyphs across 5 fonts, {checked_widths} pixel-width checks <= budget)."
             )
 
     if "skip_guard" in feat_set:
@@ -5671,9 +5721,9 @@ def audit_i18n_resources(
         if bad_legacy:
             sg_ok = False
             details.append(f"FAIL: pre-existing esES translations altered: {bad_legacy}")
-        if len(untouched_codes) != 14:
+        if len(untouched_codes) != 13:
             sg_ok = False
-            details.append(f"FAIL: expected 14 untouched non-configured locales, found {len(untouched_codes)}")
+            details.append(f"FAIL: expected 13 untouched non-configured locales, found {len(untouched_codes)}")
         if sg_ok:
             details.append(
                 f"PASS: skip_guard i18n verified (MAIN 0x6178..0x617E; esES 0x6178='Retroceso', 0x6179='Avance', "
@@ -10970,8 +11020,11 @@ def emulate_i18n_behavior(
     rf_de = make_rf(locales["deDE"]["root"], locales["deDE"]["size"])
     rf_fr = make_rf(locales["frFR"]["root"], locales["frFR"]["size"])
     rf_it = make_rf(locales["itIT"]["root"], locales["itIT"]["size"])
+    rf_fi = make_rf(locales["fiFI"]["root"], locales["fiFI"]["size"])
     rf_nl = make_rf(locales["nlNL"]["root"], locales["nlNL"]["size"])
     rf_configured = {"esES": rf_es, "deDE": rf_de, "frFR": rf_fr, "itIT": rf_it}
+    if "i18n" in feat_set:
+        rf_configured["fiFI"] = rf_fi
 
     for key, exp_utf8 in (
         (0xFFFFFFBF, b"Settings"),
@@ -10983,12 +11036,17 @@ def emulate_i18n_behavior(
             f"MAIN 0x077338(0x{key:X}) mismatch: ptr=0x{ptr:X}, sz={sz}"
         )
 
-    for lcode, rf_loc, stock_pairs in (
+    loc_stock_cases = [
         ("esES", rf_es, ((0xFFFFFFBF, b"Ajustes"), (0x000027A1, "S\u00ed".encode("utf-8")), (0x000027A2, b"No"))),
         ("deDE", rf_de, ((0xFFFFFFBF, b"Einstellungen"), (0x000027A1, b"Ein"), (0x000027A2, b"Aus"))),
         ("frFR", rf_fr, ((0xFFFFFFBF, "R\u00e9glages".encode("utf-8")), (0x000027A1, b"Oui"), (0x000027A2, b"Non"))),
         ("itIT", rf_it, ((0xFFFFFFBF, b"Impostazioni"), (0x000027A1, "S\u00ec".encode("utf-8")), (0x000027A2, b"Disattivato"))),
-    ):
+    ]
+    if "i18n" in feat_set:
+        loc_stock_cases.append(
+            ("fiFI", rf_fi, ((0xFFFFFFBF, "Defini\u00e7\u00f5es".encode("utf-8")), (0x000027A1, b"Sim"), (0x000027A2, "N\u00e3o".encode("utf-8"))))
+        )
+    for lcode, rf_loc, stock_pairs in loc_stock_cases:
         for key, exp_utf8 in stock_pairs:
             ptr, sz = native_str_lookup(rf_loc, key)
             assert ptr != 0 and sz == len(exp_utf8) + 1 and read_cstr(emu, ptr) == exp_utf8, (
@@ -11024,8 +11082,8 @@ def emulate_i18n_behavior(
                     loc_checked += 1
 
     details.append(
-        f"PASS: ARMv4TEmu i18n Test 1 (native 0x077338: MAIN/esES/deDE/frFR/itIT/nlNL stock + "
-        f"{loc_checked} active locale keys across 4 languages + nlNL misses for MAIN fallback)."
+        f"PASS: ARMv4TEmu i18n Test 1 (native 0x077338: MAIN/esES/deDE/frFR/itIT/fiFI/nlNL stock + "
+        f"{loc_checked} active locale keys across {len(rf_configured)} languages + nlNL misses for MAIN fallback)."
     )
 
     if "i18n" not in feat_set:
@@ -33543,7 +33601,7 @@ def verify_settings_submenus_rom_strict(
     target_name: str = "mini2g",
     manifest: dict | None = None,
 ) -> tuple[bool, list[str]]:
-    """StrictARMv4TEmu SM-ROM-1..2 proofs across 5 locales & un-stubbed ScriptVM drill-down (2G/1G)."""
+    """StrictARMv4TEmu SM-ROM-1..2 proofs across 6 locales & un-stubbed ScriptVM drill-down (2G/1G)."""
     feat_set = set(features)
     if "settings_submenus" not in feat_set:
         return True, [f"PASS: SM-ROM ({target_name}) disabled — settings_submenus absent."]
@@ -33715,7 +33773,7 @@ def verify_settings_submenus_rom_strict(
             "prefs": prefs,
         }
 
-    # SM-ROM-1: Un-stubbed MenuItem::ctor + get_left_text / get_right_text / get_right_bmap + Settings::get_property across all 5 locales
+    # SM-ROM-1: Un-stubbed MenuItem::ctor + get_left_text / get_right_text / get_right_bmap + Settings::get_property across all 6 locales
     try:
         emu, env = _boot_sm_emu()
         _call = env["call"]
@@ -33735,7 +33793,7 @@ def verify_settings_submenus_rom_strict(
         f10 = PixoFont(enhanced_osos, *font_addrs)
         rprovs: list[tuple[str, int]] = [("MAIN", env["rprov"])]
         if "i18n" in feat_set:
-            for lcode in ("esES", "deDE", "frFR", "itIT"):
+            for lcode in ("esES", "deDE", "frFR", "itIT", "fiFI"):
                 linfo = locs[lcode]
                 lmnt = _call(A["rsrc_mount_obj"], 0, linfo["root"], linfo["size"])
                 lfile = _call(A["rsrc_file_ctor"], 0, lmnt)
@@ -33749,6 +33807,7 @@ def verify_settings_submenus_rom_strict(
             "deDE": {0x6173: "Ton", 0x6174: "Anzeige", 0x6175: "Wiedergabe"},
             "frFR": {0x6173: "Son", 0x6174: "Affichage", 0x6175: "Lecture"},
             "itIT": {0x6173: "Suono", 0x6174: "Schermo", 0x6175: "Riproduzione"},
+            "fiFI": {0x6173: "Som", 0x6174: "Ecrã", 0x6175: "Reprodução"},
         }
         mi = emu.alloc(0x28)
         total_rows_checked = 0
@@ -33784,7 +33843,7 @@ def verify_settings_submenus_rom_strict(
                             wr, mr = f10.measure(rt)
                             assert not mr, f"{target_name}/{lcode} {lt!r} right {rt!r} missing glyphs: {mr}"
                             assert wl <= 114 and wr <= 114, f"{target_name}/{lcode} {lt!r} ({wl}) / {rt!r} ({wr}) > 114"
-                            if is_custom or lcode == "MAIN":
+                            if is_custom or lcode in ("MAIN", "fiFI"):
                                 assert wl + 6 + wr <= 114, f"{target_name}/{lcode} {lt!r}+{rt!r} width {wl}+6+{wr} > 114"
                         else:
                             assert wl <= 114, f"{target_name}/{lcode} {lt!r} width {wl} > 114"
@@ -34107,7 +34166,7 @@ def verify_settings_submenus_rom_strict(
             if len(feat_set) == 1:
                 assert int(sec_m["text"]) == 0 and int(sec_m["rodata"]) == 0 and int(sec_m["bss"]) == 0 and int(sec_m["elf_bytes"]) == 0
             elif feat_set == set(build_enhanced_141.DEFAULT_FEATURES.split(",")):
-                exp_txt = 135248 if target_name == "mini2g" else 135224
+                exp_txt = 135440 if target_name == "mini2g" else 135416
                 assert int(sec_m["text"]) == exp_txt and int(sec_m["rodata"]) == 8684 and int(sec_m["bss"]) == 33948
 
         assert 0 < max_excursion < 2560
@@ -34119,6 +34178,521 @@ def verify_settings_submenus_rom_strict(
     except (AssertionError, RuntimeError) as exc:
         ok = False
         details.append(f"FAIL: SM-ROM-2 ({target_name}): {exc}")
+
+    return ok, details
+
+
+def verify_portuguese_locale_rom_strict(
+    enhanced_osos: bytes,
+    elf_path: Path,
+    features: list[str],
+    target_name: str = "mini2g",
+    manifest: dict | None = None,
+) -> tuple[bool, list[str]]:
+    """StrictARMv4TEmu PT-1..4 proofs for 6th UI locale Portugues in slot [4] fiFI (2G/1G)."""
+    feat_set = set(features)
+    if "i18n" not in feat_set:
+        return True, [f"PASS: PT-ROM ({target_name}) disabled — i18n absent."]
+
+    import apply_patch as ap
+    import make_ipepatch as mk
+
+    ok = True
+    details: list[str] = []
+    syms = _load_elf_symbols(elf_path) if elf_path.exists() else {}
+
+    if target_name == "mini2g":
+        tgt = build_enhanced_141.TARGETS["mini2g"]
+        stock_osos_path = ROOT / "extracted" / "stock_osos.bin"
+        stock_ctr_path = ROOT / "baselines" / "stock_mdfw.bin"
+        stock_osos = stock_osos_path.read_bytes()
+        data_desc = 0x020738
+        cmp18_pcs = (0x086C74, 0x0A5418)
+        font_route_pc = 0x0D137C
+        west_font_tbl = 0x001B9D7C
+        tail_start = 0x33EC3C
+        font_specs = [
+            ("Espy10B", ESPY_10B_FONT),
+            ("Espy9B", ESPY_9B_FONT),
+            ("Chicago12", CHICAGO_12_FONT),
+            ("Pixo7B", PIXO_7B_FONT),
+            ("Pixo6", PIXO_6_FONT),
+        ]
+        A = {
+            "font_init": 0x01CF24, "svc_reg_init": 0x01CC90, "rsrc_mount": 0x04A618, "rsrc_mgr_init": 0x04A64C,
+            "os_syscall": 0x029674, "malloc": 0x0D254C, "free": 0x0D253C, "tls_get": 0x09A534,
+            "lock_9179c": 0x09179C, "unlock_91afc": 0x091AFC, "sem_9a21c": 0x09A21C, "sem_9a224": 0x09A224,
+            "rtos_2e158": 0x02E158, "rtos_3c40c": 0x03C40C, "lcd_begin": 0x038680, "lcd_end": 0x05E380,
+            "svc_get": 0x0623FC, "bmap_lookup": 0x0671F0, "vm_get": 0x06966C,
+            "rsrc_mount_obj": 0x0E21C4, "rsrc_file_ctor": 0x0E8E30, "rsrc_mgr_ctor": 0x0E3344, "set_rprov": 0x0C3ACC,
+            "MenuItem_ctor": 0x0E9DF0, "get_left_text": 0x073C80, "get_right_text": 0x06854C,
+            "settings_ctor": 0x0E7780, "settings_get": 0x06FEE0, "settings_set": 0x0C5230,
+            "prefs_dirty": 0x0992B0, "app_get": 0x06D27C, "app_global": 0x10419D18, "ui_global": 0x1041E7B4,
+            "audio_notify": 0x0DA658, "ui_refresh": 0x0D9478,
+            "Surf_base_init": 0x0E1F5C, "Surf_ext_init": 0x0885AC, "screen_surf_ptr": 0x103CDC68,
+            "graf_init": 0x0EEF50, "setup_ctx": 0x064644, "set_blit_mode": 0x0C4AA8,
+            "set_color": 0x0C3DA4, "apply_style": 0x0C3DAC, "fill_rect": 0x09F054,
+            "move_to": 0x0978A0, "draw_text_clip": 0x058C18, "measure_text": 0x0962A0,
+            "graf_destroy": 0x0F98A4, "utf8_count_cp": 0x152794,
+            "loc_str": 0x06F6A0, "home_mask": 0x068830, "loc_zero": 0x069B2C, "str_id_wrap": 0x073898,
+            "bmp_paint_slot": 0x0212C4, "bmp_vt": 0x021260,
+        }
+        pixo_main = {k: grp[2] for k, grp in pixo_directory(enhanced_osos).items()}
+        locs = pixo_locale_directory(enhanced_osos)
+        stock_locs = pixo_locale_directory(stock_osos)
+    elif target_name == "mini1g":
+        import verify_mini1g_m1b as m1b
+        import verify_mini1g_m3 as m3
+
+        tgt = build_enhanced_141.TARGETS["mini1g"]
+        stock_osos_path = ROOT / "baselines" / "mini1g" / "stock_mini1g_osos.bin"
+        stock_ctr_path = ROOT / "baselines" / "mini1g" / "3.1.4.1" / "Firmware-3.2.6.1"
+        stock_osos = stock_osos_path.read_bytes()
+        data_desc = 0x0202B8
+        cmp18_pcs = (0x086940, 0x0A50E4)
+        font_route_pc = 0x0D11E4
+        west_font_tbl = 0x001BA0AC
+        tail_start = tgt.text_base
+        font_specs = list(m3.MINI1G_FONTS.items())
+        A = {
+            "font_init": 0x01CAA4, "svc_reg_init": 0x01C810, "rsrc_mount": 0x04A1C0, "rsrc_mgr_init": 0x04A1F4,
+            "os_syscall": 0x0291F4, "malloc": 0x0D23B4, "free": 0x0D23A4, "tls_get": 0x09A200,
+            "lock_9179c": 0x091468, "unlock_91afc": 0x0917C8, "sem_9a21c": 0x099EE8, "sem_9a224": 0x099EF0,
+            "rtos_2e158": 0x02DCE0, "rtos_3c40c": 0x03BFB4, "lcd_begin": 0x038208, "lcd_end": 0x05E034,
+            "svc_get": 0x0620B0, "bmap_lookup": 0x066EA4, "vm_get": 0x069320,
+            "rsrc_mount_obj": 0x0E2064, "rsrc_file_ctor": 0x0E8CD0, "rsrc_mgr_ctor": 0x0E31E4, "set_rprov": 0x0C3934,
+            "MenuItem_ctor": 0x0E9C90, "get_left_text": 0x07394C, "get_right_text": 0x068200,
+            "settings_ctor": 0x0E7620, "settings_get": 0x06FBAC, "settings_set": 0x0C5098,
+            "prefs_dirty": 0x098F7C, "app_get": 0x06CF30, "app_global": 0x10419D48, "ui_global": 0x1041E7E4,
+            "audio_notify": 0x0DA4F8, "ui_refresh": 0x0D9318,
+            "Surf_base_init": 0x0E1DFC, "Surf_ext_init": 0x088278, "screen_surf_ptr": 0x103CDC98,
+            "graf_init": 0x0EEDF0, "setup_ctx": 0x0642F8, "set_blit_mode": 0x0C4910,
+            "set_color": 0x0C3C0C, "apply_style": 0x0C3C14, "fill_rect": 0x09ED20,
+            "move_to": 0x09756C, "draw_text_clip": 0x0588CC, "measure_text": 0x095F6C,
+            "graf_destroy": 0x0F9744, "utf8_count_cp": 0x152A64,
+            "loc_str": 0x06F36C, "home_mask": 0x0684E4, "loc_zero": 0x0697E0, "str_id_wrap": 0x073564,
+            "bmp_paint_slot": 0x020E44, "bmp_vt": 0x020DE0,
+        }
+        pixo_main = m1b._pixo_main_directory(enhanced_osos, tgt)
+        locs = m3._pixo_locale_directory_1g(enhanced_osos)
+        stock_locs = m3._pixo_locale_directory_1g(stock_osos)
+    else:
+        raise ValueError(f"Unsupported target_name: {target_name}")
+
+    def _loc_ldtm(image: bytes, root_addr: int) -> dict[int, bytes]:
+        data_base = root_addr + word(image, root_addr + 4)
+        gcnt = word(image, root_addr + 8)
+        for gi in range(gcnt):
+            hdr = root_addr + 12 + 16 * gi
+            if image[hdr : hdr + 4][::-1] == b"LDTm":
+                cnt = word(image, hdr + 4)
+                tbl = root_addr + word(image, hdr + 12)
+                return {
+                    key: image[data_base + roff : data_base + roff + sz]
+                    for key, roff, sz in struct.iter_unpack("<III", image[tbl : tbl + 12 * cnt])
+                }
+        return {}
+
+    def _loc_bytes(lcode: str, sid: int) -> bytes:
+        if lcode != "MAIN" and sid in locs[lcode]["entries"]:
+            off, sz = locs[lcode]["entries"][sid]
+        elif sid in pixo_main["Str "]:
+            off, sz = pixo_main["Str "][sid]
+        else:
+            raise AssertionError(f"Missing Str 0x{sid:X} in {lcode}")
+        return enhanced_osos[off : off + sz]
+
+    def _loc_str(lcode: str, sid: int) -> str:
+        return _loc_bytes(lcode, sid).rstrip(b"\x00").decode("utf-8")
+
+    # PT-1: 18-entry locale table integrity, cmp r4, #18, font routing (0x0D137C/0x0D11E4), Menu 0x2799[9], LDTm 0x80 & 59 ptBR reuse
+    try:
+        for off, span in (
+            (tgt.pixo_locale_4cc_off, 19 * 4),
+            (tgt.pixo_locale_sizes_off, 18 * 4),
+            (tgt.pixo_locale_roots_off, 20 * 4),
+        ):
+            assert enhanced_osos[off : off + span] == stock_osos[off : off + span], (
+                f"Locale table at 0x{off:06X} modified!"
+            )
+        slot4_4cc = enhanced_osos[tgt.pixo_locale_4cc_off + 16 : tgt.pixo_locale_4cc_off + 20][::-1]
+        assert slot4_4cc == b"fiFI" and locs["fiFI"]["index"] == 4
+        for pc in cmp18_pcs:
+            assert word(enhanced_osos, pc) == 0xE3540012, f"0x{pc:06X} != cmp r4, #18"
+        assert enhanced_osos[font_route_pc : font_route_pc + 144] == stock_osos[font_route_pc : font_route_pc + 144]
+
+        em_fr = StrictARMv4TEmu(enhanced_osos)
+        em_fr._get_page_for_write(0x103936F8 & ~0xFFF)
+        for test_4cc in (0x66694649, 0x65734553):  # fiFI, esES
+            em_fr.write32(0x103936F8, 0)
+            em_fr.reset_regs()
+            em_fr.regs[0] = test_4cc
+            em_fr.run(font_route_pc, max_steps=10_000)
+            assert em_fr.regs[0] == west_font_tbl and em_fr.read32(0x103936F8) == west_font_tbl, (
+                f"Font route 0x{test_4cc:08X} -> 0x{em_fr.regs[0]:08X} (expected 0x{west_font_tbl:08X})"
+            )
+
+        m2799_o, m2799_s = pixo_main["Menu"][0x2799]
+        m2799_r = build_enhanced_141.pixo_records(enhanced_osos[m2799_o : m2799_o + m2799_s])
+        assert len(m2799_r) == 14 and word(m2799_r[9], 20) == 0x27C6 and word(m2799_r[9], 24) == 0x27C6 and word(m2799_r[9], 32) == 0x27C6
+        exp_pt_b = "Portugu\u00eas\x00".encode("utf-8")
+        for lc in ("MAIN", "esES", "deDE", "frFR", "itIT", "fiFI"):
+            assert _loc_bytes(lc, 0x27C6) == exp_pt_b, f"{lc} Str 0x27C6 != Portugues"
+
+        ldtm_fifi = _loc_ldtm(enhanced_osos, locs["fiFI"]["root"])
+        ldtm_ptbr = _loc_ldtm(stock_osos, stock_locs["ptBR"]["root"])
+        assert 0x80 in ldtm_fifi and ldtm_fifi[0x80] == ldtm_ptbr.get(0x80), "Slot [4] LDTm 0x80 != stock [14] ptBR LDTm 0x80"
+        ptbr_entries = stock_locs["ptBR"]["entries"]
+        assert len(ptbr_entries) == 59, f"Expected 59 stock ptBR Str entries, got {len(ptbr_entries)}"
+        for sid, (poff, psz) in ptbr_entries.items():
+            assert _loc_bytes("fiFI", sid) == stock_osos[poff : poff + psz], (
+                f"fiFI Str 0x{sid:X} diverged from stock ptBR"
+            )
+        details.append(
+            f"PASS: PT-1 ({target_name}) 18-entry table + cmp r4,#18 untouched, StrictARMv4TEmu 0x{font_route_pc:06X}->0x{west_font_tbl:08X}, "
+            f"Menu 0x2799[9]='Português' (6 locales), LDTm 0x80 & 59/59 ptBR strings verbatim."
+        )
+    except (AssertionError, RuntimeError) as exc:
+        ok = False
+        details.append(f"FAIL: PT-1 ({target_name}): {exc}")
+
+    # PT-2: 0 missing glyphs across all 5/6 fonts (527 fiFI entries + 6 UI locales), <=114px menu/2-col Settings & 122<=132px Sprout dock
+    try:
+        fonts = {fname: PixoFont(stock_osos, *fa) for fname, fa in font_specs}
+        assert "Pixo6" in fonts
+        f10 = fonts["Espy10B"]
+
+        for sid in sorted(locs["fiFI"]["entries"]):
+            s_txt = _loc_str("fiFI", sid)
+            for fname, fobj in fonts.items():
+                _, miss = fobj.measure(s_txt)
+                assert not miss, f"fiFI Str 0x{sid:04X} ({s_txt!r}) missing in {fname}: {miss}"
+
+        tr_json = json.loads((PATCHES_DIR / "i18n" / "translations.json").read_text(encoding="utf-8"))
+        key_owners = {int(k, 16): v for k, v in tr_json["key_owners"].items()}
+        for lc in ("MAIN", "esES", "deDE", "frFR", "itIT", "fiFI"):
+            src_map = pixo_main["Str "] if lc == "MAIN" else locs[lc]["entries"]
+            for sid, (off, sz) in src_map.items():
+                if lc == "MAIN" and sid < 0x6100 and sid != 0x27C6:
+                    continue
+                if 0x6100 <= sid <= 0x61FF and sid in key_owners and key_owners[sid] not in feat_set:
+                    continue
+                txt = enhanced_osos[off : off + sz - 1].decode("utf-8")
+                for fname, fobj in fonts.items():
+                    _, miss = fobj.measure(txt)
+                    assert not miss, f"{lc} Str 0x{sid:04X} ({txt!r}) missing in {fname}: {miss}"
+
+        single_col_menus = [0x278D, 0x278F, 0x2799]
+        if "settings_submenus" in feat_set:
+            single_col_menus.extend((0x6173, 0x6174, 0x6175))
+        for mid in single_col_menus:
+            mo, ms = pixo_main["Menu"][mid]
+            for j, r in enumerate(build_enhanced_141.pixo_records(enhanced_osos[mo : mo + ms])):
+                if mid == 0x2799 and j >= 11:
+                    continue  # CJK rows use CJK bitmap fonts
+                w5 = word(r, 20)
+                if w5 in pixo_main["Str "] or w5 in locs["fiFI"]["entries"]:
+                    lbl = _loc_str("fiFI", w5)
+                    w, _ = f10.measure(lbl)
+                    assert w <= 114, f"fiFI Menu 0x{mid:04X}[{j}] ({lbl!r}) width {w} > 114"
+
+        on_off_w = max(f10.measure(_loc_str("fiFI", 0x27A1))[0], f10.measure(_loc_str("fiFI", 0x27A2))[0])
+        two_col_checks = 0
+        toggle_ids = (0x6147, 0x6148, 0x6149, 0x614A, 0x6150, 0x6168, 0x6169, 0x6183, 0x6184, 0x61B0, 0x61BA, 0x61BB)
+        for tid in toggle_ids:
+            if key_owners.get(tid) in feat_set:
+                w = f10.measure(_loc_str("fiFI", tid))[0]
+                assert w + 6 + on_off_w <= 114, f"fiFI toggle 0x{tid:04X} ({w}+6+{on_off_w}) > 114"
+                two_col_checks += 1
+        two_col_pairs = [
+            ("hold_menu", 0x610B, (0x610C, 0x610D)),
+            ("album_view", 0x61BE, (0x618C, 0x618D)),
+            ("menu_scroll", 0x61BF, (0x61C1, 0x61C2, 0x618E, 0x618F, 0x27A2)),
+            ("jack_resume", 0x61D4, (0x61D5, 0x61D6, 0x27A2)),
+            ("artist_chrono", 0x61F0, (0x61F1, 0x61F2, 0x61FC)),
+            ("lyrics", 0x6169, (0x27A1, 0x27A2)),
+        ]
+        for owner_f, lid, rids in two_col_pairs:
+            if owner_f in feat_set:
+                lw = f10.measure(_loc_str("fiFI", lid))[0]
+                rw = max(f10.measure(_loc_str("fiFI", rid))[0] for rid in rids)
+                assert lw + 6 + rw <= 114, f"fiFI 2-col 0x{lid:04X} ({lw}+6+{rw}) > 114"
+                two_col_checks += 1
+
+        if "search" in feat_set:
+            w_clr = max(24, f10.measure(_loc_str("fiFI", 0x6127))[0] + 6)
+            w_done = max(24, f10.measure(_loc_str("fiFI", 0x6128))[0] + 6)
+            dock_w = 6 * 11 + (1 + w_clr) + (1 + w_done)
+            assert w_clr == 30 and w_done == 24 and dock_w <= 132, (
+                f"fiFI Sprout dock w_clr={w_clr} w_done={w_done} dock_w={dock_w} > 132"
+            )
+
+        details.append(
+            f"PASS: PT-2 ({target_name}) 0 missing glyphs across {len(fonts)} fonts ({len(locs['fiFI']['entries'])} fiFI entries + 6 locales), "
+            f"menu <=114px, {two_col_checks} fiFI 2-col Settings <=114px & Sprout dock 122<=132px."
+        )
+    except (AssertionError, RuntimeError) as exc:
+        ok = False
+        details.append(f"FAIL: PT-2 ({target_name}): {exc}")
+
+    # PT-3: Un-stubbed StrictARMv4TEmu switch to slot [4] fiFI (MenuItem::ctor + Settings::get/set_property + Search 0x6129 dock render)
+    try:
+        emu = StrictARMv4TEmu(enhanced_osos)
+        for k in range(11):
+            src, d_dst, d_len, z_len, _ = struct.unpack_from("<5I", enhanced_osos, data_desc + 20 * k)
+            d_src = src & 0xFFFFFF
+            if d_len > 0:
+                emu.write_bytes(d_dst, enhanced_osos[d_src : d_src + d_len])
+            if z_len > 0:
+                for pg in range((d_dst + d_len) & ~0xFFF, (d_dst + d_len + z_len + 0xFFF) & ~0xFFF, 0x1000):
+                    emu._get_page_for_write(pg)
+        for addr in syms.values():
+            if 0x14500000 <= addr < 0x14600000:
+                for pg in range(addr & ~0xFFF, (addr + 0x2000 + 0xFFF) & ~0xFFF, 0x1000):
+                    emu._get_page_for_write(pg)
+
+        heap = {"ptr": 0x18100000}
+        tls_blk = emu.alloc(0x100)
+
+        def _malloc(e: ARMv4TEmu) -> None:
+            sz = max(4, (e.regs[0] + 15) & ~15)
+            addr = heap["ptr"]
+            heap["ptr"] += sz
+            for pg in range(addr & ~0xFFF, (addr + sz + 0xFFF) & ~0xFFF, 0x1000):
+                e._get_page_for_write(pg)
+            e.regs[0] = addr
+
+        emu.stubs[A["malloc"]] = _malloc
+        emu.stubs[A["free"]] = lambda e: None
+        emu.stubs[A["tls_get"]] = lambda e: setattr(e, "regs", [tls_blk] + e.regs[1:])
+        for rk in ("lock_9179c", "unlock_91afc", "sem_9a21c", "sem_9a224", "rtos_2e158", "rtos_3c40c"):
+            emu.stubs[A[rk]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+        emu.stubs[A["os_syscall"]] = lambda e: (
+            e.write32(e.regs[0] + 4, 0) if (e.regs[0] and e.read32(e.regs[0]) == 13) else None,
+            setattr(e, "regs", [0] + e.regs[1:]),
+        )[1]
+        emu.stubs[A["lcd_begin"]] = lambda e: None
+        emu.stubs[A["lcd_end"]] = lambda e: None
+
+        app = emu.alloc(0xC00)
+        ui = emu.alloc(0x2000)
+        query = emu.alloc(0xB00)
+        prefs = emu.alloc(0xC00)
+        emu.write32(A["app_global"], app)
+        emu.write32(A["ui_global"], ui)
+        emu.write32(app + 0x18, ui)
+        emu.write32(app + 0x124, prefs)
+        emu.write32(ui + 0x1C, query)
+        emu.write32(query + 0x00, prefs)
+        emu.stubs[A["app_get"]] = lambda e: setattr(e, "regs", [app] + e.regs[1:])
+        emu.stubs[A["vm_get"]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+        emu.stubs[A["prefs_dirty"]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+        emu.stubs[A["audio_notify"]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+        emu.stubs[A["ui_refresh"]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+
+        tls_ctx = emu.alloc(0x80)
+        emu.write32(tls_blk + 12, tls_ctx)
+
+        def _call(pc: int, r0: int = 0, r1: int = 0, r2: int = 0, r3: int = 0, max_steps: int = 600_000) -> int:
+            emu.reset_regs()
+            emu.regs[0] = r0
+            emu.regs[1] = r1
+            emu.regs[2] = r2
+            emu.regs[3] = r3
+            emu.run(pc, max_steps=max_steps)
+            return emu.regs[0]
+
+        def _read_cstr(addr: int) -> str | None:
+            if addr == 0:
+                return None
+            out = bytearray()
+            for i in range(256):
+                b = emu.read8(addr + i)
+                if b == 0:
+                    return out.decode("utf-8")
+                out.append(b)
+            raise AssertionError(f"Unterminated string at 0x{addr:08X}")
+
+        _call(A["svc_reg_init"])
+        _call(A["font_init"])
+        _call(A["rsrc_mount"])
+        _call(A["rsrc_mgr_init"])
+        rfile_main = _call(A["svc_get"], 8)
+
+        s_obj = _call(A["settings_ctor"], 0, 0)
+        assert s_obj != 0
+        emu.write32(s_obj + 0x58, query)
+        if "hold_menu" in feat_set and "hm_sync_prefs" in syms:
+            _call(syms["hm_sync_prefs"], s_obj)
+
+        # Switch un-stubbed rprov to slot [4] fiFI (Portugues)
+        linfo = locs["fiFI"]
+        lmnt = _call(A["rsrc_mount_obj"], 0, linfo["root"], linfo["size"])
+        lfile = _call(A["rsrc_file_ctor"], 0, lmnt)
+        emu.write32(lfile + 16, rfile_main)
+        lmgr = _call(A["rsrc_mgr_ctor"], 0, lfile)
+        _call(A["set_rprov"], lmgr)
+
+        mi = emu.alloc(0x28)
+        m2799_o, _ = pixo_main["Menu"][0x2799]
+        assert _call(A["MenuItem_ctor"], mi, lmgr, m2799_o + 4 + 9 * 40 + 4) == mi
+        assert _read_cstr(_call(A["get_left_text"], mi)) == "Portugu\u00eas"
+
+        def _find_rec(mid: int, w8_val: int) -> int:
+            mo, ms = pixo_main["Menu"][mid]
+            for j in range(struct.unpack_from("<I", enhanced_osos, mo)[0]):
+                roff = mo + 4 + j * 40
+                if word(enhanced_osos, roff + 32) == w8_val:
+                    return roff
+            raise AssertionError(f"Missing w8=0x{w8_val:04X} in Menu 0x{mid:04X}")
+
+        if "settings_submenus" in feat_set:
+            for sid, exp_lbl in ((0x6173, "Som"), (0x6174, "Ecr\u00e3"), (0x6175, "Reprodu\u00e7\u00e3o")):
+                roff = _find_rec(0x278D, sid)
+                assert _call(A["MenuItem_ctor"], mi, lmgr, roff + 4) == mi
+                assert _read_cstr(_call(A["get_left_text"], mi)) == exp_lbl
+
+        val_buf = emu.alloc(4)
+        out_buf = emu.alloc(4)
+        TAG_PRID, TAG_STR = 0x70724944, 0x53747220
+
+        if "lyrics" in feat_set:
+            lyr_mid = 0x6174 if "settings_submenus" in feat_set else 0x278D
+            roff = _find_rec(lyr_mid, 0x6169)
+            assert _call(A["MenuItem_ctor"], mi, lmgr, roff + 4) == mi
+            assert _read_cstr(_call(A["get_left_text"], mi)) == "Letras"
+            for vid, exp_r in ((0x27A1, "Sim"), (0x27A2, "N\u00e3o")):
+                emu.write16(val_buf, vid)
+                assert _call(A["settings_set"], s_obj, TAG_PRID, 0x6169, val_buf) == 1
+                assert _call(A["settings_get"], s_obj, TAG_STR, 0x6169, out_buf) == 1
+                assert _read_cstr(emu.read32(out_buf)) == exp_r
+                assert _read_cstr(_call(A["get_right_text"], mi)) == exp_r
+
+        if "hold_menu" in feat_set:
+            roff = _find_rec(0x278F, 0x610B)
+            assert _call(A["MenuItem_ctor"], mi, lmgr, roff + 4) == mi
+            assert _read_cstr(_call(A["get_left_text"], mi)) == "Manter Menu"
+            for vid, exp_r in ((0x610C, "In\u00edcio"), (0x610D, "Luz")):
+                emu.write16(val_buf, vid)
+                assert _call(A["settings_set"], s_obj, TAG_PRID, 0x610B, val_buf) == 1
+                assert _call(A["settings_get"], s_obj, TAG_STR, 0x610B, out_buf) == 1
+                assert _read_cstr(emu.read32(out_buf)) == exp_r
+                assert _read_cstr(_call(A["get_right_text"], mi)) == exp_r
+
+        if "search" in feat_set and "g_search" in syms:
+            g_search = syms["g_search"]
+            stride = 36
+            fb_ptr = emu.alloc(stride * 110, fill=0)
+            screen_surf = emu.alloc(0xC0)
+            rect_0 = emu.alloc(16)
+            for idx, v in enumerate((0, 0, 110, 138)):
+                emu.write32(rect_0 + 4 * idx, v)
+            _call(A["Surf_base_init"], screen_surf)
+            sp0 = emu.regs[13]
+            emu.reset_regs()
+            emu.regs[0], emu.regs[1], emu.regs[2], emu.regs[3] = screen_surf, rect_0, fb_ptr, stride
+            emu.regs[13] = sp0 - 12
+            emu.write32(emu.regs[13] + 0, 2); emu.write32(emu.regs[13] + 4, 0); emu.write32(emu.regs[13] + 8, 0)
+            emu.run(A["Surf_ext_init"], max_steps=100_000)
+            emu.regs[13] = sp0
+            emu.write32(A["screen_surf_ptr"], screen_surf)
+
+            win_obj = emu.alloc(0xC0); win_vt = emu.alloc(0x80); ret_win = 0x17E03000
+            emu.stubs[ret_win] = lambda e: setattr(e, "regs", [win_obj] + e.regs[1:])
+            emu.write32(win_obj + 0x00, win_vt); emu.write32(win_vt + 0x50, (ret_win - win_vt) & 0xFFFFFFFF)
+            emu.write8(win_obj + 0xA4, 1)
+            for k, v in enumerate((0, 0, 110, 138)):
+                emu.write32(win_obj + 0x90 + 4 * k, v)
+            view_srch = emu.alloc(0x140)
+            emu.write32(view_srch + 0x00, A["bmp_vt"]); emu.write32(view_srch + 0x10, win_obj)
+            emu.write32(view_srch + 0x14, lmgr); emu.write32(view_srch + 0x1C, 0x6129)
+            emu.write32(view_srch + 0x20, 0x00000800)
+            for k, v in enumerate((19, 0, 110, 138)):
+                emu.write32(view_srch + 0x58 + 4 * k, v)
+            paint_target = (A["bmp_vt"] + emu._s32(word(enhanced_osos, A["bmp_paint_slot"]))) & 0xFFFFFFFF
+
+            emu.write_bytes(g_search, b"\x00" * 976)
+            emu.write8(g_search + 0x33D, 0); emu.write8(g_search + 0x33E, 1); emu.write8(g_search + 0x341, 30)
+            for sel_b in (36, 37):
+                emu.write8(g_search + 0x340, sel_b)
+                emu.write_bytes(fb_ptr, b"\x00" * (stride * 110))
+                _call(paint_target, view_srch, max_steps=1_800_000)
+                assert emu.read8(g_search + 0x346) == 30 and emu.read8(g_search + 0x347) == 24, (
+                    f"fiFI btn widths clr={emu.read8(g_search+0x346)} done={emu.read8(g_search+0x347)}"
+                )
+                assert emu.read8(g_search + 0x341) == 30, f"fiFI dock_win={emu.read8(g_search+0x341)} != 30"
+                px = _fb_2bpp_pixels(emu, fb_ptr)
+                exp_w = 30 if sel_b == 36 else 24
+                unsel_bx, unsel_bw = (101, 24) if sel_b == 36 else (70, 30)
+                sel_bx = 70 if sel_b == 36 else 101
+                white_ink = sum(1 for y in range(19 + 72, 19 + 85) for x in range(sel_bx + 1, sel_bx + exp_w - 1) if px[y][x] == 0)
+                blk_px = sum(1 for y in range(19 + 70, 19 + 87) for x in range(sel_bx, sel_bx + exp_w) if px[y][x] == 3)
+                assert white_ink >= 15 and blk_px >= exp_w * 12, f"sel={sel_b} white_ink={white_ink} blk_px={blk_px}"
+                assert all(px[19 + 70][x] == 2 and px[19 + 86][x] == 2 for x in range(unsel_bx, unsel_bx + unsel_bw))
+                bad_fill = sum(1 for y in range(19 + 71, 19 + 86) for x in range(unsel_bx + 1, unsel_bx + unsel_bw - 1) if px[y][x] in (1, 2))
+                unsel_ink = sum(1 for y in range(19 + 71, 19 + 86) for x in range(unsel_bx + 1, unsel_bx + unsel_bw - 1) if px[y][x] == 3)
+                assert bad_fill == 0 and unsel_ink >= 18, f"unsel={sel_b} bad_fill={bad_fill} ink={unsel_ink}"
+
+        details.append(
+            f"PASS: PT-3 ({target_name}) un-stubbed StrictARMv4TEmu slot [4] fiFI (Menu 0x2799[9]='Português', "
+            f"Som/Ecrã/Reprodução, Letras Sim/Não, Manter Menu Início/Luz, & Search dock 'limp'=30/'OK'=24)."
+        )
+    except (AssertionError, RuntimeError) as exc:
+        ok = False
+        details.append(f"FAIL: PT-3 ({target_name}): {exc}")
+
+    # PT-4: Data-only .ipepatch export (0 stock spans >=64B vs 2G & 1G) + full stock->built round-trip
+    try:
+        if "album_view" in feat_set:
+            if target_name == "mini2g":
+                album_osos = build_enhanced_141.apply_album_view_to_osos(stock_osos)
+                stock_1g_bytes = (ROOT / "baselines" / "mini1g" / "stock_mini1g_osos.bin").read_bytes()
+                stocks_chk = (("mini2g", stock_osos, mk.TAIL_START), ("mini1g", stock_1g_bytes, mk.TAIL_START_1G))
+            else:
+                album_osos = mk.derive_1g_album_osos(stock_osos, enhanced_osos)
+                stock_2g_bytes = (ROOT / "extracted" / "stock_osos.bin").read_bytes()
+                stocks_chk = (("mini2g", stock_2g_bytes, mk.TAIL_START), ("mini1g", stock_osos, mk.TAIL_START_1G))
+
+            ops, blob, hunks, _ = mk.build(stock_osos, album_osos, enhanced_osos, tail_start=tail_start)
+            for rname, sbytes, lim in stocks_chk:
+                bad = mk.audit(blob, sbytes, limit=lim)
+                assert bad == 0, f"{rname} stock span >=64B leaked: {bad}"
+
+            enh_sha = hashlib.sha256(enhanced_osos).hexdigest()
+            meta = {
+                "target": target_name,
+                "src_len": len(stock_osos),
+                "dst_len": len(enhanced_osos),
+                "stock_osos_sha256": hashlib.sha256(stock_osos).hexdigest(),
+                "album_osos_sha256": hashlib.sha256(album_osos).hexdigest(),
+                "dst_osos_sha256": enh_sha,
+                "blob_sha256": hashlib.sha256(blob).hexdigest(),
+                "blob_len": len(blob),
+                "ops": ops,
+                "experimental": (target_name == "mini1g"),
+            }
+            rt_osos, rt_k_osos = ap.patch_bytes(meta, blob, stock_osos)
+            assert rt_k_osos == "raw_osos" and hashlib.sha256(rt_osos).hexdigest() == enh_sha
+
+            stock_ctr = stock_ctr_path.read_bytes()
+            rt_ctr, rt_k_ctr = ap.patch_bytes(meta, blob, stock_ctr)
+            rt_osos_len = ap.struct.unpack_from("<I", rt_ctr, 0x4200 + 16)[0]
+            assert hashlib.sha256(rt_ctr[0x4600 : 0x4600 + rt_osos_len]).hexdigest() == enh_sha
+            if manifest is not None and manifest.get("output"):
+                out_path = _resolve_manifest_path(manifest["output"])
+                if out_path.exists() and _resolve_manifest_path(manifest["input"]) == stock_ctr_path:
+                    assert hashlib.sha256(rt_ctr).hexdigest() == hashlib.sha256(out_path.read_bytes()).hexdigest(), (
+                        f"PT-4 container SHA-256 mismatch vs {out_path}"
+                    )
+            details.append(
+                f"PASS: PT-4 ({target_name}) data-only .ipepatch dry-run ({len(ops)} ops, {len(hunks)} hunks, {len(blob)}B, "
+                f"0 >=64B stock spans on 2G/1G, {rt_k_ctr} SHA-256 round-trip exact)."
+            )
+        else:
+            details.append(f"PASS: PT-4 ({target_name}) skipped container delta check — album_view absent.")
+    except (AssertionError, RuntimeError, ValueError) as exc:
+        ok = False
+        details.append(f"FAIL: PT-4 ({target_name}): {exc}")
 
     return ok, details
 
@@ -34304,6 +34878,7 @@ def run_verification(
                 + (1792 if "lyrics" in feat_set else 0)
                 + (2592 if "search" in feat_set else 0)
                 + (1676 if "settings_submenus" in feat_set else 0)
+                + (14328 if "i18n" in feat_set else 0)
             )
             n_feat_label = f"{len(feat_set)}-feature"
             if res_tail != exp_full_tail:
@@ -34597,6 +35172,9 @@ def run_verification(
     sm_rom_ok, sm_rom_details = verify_settings_submenus_rom_strict(
         enhanced_osos, elf_path, manifest["features"], target_name="mini2g", manifest=manifest
     )
+    pt_rom_ok, pt_rom_details = verify_portuguese_locale_rom_strict(
+        enhanced_osos, elf_path, manifest["features"], target_name="mini2g", manifest=manifest
+    )
     import verify_mini2g_audio
     elf_dis_full = subprocess.run(
         ["arm-none-eabi-objdump", "-d", str(elf_path)],
@@ -34612,7 +35190,7 @@ def run_verification(
         and pn_emu_ok and qa_emu_ok and ba_emu_ok and hb_emu_ok and se_emu_ok
         and mr_emu_ok and jr_emu_ok and nm_emu_ok and ht_emu_ok and ac_emu_ok
         and bb_emu_ok and un_emu_ok and skp_emu_ok and ss_emu_ok and ia_emu_ok
-        and qs_emu_ok and gp_emu_ok and hm_emu_ok and pa_emu_ok and bt_emu_ok and do_emu_ok and sw_emu_ok and sw_rom_ok and p32d_rom_ok and sl_emu_ok and sl_rom_ok and ly_rom_ok and sr_rom_ok and sm_rom_ok and m2g_ok
+        and qs_emu_ok and gp_emu_ok and hm_emu_ok and pa_emu_ok and bt_emu_ok and do_emu_ok and sw_emu_ok and sw_rom_ok and p32d_rom_ok and sl_emu_ok and sl_rom_ok and ly_rom_ok and sr_rom_ok and sm_rom_ok and pt_rom_ok and m2g_ok
     )
     emu_details.extend(ma_emu_details)
     emu_details.extend(i18n_emu_details)
@@ -34647,6 +35225,7 @@ def run_verification(
     emu_details.extend(ly_rom_details)
     emu_details.extend(sr_rom_details)
     emu_details.extend(sm_rom_details)
+    emu_details.extend(pt_rom_details)
     emu_details.extend(m2g_details)
 
     write_report(

@@ -39,6 +39,7 @@ from verify_build_141 import (  # noqa: E402
     _load_elf_symbols,
     resolve_pixo_138x91_geometry,
     verify_lyrics_rom_strict,
+    verify_portuguese_locale_rom_strict,
     verify_screen_lock_rom_strict,
     verify_search_rom_strict,
     verify_settings_submenus_rom_strict,
@@ -223,11 +224,11 @@ def suite_m3_0_static_audit(
     )
 
     if full_40:
-        assert int(manifest["sections"]["text"]) == 135224
+        assert int(manifest["sections"]["text"]) == 135416
         assert int(manifest["sections"]["rodata"]) == 8684
-        assert int(manifest["sections"]["resource_tail"]) == 128700
+        assert int(manifest["sections"]["resource_tail"]) == 143028
         assert int(manifest["new_osos_len"]) == len(enhanced_osos) <= tgt.text_limit
-        assert int(manifest["remaining_tail_bytes"]) > 58 * 1024
+        assert int(manifest["remaining_tail_bytes"]) > 40 * 1024
         assert heap_start == 0x10538850, f"Unexpected heap_floor 0x{heap_start:08X}"
         assert heap_size > 26 * 1024 * 1024
     assert enhanced_osos[-4:] == b141.END_MARKER and len(enhanced_osos) % 4 == 0
@@ -533,20 +534,31 @@ def suite_m3_1_pixo_i18n_and_parity(
     # 2. Reserved-ID leak & UTF-8 integrity across MAIN Str
     data = json.loads((b141.PATCHES_DIR / "i18n" / "translations.json").read_text(encoding="utf-8"))
     ext_main = data["externalized_main"]
+    main_overrides = data.get("main_overrides", {})
     key_owners = {int(k, 16): v for k, v in data["key_owners"].items()}
     auto_rules = {int(k, 16): v for k, v in data["auto_derive_from_locale"].items()}
+    stock_locale_swaps = data.get("stock_locale_swaps", {})
     configured_locales = data["locales"]
 
+    active_main_overrides = {
+        int(k, 16): spec["text"].encode("utf-8") + b"\x00"
+        for k, spec in main_overrides.items()
+        if spec["feature"] in feat_set
+    }
     for sid, (off, sz) in main_s["Str "].items():
-        assert main_e["Str "][sid] == (off, sz)
-        assert enhanced_osos[off : off + sz] == stock_1g[off : off + sz]
+        if sid in active_main_overrides:
+            moff, msz = main_e["Str "][sid]
+            assert enhanced_osos[moff : moff + msz] == active_main_overrides[sid], f"MAIN Str 0x{sid:X} override mismatch"
+        else:
+            assert main_e["Str "][sid] == (off, sz)
+            assert enhanced_osos[off : off + sz] == stock_1g[off : off + sz]
 
     for sid, (off, sz) in main_e["Str "].items():
         raw = enhanced_osos[off : off + sz]
         assert raw.endswith(b"\x00"), f"MAIN Str 0x{sid:X} missing NUL"
         raw[:-1].decode("utf-8")
 
-    # 3. 5-Locale i18n verification + 14 untouched locales isolation
+    # 3. 5-Locale i18n verification + 13 untouched locales isolation
     if "i18n" not in feat_set:
         for sid in (0x6170, 0x6171, 0x6172):
             assert sid not in main_e["Str "]
@@ -564,7 +576,7 @@ def suite_m3_1_pixo_i18n_and_parity(
                 assert sid not in main_e["Str "]
 
         untouched = sorted(c for c in loc_s if c not in configured_locales)
-        assert len(untouched) == 14 and "nlNL" in untouched
+        assert len(untouched) == 13 and "nlNL" in untouched
         for code in untouched:
             sloc = loc_s[code]
             eloc = loc_e[code]
@@ -578,6 +590,7 @@ def suite_m3_1_pixo_i18n_and_parity(
         f9 = PixoFont(stock_1g, *MINI1G_FONTS["Espy9"])
         f12 = PixoFont(stock_1g, *MINI1G_FONTS["Chicago12"])
         f7b = PixoFont(stock_1g, *MINI1G_FONTS["Pixo7B"])
+        f6 = PixoFont(stock_1g, *MINI1G_FONTS["Pixo6"])
 
         banned_chars = ("\u2019", "\u0153", "\u0152", "\u0178")
         non_marquee_114_keys = {
@@ -594,14 +607,46 @@ def suite_m3_1_pixo_i18n_and_parity(
         for code, explicit_map in configured_locales.items():
             sloc = loc_s[code]
             eloc = loc_e[code]
+            swap_spec = stock_locale_swaps.get(code)
+            expected_stock: dict[int, bytes] = {}
+            if swap_spec is not None:
+                reuse_entries = loc_s[swap_spec["reuse_locale"]]["entries"]
+                swap_overrides = {
+                    int(k, 16): v.encode("utf-8") + b"\x00"
+                    for k, v in swap_spec.get("overrides", {}).items()
+                }
+                for sid, (soff, ssz) in sloc["entries"].items():
+                    orig_raw = stock_1g[soff : soff + ssz]
+                    if sid in swap_overrides:
+                        new_raw = swap_overrides[sid]
+                    elif sid in reuse_entries:
+                        roff, rsz = reuse_entries[sid]
+                        new_raw = stock_1g[roff : roff + rsz]
+                    else:
+                        new_raw = orig_raw
+                    expected_stock[sid] = new_raw
+                    assert sid in eloc["entries"], f"{code} dropped stock Str 0x{sid:X}"
+                    eoff, esz = eloc["entries"][sid]
+                    assert enhanced_osos[eoff : eoff + esz] == new_raw, f"{code} swap Str 0x{sid:X} mismatch"
+                    if new_raw == orig_raw:
+                        assert eloc["rel_offs"][sid] == sloc["rel_offs"][sid]
+                    else:
+                        assert eoff % 4 == 0
+            else:
+                for sid, (soff, ssz) in sloc["entries"].items():
+                    orig_raw = stock_1g[soff : soff + ssz]
+                    expected_stock[sid] = orig_raw
+                    assert sid in eloc["entries"] and eloc["rel_offs"][sid] == sloc["rel_offs"][sid]
+                    eoff, esz = eloc["entries"][sid]
+                    assert enhanced_osos[eoff : eoff + esz] == orig_raw
+
             expected_tr: dict[int, str] = {}
             for sid, rule in auto_rules.items():
                 if rule["feature"] not in feat_set:
                     continue
                 src_id = int(rule["source_id"], 16)
-                if src_id in sloc["entries"]:
-                    soff, ssz = sloc["entries"][src_id]
-                    expected_tr[sid] = rule["prefix"] + stock_1g[soff : soff + ssz].rstrip(b"\x00").decode("utf-8")
+                if src_id in expected_stock:
+                    expected_tr[sid] = rule["prefix"] + expected_stock[src_id].rstrip(b"\x00").decode("utf-8")
             for khex, text in explicit_map.items():
                 sid = int(khex, 16)
                 if key_owners[sid] in feat_set:
@@ -610,7 +655,7 @@ def suite_m3_1_pixo_i18n_and_parity(
             extra_keys = set(eloc["entries"]) - set(sloc["entries"])
             assert extra_keys == set(expected_tr), f"Locale {code} custom keys mismatch"
             exp_loc_cnt = (
-                495
+                496
                 + (3 if "hold_menu" in feat_set else 0)
                 + (11 if "stopwatch" in feat_set else 0)
                 + (8 if "screen_lock" in feat_set else 0)
@@ -637,7 +682,7 @@ def suite_m3_1_pixo_i18n_and_parity(
             on_off_max = max(f10.measure(_loc_str(0x27A1))[0], f10.measure(_loc_str(0x27A2))[0])
             for sid, text in sorted(expected_tr.items()):
                 assert not any(ch in text for ch in banned_chars), f"{code} 0x{sid:04X} banned char in {text!r}"
-                for fname, fobj in (("Espy10B", f10), ("Espy9B", f9b), ("Espy9", f9), ("Chicago12", f12), ("Pixo7B", f7b)):
+                for fname, fobj in (("Espy10B", f10), ("Espy9B", f9b), ("Espy9", f9), ("Chicago12", f12), ("Pixo7B", f7b), ("Pixo6", f6)):
                     _, miss = fobj.measure(text)
                     assert not miss, f"{code} 0x{sid:04X} missing glyphs in {fname}: {miss}"
                 w10, _ = f10.measure(text)
@@ -662,7 +707,7 @@ def suite_m3_1_pixo_i18n_and_parity(
                     assert not miss7l and w7l <= 126, f"{code} 0x61FE Pixo7B w={w7l}>126 miss={miss7l}"
 
 
-        # Check all Settings Menu 0x278D (+ submenus 0x6173..0x6175) row labels <= 114 px across MAIN and all 4 locales
+        # Check all Settings Menu 0x278D (+ submenus 0x6173..0x6175) row labels <= 114 px across MAIN and all 5 locales
         sm_menus_chk = [0x278D] + ([m for m in (0x6173, 0x6174, 0x6175) if m in main_e["Menu"]] if "settings_submenus" in feat_set else [])
         for chk_mid in sm_menus_chk:
             m_chk_off, m_chk_sz = main_e["Menu"][chk_mid]
@@ -698,8 +743,8 @@ def suite_m3_1_pixo_i18n_and_parity(
 
     return True, [
         f"PASS [Suite M3-1]: ALBUM_VIEW_SPANS ({len(span_diffs)} diff bytes), MAIN ({len(main_e['Str '])} Str, "
-        f"{len(main_e['Menu'])} Menu, {len(main_e['View'])} View), 4 locales ({len(loc_e['esES']['entries'])} Str each) & 14 untouched "
-        f"locales (399 Str, 0 diffs), 0 glyph gaps across 4 fonts, Settings <=114px, {parity_msg}."
+        f"{len(main_e['Menu'])} Menu, {len(main_e['View'])} View), 5 locales ({len(loc_e['esES']['entries'])} Str each) & 13 untouched "
+        f"locales (399 Str, 0 diffs), 0 glyph gaps across 6 fonts, Settings <=114px, {parity_msg}."
     ]
 
 
@@ -3443,6 +3488,15 @@ def run_verification(
         details.extend(det)
     else:
         details.append("SKIP [SM-ROM]: Partial feature slice omits settings_submenus.")
+
+    if "i18n" in feat_set:
+        ok, det = verify_portuguese_locale_rom_strict(
+            enhanced_osos, elf_path, list(manifest["features"]), target_name="mini1g", manifest=manifest
+        )
+        all_ok = all_ok and ok
+        details.extend(det)
+    else:
+        details.append("SKIP [PT-ROM]: Partial feature slice omits i18n.")
 
     ok, det = suite_m3_6_containers_slices_and_ipepatch(
         enhanced_osos, manifest, run_modular_slices=full_40

@@ -16,7 +16,7 @@ Stock 1.4.1 and Album-View pre-patched osos both yield a bit-identical patched o
 
 Usage:  python3 scripts/apply_patch.py auto INPUT OUTPUT
         python3 scripts/apply_patch.py dist/ INPUT OUTPUT
-        python3 scripts/apply_patch.py dist/pixo141plus-v1.2.0-mini2g.ipepatch INPUT OUTPUT
+        python3 scripts/apply_patch.py dist/pixo141plus-v1.3.0-mini2g.ipepatch INPUT OUTPUT
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ import zipfile
 from pathlib import Path
 
 MAGIC = b"IPEPATCH1\n"
-PATCH_VERSION = "1.2.0"
+PATCH_VERSION = "1.3.0"
 SECTOR = 0x200
 HEADER_MAGIC_OFFSET = 0x100
 HEADER_DIR_INFO_OFFSET = 0x104
@@ -57,8 +57,8 @@ TARGET_SPECS: dict[str, dict] = {
         "orig_osos_len": 0x33EC40,
         "stock_osos_sha256": "346504450c5201a632cafa38312093fc04b402b4ca37c79d7ca4a4167bb8f34d",
         "album_osos_sha256": "2370c1305b6bef59882edf228508d7e5a6effd79dd09bbe4657732d13f36b726",
-        "dst_osos_len": 0x3729BC,
-        "dst_osos_sha256": "f176b1003a7c99b7f8499c54609ed53361a0e3f3a58c97abc8b1c6f61e698c2d",
+        "dst_osos_len": 0x384DF0,
+        "dst_osos_sha256": "a55888e4c43e95731ee19ebab69f09a3b2734a3500b2aeac8cfb29253c25465e",
         "patch_filename": f"pixo141plus-v{PATCH_VERSION}-mini2g.ipepatch",
         "dpua_ok": {
             ("62fab4bdca7c6645212f11d13152f8350c338c230bf2367ec807da98496437e9", 0x0843617B, 0x0C13D674),
@@ -73,8 +73,8 @@ TARGET_SPECS: dict[str, dict] = {
         "orig_osos_len": 0x33ECE8,
         "stock_osos_sha256": "2f844307acf62702fc247b19a148f35d497ce59d6ef7790b242200b5d64b09df",
         "album_osos_sha256": "937005e3af309c3cd38640bdb1e4a95ca1066507d74e0839065db48f985b31cd",
-        "dst_osos_len": 0x372A40,
-        "dst_osos_sha256": "2b2f443fa3fc9f8e54980a8edd17f38486ded7ef951c35a9dbd4f37fe3fb055d",
+        "dst_osos_len": 0x384E80,
+        "dst_osos_sha256": "f7159be8d908f1c0d2d0f5e756b89a3d50c425f4111092a16e745331acdf0e03",
         "patch_filename": f"pixo141plus-v{PATCH_VERSION}-mini1g.ipepatch",
         "dpua_ok": {
             ("71a1c7a18453fe72783808bab092a2c2688e6244170fd2e5381a3a943d15d667", 0x0842B04A, 0x0C322350),
@@ -411,7 +411,7 @@ def load_patches(sources: Path | str | list[Path | str] | tuple[Path | str, ...]
 
 
 def find_default_patches(search_dirs: list[Path] | tuple[Path, ...] | None = None) -> dict[str, tuple[dict, bytes]]:
-    """Locate bundled v1.2.0 .ipepatch files for auto-detection."""
+    """Locate bundled v1.3.0 .ipepatch files for auto-detection."""
     dirs = list(search_dirs) if search_dirs is not None else [
         Path(__file__).resolve().parent,
         Path(__file__).resolve().parent.parent / "dist",
