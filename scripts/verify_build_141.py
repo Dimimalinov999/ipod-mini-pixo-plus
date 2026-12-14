@@ -707,6 +707,7 @@ def audit_resources(
         + (1 if "stopwatch" in features else 0)
         + (3 if "screen_lock" in features else 0)
         + (1 if "lyrics" in features else 0)
+        + (1 if "search" in features else 0)
     )
     if len(weiv) != exp_view_cnt:
         ok = False
@@ -746,6 +747,7 @@ def audit_resources(
         + (8 if "screen_lock" in features else 0)
         + (3 if "hold_menu" in features else 0)
         + (1 if "lyrics" in features else 0)
+        + (5 if "search" in features else 0)
     )
     if len(strs) != exp_main_strs:
         ok = False
@@ -858,6 +860,11 @@ def audit_resources(
         lyr_base = next_atom
         exp_ids.extend(range(lyr_base, lyr_base + 13))
         next_atom += 13
+    srch_base = None
+    if "search" in features:
+        srch_base = next_atom
+        exp_ids.extend(range(srch_base, srch_base + 12))
+        next_atom += 12
 
     if footer != (70, 0):
         ok = False
@@ -921,6 +928,7 @@ def audit_resources(
         + ([])
         + ([0x615C, 0x615A] if "screen_lock" in features else [])
         + ([0x616A] if "lyrics" in features else [])
+        + ([0x6123] if "search" in features else [])
     )
     v250d_off, v250d_sz = weiv[0x250D]
     v250d_rows = pixo_records(enhanced_osos[v250d_off : v250d_off + v250d_sz])
@@ -1556,21 +1564,23 @@ def audit_resources(
         )
         has_sw = "stopwatch" in features
         has_sl = "screen_lock" in features
+        has_srch = "search" in features
         sw_ins = (1 if has_sw else 0) + (1 if has_sl else 0)
+        srch_ins = 1 if has_srch else 0
         hm_ins = 1 if "hold_menu" in features else 0
         if (
-            len(m2512_rows) != 25 + sw_ins
-            or word(m2512_rows[10], 20) != 0x25F8
-            or m2512_rows[22 + sw_ins] != stock_2512_rows[18]
-            or len(m278f_rows) != 23 + sw_ins + hm_ins
-            or (word(m278f_rows[10 + hm_ins], 24) & 0xFFFF) != 0x25F8
+            len(m2512_rows) != 25 + sw_ins + srch_ins
+            or word(m2512_rows[10 + srch_ins], 20) != 0x25F8
+            or m2512_rows[22 + sw_ins + srch_ins] != stock_2512_rows[18]
+            or len(m278f_rows) != 23 + sw_ins + hm_ins + srch_ins
+            or (word(m278f_rows[10 + hm_ins + srch_ins], 24) & 0xFFFF) != 0x25F8
         ):
             cs_ok = False
             details.append("FAIL: Menu 0x2512 or Menu 0x278F shortcut insertion indices mismatch")
         else:
             for i, (key, cap, home_cap, cmd) in enumerate(exp_home):
-                r2512 = m2512_rows[11 + i]
-                r278f = m278f_rows[11 + hm_ins + i]
+                r2512 = m2512_rows[11 + srch_ins + i]
+                r278f = m278f_rows[11 + hm_ins + srch_ins + i]
                 if (word(r2512, 4), word(r2512, 12), word(r2512, 20), word(r2512, 32)) != (
                     0x22,
                     cmd * 4 + 2,
@@ -1578,13 +1588,13 @@ def audit_resources(
                     key,
                 ):
                     cs_ok = False
-                    details.append(f"FAIL: Menu 0x2512[{11 + i}] shortcut mismatch")
+                    details.append(f"FAIL: Menu 0x2512[{11 + srch_ins + i}] shortcut mismatch")
                 if cmd == 2012 and (word(r2512, 16), word(r2512, 24), word(r2512, 28)) != (0xFF72, 0x27D9, 0x2780):
                     cs_ok = False
                     details.append("FAIL: Menu 0x2512 Sleep Timer shortcut missing sub=0xFF72/prop=0x27D9/grp=0x2780")
                 if (word(r278f, 20), word(r278f, 24), word(r278f, 32)) != (cap, key, cap):
                     cs_ok = False
-                    details.append(f"FAIL: Menu 0x278F[{11 + hm_ins + i}] indented shortcut mismatch")
+                    details.append(f"FAIL: Menu 0x278F[{11 + hm_ins + srch_ins + i}] indented shortcut mismatch")
 
         # TCmd atom 1731
         anchor_1731 = _tcmd_call(1730, _tcmd_int(0x25F8))
@@ -1611,6 +1621,12 @@ def audit_resources(
             exp_1731 = bytearray(bytes(exp_1731).replace(anchor_sl, anchor_sl + extra_sl, 1))
             exp_1731_len += len(extra_sl)
             exp_1731_disp += len(extra_sl)
+        if has_srch:
+            anchor_sr = _tcmd_call(1730, _tcmd_int(0x6151 if has_sl else (0x6133 if has_sw else 0x25FB)))
+            extra_sr = _tcmd_call(1730, _tcmd_int(0x6124))
+            exp_1731 = bytearray(bytes(exp_1731).replace(anchor_sr, anchor_sr + extra_sr, 1))
+            exp_1731_len += len(extra_sr)
+            exp_1731_disp += len(extra_sr)
         struct.pack_into(">H", exp_1731, 15, exp_1731_disp)
         if len(exp_1731) % 2:
             exp_1731.append(0)
@@ -4544,9 +4560,9 @@ def audit_resources(
             details.append("FAIL: lyrics View 0x250D or 0x616A missing")
         else:
             v250d_rows = pixo_records(enhanced_osos[v250d_pair[0] : v250d_pair[0] + v250d_pair[1]])
-            if not v250d_rows or word(v250d_rows[-1], 12) != 0x616A:
+            if not any(word(r, 12) == 0x616A for r in v250d_rows):
                 lyr_ok = False
-                details.append("FAIL: View 0x250D missing trailing View 0x616A row")
+                details.append("FAIL: View 0x250D missing View 0x616A row")
             v616a_recs = pixo_records(enhanced_osos[v616a_pair[0] : v616a_pair[0] + v616a_pair[1]])
             if (
                 len(v616a_recs) != 1
@@ -4628,6 +4644,154 @@ def audit_resources(
             details.append(f"FAIL: lyrics disabled but resources/atoms leaked: stray={stray_lyr}, res={leaked_lyr}, atoms={bad_lyr_atoms}")
         else:
             details.append("PASS: lyrics disabled — 0x6169..0x616F unallocated, Menu 0x278D & TCmd 1868/1893/1894/1900 untouched.")
+
+    # Phase 35B Music -> Search (0x6123..0x612B): View 0x6123/0x6129, Menus 0x25EE/0x2512/0x278F, Str 0x6124..0x6128 & 12 TCmd atoms
+    srch_keys = tuple(range(0x6123, 0x612C))
+    srch_m25ee_rows = pixo_records(enhanced_osos[menus[0x25EE][0] : menus[0x25EE][0] + menus[0x25EE][1]])
+    srch_m2512_rows = pixo_records(enhanced_osos[menus[0x2512][0] : menus[0x2512][0] + menus[0x2512][1]])
+    srch_m278f_rows = pixo_records(enhanced_osos[menus[0x278F][0] : menus[0x278F][0] + menus[0x278F][1]])
+    if "search" in features:
+        assert srch_base is not None
+        srch_ok = True
+        (
+            srch_open,
+            _srch_screen,
+            _srch_leave,
+            srch_select,
+            srch_hold_sel,
+            _srch_next,
+            _srch_prev,
+            srch_hold_next,
+            srch_hold_prev,
+            _srch_menu,
+            _srch_wheel,
+            _srch_noop,
+        ) = range(srch_base, srch_base + 12)
+        ab_e_idxs = [i for i, r in enumerate(srch_m25ee_rows) if len(r) == 40 and word(r, 12) == 1918 * 4 + 2]
+        if len(ab_e_idxs) != 1 or ab_e_idxs[0] + 1 >= len(srch_m25ee_rows):
+            srch_ok = False
+            details.append("FAIL: search Menu 0x25EE Audiobooks anchor mismatch")
+        else:
+            s_row = srch_m25ee_rows[ab_e_idxs[0] + 1]
+            if (word(s_row, 12), word(s_row, 20) & 0xFFFF, word(s_row, 32)) != (srch_open * 4 + 2, 0x6124, 0x6124):
+                srch_ok = False
+                details.append(f"FAIL: search Menu 0x25EE row mismatch: {struct.unpack('<10I', s_row)}")
+        a_2512 = [i for i, r in enumerate(srch_m2512_rows) if (word(r, 20) & 0xFFFF) == 0x2606]
+        a_278f = [i for i, r in enumerate(srch_m278f_rows) if (word(r, 24) & 0xFFFF) == 0x2606]
+        if len(a_2512) != 1 or a_2512[0] + 1 >= len(srch_m2512_rows):
+            srch_ok = False
+            details.append("FAIL: search Menu 0x2512 Audiobooks anchor 0x2606 mismatch")
+        else:
+            r512 = srch_m2512_rows[a_2512[0] + 1]
+            if (word(r512, 4), word(r512, 12), word(r512, 20), word(r512, 32)) != (0x22, srch_open * 4 + 2, 0x6124, 0x6124):
+                srch_ok = False
+                details.append(f"FAIL: search Menu 0x2512 row mismatch: {struct.unpack('<10I', r512)}")
+        if len(a_278f) != 1 or a_278f[0] + 1 >= len(srch_m278f_rows):
+            srch_ok = False
+            details.append("FAIL: search Menu 0x278F Audiobooks anchor 0x2606 mismatch")
+        else:
+            r78f = srch_m278f_rows[a_278f[0] + 1]
+            if (word(r78f, 4), word(r78f, 12), word(r78f, 20), word(r78f, 24), word(r78f, 32)) != (0x22, 2007 * 4 + 2, 0x6124, 0x612B, 0x6124):
+                srch_ok = False
+                details.append(f"FAIL: search Menu 0x278F pin row mismatch: {struct.unpack('<10I', r78f)}")
+
+        v250d_s = weiv.get(0x250D)
+        v6123_s = weiv.get(0x6123)
+        if not (v250d_s and v6123_s):
+            srch_ok = False
+            details.append("FAIL: search View 0x250D or 0x6123 missing")
+        else:
+            v250d_sr = pixo_records(enhanced_osos[v250d_s[0] : v250d_s[0] + v250d_s[1]])
+            if not any(word(r, 12) == 0x6123 for r in v250d_sr):
+                srch_ok = False
+                details.append("FAIL: View 0x250D missing View 0x6123 row")
+            v6123_recs = pixo_records(enhanced_osos[v6123_s[0] : v6123_s[0] + v6123_s[1]])
+            if (
+                len(v6123_recs) != 1
+                or word(v6123_recs[0], 4) != 0x1280
+                or word(v6123_recs[0], 12) != 0x6129
+                or word(v6123_recs[0], 16) != 0x2500
+                or word(v6123_recs[0], 0x3C) != 91
+                or word(v6123_recs[0], 0x48) != 138
+            ):
+                srch_ok = False
+                details.append("FAIL: View 0x6123 BitmapView 0x6129 (cls=0x1280, 138x91, owner=0x2500) mismatch")
+
+        f10_sr = PixoFont(clean_album_osos, *ESPY_10B_FONT)
+        for sid, exp_b, max_px in (
+            (0x6124, b"Search\x00", 98),
+            (0x6125, b"Matches\x00", 114),
+            (0x6126, b"No Matches\x00", 114),
+            (0x6127, b"clr\x00", 28),
+            (0x6128, b"Done\x00", 33),
+        ):
+            so_s, sz_s = strs.get(sid, (0, 0))
+            if sz_s == 0 or enhanced_osos[so_s : so_s + sz_s] != exp_b:
+                srch_ok = False
+                details.append(f"FAIL: search MAIN Str 0x{sid:04X} != {exp_b!r}")
+            else:
+                txt_s = exp_b[:-1].decode("utf-8")
+                w_s, miss_s = f10_sr.measure(txt_s)
+                if miss_s or w_s > max_px:
+                    srch_ok = False
+                    details.append(f"FAIL: search MAIN Str 0x{sid:04X} ({txt_s!r}) width {w_s} > {max_px} or miss={miss_s}")
+
+        if 1731 not in funcs or _tcmd_call(1730, _tcmd_int(0x6124)) not in funcs[1731][3]:
+            srch_ok = False
+            details.append("FAIL: TCmd atom 1731 missing Search 1730(0x6124) visibility call")
+        if srch_select not in funcs or (
+            _tcmd_call(1751, _tcmd_int(0x3300), _tcmd_int(0x331C)) not in funcs[srch_select][3]
+            or _tcmd_call(1751, _tcmd_int(0x3300), _tcmd_int(0x331D)) not in funcs[srch_select][3]
+            or _tcmd_call(1942) not in funcs[srch_select][3]
+            or _tcmd_call(1926) not in funcs[srch_select][3]
+            or _tcmd_method(0x75, _tcmd_sym(1867), b"\x3f", owner=0x8A9) not in funcs[srch_select][3]
+        ):
+            srch_ok = False
+            details.append(f"FAIL: srch_select ({srch_select}) missing 0x331C/0x331D/1942/1926/1867 drill calls")
+        if srch_hold_sel not in funcs or _tcmd_call(1942) not in funcs[srch_hold_sel][3]:
+            srch_ok = False
+            details.append(f"FAIL: srch_hold_select ({srch_hold_sel}) invalid")
+        if (
+            srch_hold_next not in funcs
+            or _tcmd_call(1787) in funcs[srch_hold_next][3]
+            or _tcmd_call(1783) not in funcs[srch_hold_next][3]
+            or srch_hold_prev not in funcs
+            or _tcmd_call(1788) in funcs[srch_hold_prev][3]
+            or _tcmd_call(1784) not in funcs[srch_hold_prev][3]
+        ):
+            srch_ok = False
+            details.append("FAIL: srch_hold_next/prev must dispatch 1783/1784 (not 1787/1788)")
+
+        if srch_ok:
+            details.append(
+                f"PASS: Phase 35B search resources verified (View 0x250D->0x6123[0x6129 cls=0x1280 138x91], "
+                f"Menu 0x25EE/0x2512/0x278F[prop=0x612B], MAIN Str 0x6124..0x6128, 12 TCmd atoms from {srch_open}, Atom 1731)."
+            )
+        else:
+            ok = False
+    else:
+        leaked_srch = [
+            (tag, hex(k))
+            for tag in groups
+            for k in srch_keys
+            if k in groups[tag][2]
+        ] + [
+            (f"locale:{code}", hex(k))
+            for code, linfo in enh_locales_res.items()
+            for k in srch_keys
+            if k in linfo["entries"]
+        ]
+        bad_srch_menu = (
+            any(word(r, 32) == 0x6124 for r in srch_m25ee_rows)
+            or any(word(r, 32) == 0x6124 for r in srch_m2512_rows)
+            or any(word(r, 24) == 0x612B for r in srch_m278f_rows)
+            or _tcmd_call(1730, _tcmd_int(0x6124)) in funcs.get(1731, (0, 0, 0, b""))[3]
+        )
+        if leaked_srch or bad_srch_menu:
+            ok = False
+            details.append(f"FAIL: search disabled but 0x6123..0x612B leaked: res={leaked_srch}, menu={bad_srch_menu}")
+        else:
+            details.append("PASS: search disabled — 0x6123..0x612B unallocated & Menus/Atom 1731 untouched.")
 
     return ok, details
 
@@ -4760,9 +4924,9 @@ def audit_i18n_resources(
             f"FAIL: build_manifest locales {sorted(manifest_locales)} != configured {sorted(configured_locales)}"
         )
 
-    toggle_keys = {0x6147, 0x6148, 0x6149, 0x614A, 0x6150, 0x6168, 0x6169, 0x6183, 0x6184, 0x61B0, 0x61BA, 0x61BB}
+    toggle_keys = {0x6124, 0x6147, 0x6148, 0x6149, 0x614A, 0x6150, 0x6168, 0x6169, 0x6183, 0x6184, 0x61B0, 0x61BA, 0x61BB}
     non_marquee_114_keys = {
-        0x6103, 0x6104, 0x6120, 0x6130, 0x6132,
+        0x6103, 0x6104, 0x6120, *range(0x6124, 0x6129), 0x6130, 0x6132,
         *range(0x6133, 0x613E),
         0x6144, 0x6145, 0x614B,
         *range(0x6151, 0x6159),
@@ -4771,7 +4935,7 @@ def audit_i18n_resources(
         0x61C0, 0x61D0, 0x61E5, 0x61F5, 0x61F6, 0x61F7, 0x61FD,
     }
     header_70_keys = {0x6190}
-    header_98_keys = {0x6100, 0x6105, 0x6106, 0x6122, 0x6133, 0x6151, 0x619A, 0x61AB, 0x61AC, 0x61F3, 0x61F4}
+    header_98_keys = {0x6100, 0x6105, 0x6106, 0x6122, 0x6124, 0x6133, 0x6151, 0x619A, 0x61AB, 0x61AC, 0x61F3, 0x61F4}
     header_100_keys = {0x6140, 0x617E, 0x6182, 0x61B9}
     chevron_107_keys = {0x617E}
     chicago_130_keys = {0x6142, 0x6171}
@@ -4940,6 +5104,12 @@ def audit_i18n_resources(
             if sid in header_98_keys and width > 98:
                 ok = loc_ok = False
                 details.append(f"FAIL: Locale {code} header/toast Str 0x{sid:04X} ({text!r}) width {width} > 98 px")
+            if sid == 0x6127 and width > 28:
+                ok = loc_ok = False
+                details.append(f"FAIL: Locale {code} Search [clr] Str 0x{sid:04X} ({text!r}) width {width} > 28 px")
+            if sid == 0x6128 and width > 33:
+                ok = loc_ok = False
+                details.append(f"FAIL: Locale {code} Search [Done] Str 0x{sid:04X} ({text!r}) width {width} > 33 px")
             if (sid in header_100_keys or (sid == 0x6120 and code != "esES")) and width > 100:
                 ok = loc_ok = False
                 details.append(f"FAIL: Locale {code} header Str 0x{sid:04X} ({text!r}) width {width} > 100 px")
@@ -5816,6 +5986,7 @@ def audit_elf_and_hooks(
         + (88 if "screen_lock" in features else 0)
         + (4 if "hold_menu" in features else 0)
         + (7568 if "lyrics" in features else 0)
+        + (976 if "search" in features else 0)
     )
 
     if int(manifest["sections"].get("elf_bytes", 0)) == 0:
@@ -6060,7 +6231,7 @@ def audit_elf_and_hooks(
             0x0B8078: ("b", "alarm_home_reset"),
         })
         if (
-            ('media_actions' not in features and 'skip_guard' not in features and ('header_battery' not in features) and ('jack_resume' not in features) and ('hw_tone' not in features) and ('artist_chrono' not in features) and ('iem_audio' not in features) and ('bt_accessory' not in features) and ('album_view' not in features) and ('menu_scroll' not in features) and ('stopwatch' not in features) and ('screen_lock' not in features) and ('hold_menu' not in features) and ('lyrics' not in features))
+            ('media_actions' not in features and 'skip_guard' not in features and ('header_battery' not in features) and ('jack_resume' not in features) and ('hw_tone' not in features) and ('artist_chrono' not in features) and ('iem_audio' not in features) and ('bt_accessory' not in features) and ('album_view' not in features) and ('menu_scroll' not in features) and ('stopwatch' not in features) and ('screen_lock' not in features) and ('hold_menu' not in features) and ('lyrics' not in features) and ('search' not in features))
         ):
             expected_p52_hooks.update({
                 0x070A30: ("b", "alarm_get_hook"),
@@ -6085,7 +6256,7 @@ def audit_elf_and_hooks(
             0x150568: ("b", "pomo_background_hook"),
             0x0C61E4: ("b", "pomo_set_clock"),
             0x0DA84C: ("b", "pomo_set_zone"),
-            0x08C678: ("bl", "lyrics_dispatch" if "lyrics" in features else ("screen_lock_dispatch" if "screen_lock" in features else ("stopwatch_dispatch" if "stopwatch" in features else "pomo_dispatch"))),
+            0x08C678: ("bl", "search_dispatch" if "search" in features else ("lyrics_dispatch" if "lyrics" in features else ("screen_lock_dispatch" if "screen_lock" in features else ("stopwatch_dispatch" if "stopwatch" in features else "pomo_dispatch")))),
         })
     if "clock_shortcuts" in features:
         expected_p52_hooks.update({
@@ -6171,8 +6342,24 @@ def audit_elf_and_hooks(
                 f"PASS: All {len(stock_p6)} Phase 6B sites remain stock when media_filter is disabled."
             )
 
-    # 0x070A30 / 0x0C5EA8 head ownership across {lyrics, hold_menu, screen_lock, stopwatch, display_opts, bt_accessory, iem_audio, artist_chrono, hw_tone, jack_resume, header_battery, skip_guard, media_actions, alarm_light}
-    if "lyrics" in features:
+    # 0x070A30 / 0x0C5EA8 head ownership across {search, lyrics, hold_menu, screen_lock, stopwatch, display_opts, bt_accessory, iem_audio, artist_chrono, hw_tone, jack_resume, header_battery, skip_guard, media_actions, alarm_light}
+    if "search" in features:
+        srch_s_hooks = {
+            0x070A30: ("b", "search_settings_get_hook"),
+            0x0C5EA8: ("b", "search_settings_set_hook"),
+        }
+        if any(
+            hook_mnem_map.get(off) != mnem or hook_sym_map.get(off) != sym
+            for off, (mnem, sym) in srch_s_hooks.items()
+        ):
+            ok = False
+            details.append("FAIL: Phase 35B search head-hook mismatch at 0x070A30/0x0C5EA8")
+        else:
+            details.append(
+                "PASS: Phase 35B search owns 0x070A30 -> search_settings_get_hook and "
+                "0x0C5EA8 -> search_settings_set_hook (chain head)."
+            )
+    elif "lyrics" in features:
         ly_s_hooks = {
             0x070A30: ("b", "lyrics_settings_get_hook"),
             0x0C5EA8: ("b", "lyrics_settings_set_hook"),
@@ -6703,10 +6890,10 @@ def audit_elf_and_hooks(
         hb_sset_dis = extract_func_disasm("header_battery_settings_set_hook")
         has_do_head = ("album_view" in features or "menu_scroll" in features)
         exp_hb_sget = (
-            ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if has_do_head else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook' if 'artist_chrono' in features else 'hw_tone_settings_get_hook' if 'hw_tone' in features else 'jack_resume_settings_get_hook' if 'jack_resume' in features else 'header_battery_settings_get_hook')
+            ('search_settings_get_hook' if 'search' in features else 'lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if has_do_head else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook' if 'artist_chrono' in features else 'hw_tone_settings_get_hook' if 'hw_tone' in features else 'jack_resume_settings_get_hook' if 'jack_resume' in features else 'header_battery_settings_get_hook')
         )
         exp_hb_sset = (
-            ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if has_do_head else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook' if 'artist_chrono' in features else 'hw_tone_settings_set_hook' if 'hw_tone' in features else 'jack_resume_settings_set_hook' if 'jack_resume' in features else 'header_battery_settings_set_hook')
+            ('search_settings_set_hook' if 'search' in features else 'lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if has_do_head else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook' if 'artist_chrono' in features else 'hw_tone_settings_set_hook' if 'hw_tone' in features else 'jack_resume_settings_set_hook' if 'jack_resume' in features else 'header_battery_settings_set_hook')
         )
         hb_upd_dis = extract_func_disasm("header_battery_update_all_hook")
         hb_hooks_ok = (
@@ -7093,10 +7280,10 @@ def audit_elf_and_hooks(
             jr_next_s = ("00070a34", "000c5eac")
         has_do_head = ("album_view" in features or "menu_scroll" in features)
         exp_jr_sget = (
-            ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if has_do_head else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook' if 'artist_chrono' in features else 'hw_tone_settings_get_hook' if 'hw_tone' in features else 'jack_resume_settings_get_hook')
+            ('search_settings_get_hook' if 'search' in features else 'lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if has_do_head else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook' if 'artist_chrono' in features else 'hw_tone_settings_get_hook' if 'hw_tone' in features else 'jack_resume_settings_get_hook')
         )
         exp_jr_sset = (
-            ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if has_do_head else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook' if 'artist_chrono' in features else 'hw_tone_settings_set_hook' if 'hw_tone' in features else 'jack_resume_settings_set_hook')
+            ('search_settings_set_hook' if 'search' in features else 'lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if has_do_head else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook' if 'artist_chrono' in features else 'hw_tone_settings_set_hook' if 'hw_tone' in features else 'jack_resume_settings_set_hook')
         )
         jr_elf_ok = (
             hook_mnem_map.get(0x07AA6C) == "b"
@@ -7293,10 +7480,10 @@ def audit_elf_and_hooks(
             ('hold_menu_prefs_reset_hook' if 'hold_menu' in features else 'screen_lock_prefs_reset_hook' if 'screen_lock' in features else 'display_opts_prefs_reset_hook' if has_do_head else 'bt_acc_prefs_reset_hook' if 'bt_accessory' in features else 'iem_audio_prefs_reset_hook' if 'iem_audio' in features else 'hw_tone_prefs_reset_hook')
         )
         exp_ht_sget_sym = (
-            ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if has_do_head else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook' if 'artist_chrono' in features else 'hw_tone_settings_get_hook')
+            ('search_settings_get_hook' if 'search' in features else 'lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if has_do_head else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook' if 'artist_chrono' in features else 'hw_tone_settings_get_hook')
         )
         exp_ht_sset_sym = (
-            ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if has_do_head else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook' if 'artist_chrono' in features else 'hw_tone_settings_set_hook')
+            ('search_settings_set_hook' if 'search' in features else 'lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if has_do_head else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook' if 'artist_chrono' in features else 'hw_tone_settings_set_hook')
         )
         ht_req_bss = ("g_tone_bank", "g_tone_cfg", "g_tone_reset_seq", "g_tone_state")
         ht_elf_ok = (
@@ -7408,7 +7595,7 @@ def audit_elf_and_hooks(
             ac_next_s = ("00070a34", "000c5eac")
 
         ac_elf_ok = (
-            (hook_mnem_map.get(298840) == 'bl' and hook_sym_map.get(298840) == 'artist_chrono_album_index_hook' and (hook_mnem_map.get(305116) == 'bl') and (hook_sym_map.get(305116) == 'artist_chrono_songs_index_hook') and (hook_mnem_map.get(293248) == 'b') and (hook_sym_map.get(293248) == 'artist_chrono_copy_matching_hook') and (hook_mnem_map.get(287736) == 'b') and (hook_sym_map.get(287736) == 'artist_chrono_copy_nth_hook') and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook')) and bool(ac_ai_dis and ac_si_dis and ac_cm_dis and ac_cn_dis and ac_sget_dis and ac_sset_dis) and bool(ac_sort_alb_dis and ac_sort_sng_dis and ac_cm_c_dis and ac_set_c_dis) and ('000d8170' in ac_ai_dis) and ('000d8170' in ac_si_dis) and ('cmp\tr1, #6' in ac_si_dis) and ('cmp\tr8, #1' in ac_si_dis) and ('ldr\tr0, [sp, #24]' in ac_cm_dis) and ('<artist_chrono_copy_matching>' in ac_cm_dis) and ('ldr\tr0, [sp, #24]' in ac_cn_dis) and ('<artist_chrono_copy_nth>' in ac_cn_dis) and ('000061f0' in ac_sget_dis) and ('00000b3c' in ac_sget_dis) and ('000061f0' in ac_sset_dis) and (ac_next_s[0] in ac_sget_dis) and (ac_next_s[1] in ac_sset_dis) and ('000992b0' in ac_set_c_dis) and ('0006d27c' in ac_set_c_dis) and ('0008c380' in ac_set_c_dis) and ('0008c4fc' in ac_set_c_dis) and ('0008c4bc' not in ac_set_c_dis) and ('000d8170' in ac_cm_c_dis))
+            (hook_mnem_map.get(298840) == 'bl' and hook_sym_map.get(298840) == 'artist_chrono_album_index_hook' and (hook_mnem_map.get(305116) == 'bl') and (hook_sym_map.get(305116) == 'artist_chrono_songs_index_hook') and (hook_mnem_map.get(293248) == 'b') and (hook_sym_map.get(293248) == 'artist_chrono_copy_matching_hook') and (hook_mnem_map.get(287736) == 'b') and (hook_sym_map.get(287736) == 'artist_chrono_copy_nth_hook') and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('search_settings_get_hook' if 'search' in features else 'lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook' if 'iem_audio' in features else 'artist_chrono_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('search_settings_set_hook' if 'search' in features else 'lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook' if 'iem_audio' in features else 'artist_chrono_settings_set_hook')) and bool(ac_ai_dis and ac_si_dis and ac_cm_dis and ac_cn_dis and ac_sget_dis and ac_sset_dis) and bool(ac_sort_alb_dis and ac_sort_sng_dis and ac_cm_c_dis and ac_set_c_dis) and ('000d8170' in ac_ai_dis) and ('000d8170' in ac_si_dis) and ('cmp\tr1, #6' in ac_si_dis) and ('cmp\tr8, #1' in ac_si_dis) and ('ldr\tr0, [sp, #24]' in ac_cm_dis) and ('<artist_chrono_copy_matching>' in ac_cm_dis) and ('ldr\tr0, [sp, #24]' in ac_cn_dis) and ('<artist_chrono_copy_nth>' in ac_cn_dis) and ('000061f0' in ac_sget_dis) and ('00000b3c' in ac_sget_dis) and ('000061f0' in ac_sset_dis) and (ac_next_s[0] in ac_sget_dis) and (ac_next_s[1] in ac_sset_dis) and ('000992b0' in ac_set_c_dis) and ('0006d27c' in ac_set_c_dis) and ('0008c380' in ac_set_c_dis) and ('0008c4fc' in ac_set_c_dis) and ('0008c4bc' not in ac_set_c_dis) and ('000d8170' in ac_cm_c_dis))
         )
         if "letters_scroll" in features:
             wheel_next = "<discs_fast_wheel_hook>" if "disc_headings" in features else "<letters_wheel_hook>"
@@ -7522,7 +7709,7 @@ def audit_elf_and_hooks(
             0x0A4F7C: 0xE1A01006,
             0x0D59B0: 0xE1A06000,
         }
-        if ('screen_lock' not in features):
+        if ('screen_lock' not in features and 'search' not in features):
             stock_bb[0x0CC988] = 0xE92D40F8
         bad_stock_bb = [
             (hex(off), hex(word(enhanced_osos, off)), hex(exp))
@@ -7551,7 +7738,7 @@ def audit_elf_and_hooks(
         )
         un_sleep_dis = extract_func_disasm(un_sleep_sym)
         un_ev_sym = (
-            ('stopwatch_ui_event' if 'stopwatch' in features else 'pomo_ui_event' if 'pomodoro' in features else 'screen_lock_ui_event' if 'screen_lock' in features else 'lyrics_ui_event' if 'lyrics' in features else 'up_next_ui_event')
+            ('stopwatch_ui_event' if 'stopwatch' in features else 'pomo_ui_event' if 'pomodoro' in features else 'screen_lock_ui_event' if 'screen_lock' in features else 'lyrics_ui_event' if 'lyrics' in features else 'search_ui_event' if 'search' in features else 'up_next_ui_event')
         )
         un_ev_dis = extract_func_disasm(un_ev_sym)
         un_pool = "\n".join((un_gp_dis, un_gip_dis, un_ref_dis, un_tick_dis))
@@ -7858,7 +8045,7 @@ def audit_elf_and_hooks(
             and "<iem_audio_process_pcm>" in ia_pcm_dis
         )
         ia_elf_ok = (
-            (ia_bss_ok and hook_mnem_map.get(1336384) == 'b' and (hook_sym_map.get(1336384) == ('bt_acc_wm8711_vol_hook' if 'bt_accessory' in features else 'iem_audio_wm8711_vol_hook')) and (hook_mnem_map.get(1381412) == 'bl') and (hook_sym_map.get(1381412) == exp_151424_sym) and (hook_mnem_map.get(1375608) == 'bl') and (hook_sym_map.get(1375608) == 'iem_audio_hp_init_hook') and (hook_mnem_map.get(1375680) == 'bl') and (hook_sym_map.get(1375680) == 'iem_audio_hp_change_hook') and (hook_mnem_map.get(717352) == 'b') and (hook_sym_map.get(717352) == ('hold_menu_prefs_load_hook' if 'hold_menu' in features else 'screen_lock_prefs_load_hook' if 'screen_lock' in features else 'display_opts_prefs_load_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_load_hook' if 'bt_accessory' in features else 'iem_audio_prefs_load_hook')) and (hook_mnem_map.get(560332) == 'b') and (hook_sym_map.get(560332) == ('hold_menu_prefs_reset_hook' if 'hold_menu' in features else 'screen_lock_prefs_reset_hook' if 'screen_lock' in features else 'display_opts_prefs_reset_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_reset_hook' if 'bt_accessory' in features else 'iem_audio_prefs_reset_hook')) and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook')) and bool(ia_vol_dis and ia_hpi_dis and ia_hpc_dis and ia_pl_dis and ia_pr_dis and ia_sg_dis and ia_ss_dis) and bool(ia_c_vol_dis and ia_c_pcm_dis and ia_c_sync_dis and ia_c_get_dis and ia_c_set_dis) and ('00146444' in ia_vol_dis) and ('<iem_audio_wm8711_vol>' in ia_vol_dis) and ia_pcm_ok and ('<iem_audio_on_hp_change>' in ia_hpi_dis) and ('<iem_audio_on_hp_change>' in ia_hpc_dis) and ('<iem_audio_sync_prefs>' in ia_pl_dis) and ('<hw_tone_prefs_load_hook>' in ia_pl_dis if 'hw_tone' in features else 'pop\t{r4, r5, r6, pc}' in ia_pl_dis) and ('2866' in ia_pr_dis or '0xb32' in ia_pr_dis) and ('2867' in ia_pr_dis or '0xb33' in ia_pr_dis) and ('<iem_audio_reset_prefs>' in ia_pr_dis) and ('<hw_tone_prefs_reset_hook>' in ia_pr_dis if 'hw_tone' in features else 'pop\t{r3, r4, r5, pc}' in ia_pr_dis) and ('00006182' in ia_sg_dis) and ('00006183' in ia_ss_dis) and (ia_next_s[0] in ia_sg_dis) and (ia_next_s[1] in ia_ss_dis) and ('00014dcc' not in ia_pool.lower()))
+            (ia_bss_ok and hook_mnem_map.get(1336384) == 'b' and (hook_sym_map.get(1336384) == ('bt_acc_wm8711_vol_hook' if 'bt_accessory' in features else 'iem_audio_wm8711_vol_hook')) and (hook_mnem_map.get(1381412) == 'bl') and (hook_sym_map.get(1381412) == exp_151424_sym) and (hook_mnem_map.get(1375608) == 'bl') and (hook_sym_map.get(1375608) == 'iem_audio_hp_init_hook') and (hook_mnem_map.get(1375680) == 'bl') and (hook_sym_map.get(1375680) == 'iem_audio_hp_change_hook') and (hook_mnem_map.get(717352) == 'b') and (hook_sym_map.get(717352) == ('hold_menu_prefs_load_hook' if 'hold_menu' in features else 'screen_lock_prefs_load_hook' if 'screen_lock' in features else 'display_opts_prefs_load_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_load_hook' if 'bt_accessory' in features else 'iem_audio_prefs_load_hook')) and (hook_mnem_map.get(560332) == 'b') and (hook_sym_map.get(560332) == ('hold_menu_prefs_reset_hook' if 'hold_menu' in features else 'screen_lock_prefs_reset_hook' if 'screen_lock' in features else 'display_opts_prefs_reset_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_reset_hook' if 'bt_accessory' in features else 'iem_audio_prefs_reset_hook')) and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('search_settings_get_hook' if 'search' in features else 'lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_get_hook' if 'bt_accessory' in features else 'iem_audio_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('search_settings_set_hook' if 'search' in features else 'lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_set_hook' if 'bt_accessory' in features else 'iem_audio_settings_set_hook')) and bool(ia_vol_dis and ia_hpi_dis and ia_hpc_dis and ia_pl_dis and ia_pr_dis and ia_sg_dis and ia_ss_dis) and bool(ia_c_vol_dis and ia_c_pcm_dis and ia_c_sync_dis and ia_c_get_dis and ia_c_set_dis) and ('00146444' in ia_vol_dis) and ('<iem_audio_wm8711_vol>' in ia_vol_dis) and ia_pcm_ok and ('<iem_audio_on_hp_change>' in ia_hpi_dis) and ('<iem_audio_on_hp_change>' in ia_hpc_dis) and ('<iem_audio_sync_prefs>' in ia_pl_dis) and ('<hw_tone_prefs_load_hook>' in ia_pl_dis if 'hw_tone' in features else 'pop\t{r4, r5, r6, pc}' in ia_pl_dis) and ('2866' in ia_pr_dis or '0xb32' in ia_pr_dis) and ('2867' in ia_pr_dis or '0xb33' in ia_pr_dis) and ('<iem_audio_reset_prefs>' in ia_pr_dis) and ('<hw_tone_prefs_reset_hook>' in ia_pr_dis if 'hw_tone' in features else 'pop\t{r3, r4, r5, pc}' in ia_pr_dis) and ('00006182' in ia_sg_dis) and ('00006183' in ia_ss_dis) and (ia_next_s[0] in ia_sg_dis) and (ia_next_s[1] in ia_ss_dis) and ('00014dcc' not in ia_pool.lower()))
         )
         if not ia_elf_ok:
             ok = False
@@ -8008,7 +8195,7 @@ def audit_elf_and_hooks(
             else ("<hw_tone_prefs_reset_hook>" in bt_pr_dis if "hw_tone" in features else "pop\t{r3, r4, r5, pc}" in bt_pr_dis)
         )
         bt_elf_ok = (
-            (bt_bss_ok and hook_mnem_map.get(1070296) == 'b' and (hook_sym_map.get(1070296) == 'bt_acc_power_hook') and (hook_mnem_map.get(828484) == 'b') and (hook_sym_map.get(828484) == 'bt_acc_do_sleep_hook') and (hook_mnem_map.get(828084) == 'b') and (hook_sym_map.get(828084) == 'bt_acc_deep_sleep_hook') and (hook_mnem_map.get(836400) == 'bl') and (hook_sym_map.get(836400) == 'bt_acc_wake_hook') and (hook_mnem_map.get(1336384) == 'b') and (hook_sym_map.get(1336384) == 'bt_acc_wm8711_vol_hook') and (hook_mnem_map.get(1381412) == 'bl') and (hook_sym_map.get(1381412) == exp_bt_151424_sym) and bt_hp_ok and (hook_mnem_map.get(717352) == 'b') and (hook_sym_map.get(717352) == ('hold_menu_prefs_load_hook' if 'hold_menu' in features else 'screen_lock_prefs_load_hook' if 'screen_lock' in features else 'display_opts_prefs_load_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_load_hook')) and (hook_mnem_map.get(560332) == 'b') and (hook_sym_map.get(560332) == ('hold_menu_prefs_reset_hook' if 'hold_menu' in features else 'screen_lock_prefs_reset_hook' if 'screen_lock' in features else 'display_opts_prefs_reset_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_reset_hook')) and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_set_hook')) and bool(bt_pwr_dis and bt_dosleep_dis and bt_deepsleep_dis and bt_wake_dis and bt_vol_dis and bt_pl_dis and bt_pr_dis and bt_sg_dis and bt_ss_dis) and bool(bt_c_sync_dis and bt_c_rst_dis and bt_c_get_dis and bt_c_set_dis and bt_c_pcm_dis and bt_c_curvol_dis and bt_c_onvol_dis and bt_c_ref_dis) and ('001054dc' in bt_pwr_dis) and ('<sleep_eot_do_sleep_hook>' in bt_dosleep_dis if 'sleep_eot' in features else '000ca448' in bt_dosleep_dis) and ('000ca2b8' in bt_deepsleep_dis) and ('00099d4c' in bt_wake_dis) and ('<bt_acc_on_vol_change>' in bt_vol_dis) and bt_vol_chain_ok and bt_pcm_ok and ('<bt_acc_sync_prefs>' in bt_pl_dis) and bt_pl_chain_ok and ('2865' in bt_pr_dis or '0xb31' in bt_pr_dis) and ('<bt_acc_reset_prefs>' in bt_pr_dis) and bt_pr_chain_ok and ('000061b9' in bt_sg_dis) and ('000061ba' in bt_ss_dis) and (bt_next_s[0] in bt_sg_dis) and (bt_next_s[1] in bt_ss_dis) and ('00014dcc' not in bt_pool.lower()))
+            (bt_bss_ok and hook_mnem_map.get(1070296) == 'b' and (hook_sym_map.get(1070296) == 'bt_acc_power_hook') and (hook_mnem_map.get(828484) == 'b') and (hook_sym_map.get(828484) == 'bt_acc_do_sleep_hook') and (hook_mnem_map.get(828084) == 'b') and (hook_sym_map.get(828084) == 'bt_acc_deep_sleep_hook') and (hook_mnem_map.get(836400) == 'bl') and (hook_sym_map.get(836400) == 'bt_acc_wake_hook') and (hook_mnem_map.get(1336384) == 'b') and (hook_sym_map.get(1336384) == 'bt_acc_wm8711_vol_hook') and (hook_mnem_map.get(1381412) == 'bl') and (hook_sym_map.get(1381412) == exp_bt_151424_sym) and bt_hp_ok and (hook_mnem_map.get(717352) == 'b') and (hook_sym_map.get(717352) == ('hold_menu_prefs_load_hook' if 'hold_menu' in features else 'screen_lock_prefs_load_hook' if 'screen_lock' in features else 'display_opts_prefs_load_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_load_hook')) and (hook_mnem_map.get(560332) == 'b') and (hook_sym_map.get(560332) == ('hold_menu_prefs_reset_hook' if 'hold_menu' in features else 'screen_lock_prefs_reset_hook' if 'screen_lock' in features else 'display_opts_prefs_reset_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_prefs_reset_hook')) and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('search_settings_get_hook' if 'search' in features else 'lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('search_settings_set_hook' if 'search' in features else 'lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook' if 'album_view' in features or 'menu_scroll' in features else 'bt_acc_settings_set_hook')) and bool(bt_pwr_dis and bt_dosleep_dis and bt_deepsleep_dis and bt_wake_dis and bt_vol_dis and bt_pl_dis and bt_pr_dis and bt_sg_dis and bt_ss_dis) and bool(bt_c_sync_dis and bt_c_rst_dis and bt_c_get_dis and bt_c_set_dis and bt_c_pcm_dis and bt_c_curvol_dis and bt_c_onvol_dis and bt_c_ref_dis) and ('001054dc' in bt_pwr_dis) and ('<sleep_eot_do_sleep_hook>' in bt_dosleep_dis if 'sleep_eot' in features else '000ca448' in bt_dosleep_dis) and ('000ca2b8' in bt_deepsleep_dis) and ('00099d4c' in bt_wake_dis) and ('<bt_acc_on_vol_change>' in bt_vol_dis) and bt_vol_chain_ok and bt_pcm_ok and ('<bt_acc_sync_prefs>' in bt_pl_dis) and bt_pl_chain_ok and ('2865' in bt_pr_dis or '0xb31' in bt_pr_dis) and ('<bt_acc_reset_prefs>' in bt_pr_dis) and bt_pr_chain_ok and ('000061b9' in bt_sg_dis) and ('000061ba' in bt_ss_dis) and (bt_next_s[0] in bt_sg_dis) and (bt_next_s[1] in bt_ss_dis) and ('00014dcc' not in bt_pool.lower()))
         )
         if not bt_elf_ok:
             ok = False
@@ -8107,7 +8294,7 @@ def audit_elf_and_hooks(
             do_np_init_dis, do_np_rel_dis, do_np_apply_dis, do_ms_draw_dis, do_ms_sched_dis, do_ms_c_dis,
         ))
         do_elf_ok = (
-            ('g_display_opts' in symbols and BSS_BASE <= symbols.get('g_display_opts', 0) < BSS_BASE + exp_bss and (BSS_BASE + exp_bss < 0x1453A000) and (hook_mnem_map.get(717352) == 'b') and (hook_sym_map.get(717352) == ('hold_menu_prefs_load_hook' if 'hold_menu' in features else 'screen_lock_prefs_load_hook' if 'screen_lock' in features else 'display_opts_prefs_load_hook')) and (hook_mnem_map.get(560332) == 'b') and (hook_sym_map.get(560332) == ('hold_menu_prefs_reset_hook' if 'hold_menu' in features else 'screen_lock_prefs_reset_hook' if 'screen_lock' in features else 'display_opts_prefs_reset_hook')) and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook')) and bool(do_pl_dis and do_pr_dis and do_sg_dis and do_ss_dis and do_sync_dis and do_rst_dis and do_get_dis and do_set_dis) and ('2842' in do_pr_dis or '0xb1a' in do_pr_dis) and ('0xb38' not in do_pool.lower()) and (do_next_p[0] in do_pl_dis) and (do_next_p[1] in do_pr_dis) and (do_next_s[0] in do_sg_dis) and (do_next_s[1] in do_ss_dis) and ('00014dcc' not in do_pool.lower()))
+            ('g_display_opts' in symbols and BSS_BASE <= symbols.get('g_display_opts', 0) < BSS_BASE + exp_bss and (BSS_BASE + exp_bss < 0x1453A000) and (hook_mnem_map.get(717352) == 'b') and (hook_sym_map.get(717352) == ('hold_menu_prefs_load_hook' if 'hold_menu' in features else 'screen_lock_prefs_load_hook' if 'screen_lock' in features else 'display_opts_prefs_load_hook')) and (hook_mnem_map.get(560332) == 'b') and (hook_sym_map.get(560332) == ('hold_menu_prefs_reset_hook' if 'hold_menu' in features else 'screen_lock_prefs_reset_hook' if 'screen_lock' in features else 'display_opts_prefs_reset_hook')) and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('search_settings_get_hook' if 'search' in features else 'lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook' if 'stopwatch' in features else 'display_opts_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('search_settings_set_hook' if 'search' in features else 'lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook' if 'stopwatch' in features else 'display_opts_settings_set_hook')) and bool(do_pl_dis and do_pr_dis and do_sg_dis and do_ss_dis and do_sync_dis and do_rst_dis and do_get_dis and do_set_dis) and ('2842' in do_pr_dis or '0xb1a' in do_pr_dis) and ('0xb38' not in do_pool.lower()) and (do_next_p[0] in do_pl_dis) and (do_next_p[1] in do_pr_dis) and (do_next_s[0] in do_sg_dis) and (do_next_s[1] in do_ss_dis) and ('00014dcc' not in do_pool.lower()))
         )
         if "album_view" in features:
             do_elf_ok = do_elf_ok and (
@@ -8217,7 +8404,7 @@ def audit_elf_and_hooks(
             )
         )
         sw_elf_ok = (
-            ('g_sw' in symbols and BSS_BASE <= symbols.get('g_sw', 0) < BSS_BASE + exp_bss and (BSS_BASE + exp_bss < 0x1453A000) and (hook_mnem_map.get(428096) == 'b') and (hook_sym_map.get(428096) == 'home_mask_ext_hook') and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook')) and (hook_mnem_map.get(575096) == 'bl') and (hook_sym_map.get(575096) == ('lyrics_dispatch' if 'lyrics' in features else 'screen_lock_dispatch' if 'screen_lock' in features else 'stopwatch_dispatch')) and (sw_next_s[0] in extract_func_disasm('stopwatch_settings_get_hook')) and (sw_next_s[1] in extract_func_disasm('stopwatch_settings_set_hook')) and ('00014dcc' not in extract_func_disasm('stopwatch_paint').lower()) and (not any(('__aeabi_' in s and 'div' in s for s in symbols))))
+            ('g_sw' in symbols and BSS_BASE <= symbols.get('g_sw', 0) < BSS_BASE + exp_bss and (BSS_BASE + exp_bss < 0x1453A000) and (hook_mnem_map.get(428096) == 'b') and (hook_sym_map.get(428096) == 'home_mask_ext_hook') and (hook_mnem_map.get(461360) == 'b') and (hook_sym_map.get(461360) == ('search_settings_get_hook' if 'search' in features else 'lyrics_settings_get_hook' if 'lyrics' in features else 'hold_menu_settings_get_hook' if 'hold_menu' in features else 'screen_lock_settings_get_hook' if 'screen_lock' in features else 'stopwatch_settings_get_hook')) and (hook_mnem_map.get(810664) == 'b') and (hook_sym_map.get(810664) == ('search_settings_set_hook' if 'search' in features else 'lyrics_settings_set_hook' if 'lyrics' in features else 'hold_menu_settings_set_hook' if 'hold_menu' in features else 'screen_lock_settings_set_hook' if 'screen_lock' in features else 'stopwatch_settings_set_hook')) and (hook_mnem_map.get(575096) == 'bl') and (hook_sym_map.get(575096) == ('search_dispatch' if 'search' in features else 'lyrics_dispatch' if 'lyrics' in features else 'screen_lock_dispatch' if 'screen_lock' in features else 'stopwatch_dispatch')) and (sw_next_s[0] in extract_func_disasm('stopwatch_settings_get_hook')) and (sw_next_s[1] in extract_func_disasm('stopwatch_settings_set_hook')) and ('00014dcc' not in extract_func_disasm('stopwatch_paint').lower()) and (not any(('__aeabi_' in s and 'div' in s for s in symbols))))
         )
         if not sw_elf_ok:
             ok = False
@@ -8230,8 +8417,8 @@ def audit_elf_and_hooks(
             )
     else:
         if (
-            (word(enhanced_osos, 0x068840) != 0xEA000043 and "screen_lock" not in features)
-            or (word(enhanced_osos, 0x0212C4) != 0x00037354 and "screen_lock" not in features and "lyrics" not in features)
+            (word(enhanced_osos, 0x068840) != 0xEA000043 and "screen_lock" not in features and "search" not in features)
+            or (word(enhanced_osos, 0x0212C4) != 0x00037354 and "screen_lock" not in features and "lyrics" not in features and "search" not in features)
             or any(s.startswith("stopwatch_") or s in ("g_sw", "home_mask_ext_hook") for s in symbols)
         ):
             ok = False
@@ -8307,13 +8494,13 @@ def audit_elf_and_hooks(
             and hook_mnem_map.get(0x088CCC) == "b"
             and hook_sym_map.get(0x088CCC) == ("hold_menu_prefs_reset_hook" if "hold_menu" in features else "screen_lock_prefs_reset_hook")
             and hook_mnem_map.get(0x070A30) == "b"
-            and hook_sym_map.get(0x070A30) == ("lyrics_settings_get_hook" if "lyrics" in features else ("hold_menu_settings_get_hook" if "hold_menu" in features else "screen_lock_settings_get_hook"))
+            and hook_sym_map.get(0x070A30) == ("search_settings_get_hook" if "search" in features else ("lyrics_settings_get_hook" if "lyrics" in features else ("hold_menu_settings_get_hook" if "hold_menu" in features else "screen_lock_settings_get_hook")))
             and hook_mnem_map.get(0x0C5EA8) == "b"
-            and hook_sym_map.get(0x0C5EA8) == ("lyrics_settings_set_hook" if "lyrics" in features else ("hold_menu_settings_set_hook" if "hold_menu" in features else "screen_lock_settings_set_hook"))
+            and hook_sym_map.get(0x0C5EA8) == ("search_settings_set_hook" if "search" in features else ("lyrics_settings_set_hook" if "lyrics" in features else ("hold_menu_settings_set_hook" if "hold_menu" in features else "screen_lock_settings_set_hook")))
             and hook_mnem_map.get(0x0A9658) == "b"
             and hook_sym_map.get(0x0A9658) == "screen_lock_input_hook"
             and hook_mnem_map.get(0x08C678) == "bl"
-            and hook_sym_map.get(0x08C678) == ("lyrics_dispatch" if "lyrics" in features else "screen_lock_dispatch")
+            and hook_sym_map.get(0x08C678) == ("search_dispatch" if "search" in features else ("lyrics_dispatch" if "lyrics" in features else "screen_lock_dispatch"))
             and hook_mnem_map.get(0x068840) == "b"
             and hook_sym_map.get(0x068840) == sl_hm_sym
             and hook_mnem_map.get(0x0DB9E0) == "b"
@@ -8418,9 +8605,9 @@ def audit_elf_and_hooks(
             and hook_mnem_map.get(0x088CCC) == "b"
             and hook_sym_map.get(0x088CCC) == "hold_menu_prefs_reset_hook"
             and hook_mnem_map.get(0x070A30) == "b"
-            and hook_sym_map.get(0x070A30) == ("lyrics_settings_get_hook" if "lyrics" in features else "hold_menu_settings_get_hook")
+            and hook_sym_map.get(0x070A30) == ("search_settings_get_hook" if "search" in features else ("lyrics_settings_get_hook" if "lyrics" in features else "hold_menu_settings_get_hook"))
             and hook_mnem_map.get(0x0C5EA8) == "b"
-            and hook_sym_map.get(0x0C5EA8) == ("lyrics_settings_set_hook" if "lyrics" in features else "hold_menu_settings_set_hook")
+            and hook_sym_map.get(0x0C5EA8) == ("search_settings_set_hook" if "search" in features else ("lyrics_settings_set_hook" if "lyrics" in features else "hold_menu_settings_set_hook"))
             and bool(hm_pl_dis and hm_pr_dis and hm_sg_dis and hm_ss_dis)
             and ("2875" in hm_pr_dis or "0xb3b" in hm_pr_dis)
             and ("bic\tip, ip, #2" in hm_pr_dis or "bic\tr12, r12, #2" in hm_pr_dis)
@@ -8528,11 +8715,11 @@ def audit_elf_and_hooks(
             and BSS_BASE + exp_bss < 0x1453A000
             and "g_screensaver_active" not in symbols
             and hook_mnem_map.get(0x070A30) == "b"
-            and hook_sym_map.get(0x070A30) == "lyrics_settings_get_hook"
+            and hook_sym_map.get(0x070A30) == ("search_settings_get_hook" if "search" in features else "lyrics_settings_get_hook")
             and hook_mnem_map.get(0x0C5EA8) == "b"
-            and hook_sym_map.get(0x0C5EA8) == "lyrics_settings_set_hook"
+            and hook_sym_map.get(0x0C5EA8) == ("search_settings_set_hook" if "search" in features else "lyrics_settings_set_hook")
             and hook_mnem_map.get(0x08C678) == "bl"
-            and hook_sym_map.get(0x08C678) == "lyrics_dispatch"
+            and hook_sym_map.get(0x08C678) == ("search_dispatch" if "search" in features else "lyrics_dispatch")
             and hook_mnem_map.get(0x0CFBD8) == "b"
             and hook_sym_map.get(0x0CFBD8) == "lyrics_progress_tick_hook"
             and all(untouched not in hook_sym_map or not hook_sym_map[untouched].startswith("lyrics_") for untouched in (0x10B074, 0x0DB9E0, 0x0A9658, 0x0C7554))
@@ -8570,6 +8757,152 @@ def audit_elf_and_hooks(
         else:
             details.append("PASS: lyrics disabled — 0x0CFBD8 stock & lyrics_*/g_lyr symbols absent.")
 
+    if "search" in features:
+        has_do_sr = ("album_view" in features or "menu_scroll" in features)
+        if "lyrics" in features:
+            sr_next_s = ("<lyrics_settings_get_hook>", "<lyrics_settings_set_hook>")
+        elif "hold_menu" in features:
+            sr_next_s = ("<hold_menu_settings_get_hook>", "<hold_menu_settings_set_hook>")
+        elif "screen_lock" in features:
+            sr_next_s = ("<screen_lock_settings_get_hook>", "<screen_lock_settings_set_hook>")
+        elif "stopwatch" in features:
+            sr_next_s = ("<stopwatch_settings_get_hook>", "<stopwatch_settings_set_hook>")
+        elif has_do_sr:
+            sr_next_s = ("<display_opts_settings_get_hook>", "<display_opts_settings_set_hook>")
+        elif "bt_accessory" in features:
+            sr_next_s = ("<bt_acc_settings_get_hook>", "<bt_acc_settings_set_hook>")
+        elif "iem_audio" in features:
+            sr_next_s = ("<iem_audio_settings_get_hook>", "<iem_audio_settings_set_hook>")
+        elif "artist_chrono" in features:
+            sr_next_s = ("<artist_chrono_settings_get_hook>", "<artist_chrono_settings_set_hook>")
+        elif "hw_tone" in features:
+            sr_next_s = ("<hw_tone_settings_get_hook>", "<hw_tone_settings_set_hook>")
+        elif "jack_resume" in features:
+            sr_next_s = ("<jack_resume_settings_get_hook>", "<jack_resume_settings_set_hook>")
+        elif "header_battery" in features:
+            sr_next_s = ("<header_battery_settings_get_hook>", "<header_battery_settings_set_hook>")
+        elif "skip_guard" in features:
+            sr_next_s = ("<skip_guard_get_hook>", "<skip_guard_set_hook>")
+        elif "media_actions" in features:
+            sr_next_s = ("<repeat_one_get_hook>", "<repeat_one_set_hook>")
+        elif "alarm_light" in features:
+            sr_next_s = ("<alarm_get_hook>", "<alarm_set_hook>")
+        else:
+            sr_next_s = ("00070a34", "000c5eac")
+
+        sr_next_d = (
+            "<lyrics_dispatch>" if "lyrics" in features else (
+                "<screen_lock_dispatch>" if "screen_lock" in features else (
+                    "<stopwatch_dispatch>" if "stopwatch" in features else (
+                        "<pomo_dispatch>" if "pomodoro" in features else "00097b98"
+                    )
+                )
+            )
+        )
+        sr_next_u = (
+            "<lyrics_ui_event>" if "lyrics" in features else (
+                "<screen_lock_ui_event>" if "screen_lock" in features else (
+                    "<stopwatch_ui_event>" if "stopwatch" in features else (
+                        "<pomo_ui_event>" if "pomodoro" in features else (
+                            "<up_next_ui_event>" if "up_next" in features else "0007c954"
+                        )
+                    )
+                )
+            )
+        )
+        sr_next_p = (
+            "<lyrics_bmpview_paint_hook>" if "lyrics" in features else (
+                "<stopwatch_bmpview_paint_hook>" if "stopwatch" in features else (
+                    "<screen_lock_bmpview_paint_hook>" if "screen_lock" in features else "000585b4"
+                )
+            )
+        )
+        sr_sg_dis = extract_func_disasm("search_settings_get_hook")
+        sr_ss_dis = extract_func_disasm("search_settings_set_hook")
+        sr_paint_hk_dis = extract_func_disasm("search_bmpview_paint_hook")
+        sr_disp_dis = extract_func_disasm("search_dispatch")
+        sr_ui_dis = extract_func_disasm("search_ui_event")
+        sr_hm_sym = (
+            "home_mask_ext_hook" if "stopwatch" in features else (
+                "screen_lock_home_mask_hook" if "screen_lock" in features else "search_home_mask_hook"
+            )
+        )
+        sr_unm_sym = (
+            "bb_query_clear_all_trampoline" if "browse_backstack" in features else (
+                "screen_lock_unmount_hook" if "screen_lock" in features else "search_unmount_hook"
+            )
+        )
+        sr_req_syms = (
+            "g_search", "search_settings_get_hook", "search_settings_set_hook",
+            "search_bmpview_paint_hook", "search_vm_action", "search_dispatch",
+            "search_ui_event", "search_paint", "search_on_disk_mode",
+            "search_udiv", "search_run_query", "search_utf16_to_safe_utf8",
+        )
+        sr_pool = "\n".join((
+            sr_sg_dis, sr_ss_dis, sr_paint_hk_dis, sr_disp_dis, sr_ui_dis,
+            extract_func_disasm("search_wheel_step"),
+            extract_func_disasm("search_ascii_reject_u16"),
+            extract_func_disasm("search_vm_action"),
+            extract_func_disasm("search_paint"),
+            extract_func_disasm("search_run_query"),
+            extract_func_disasm("search_utf16_to_safe_utf8"),
+            extract_func_disasm("search_on_disk_mode"),
+            extract_func_disasm("search_udiv"),
+            extract_func_disasm(sr_hm_sym),
+            extract_func_disasm(sr_unm_sym),
+        ))
+        sr_elf_ok = (
+            all(s in symbols for s in sr_req_syms)
+            and BSS_BASE <= symbols.get("g_search", 0) < BSS_BASE + exp_bss
+            and BSS_BASE + exp_bss < 0x1453A000
+            and hook_mnem_map.get(0x070A30) == "b"
+            and hook_sym_map.get(0x070A30) == "search_settings_get_hook"
+            and hook_mnem_map.get(0x0C5EA8) == "b"
+            and hook_sym_map.get(0x0C5EA8) == "search_settings_set_hook"
+            and hook_mnem_map.get(0x08C678) == "bl"
+            and hook_sym_map.get(0x08C678) == "search_dispatch"
+            and hook_mnem_map.get(0x068840) == "b"
+            and hook_sym_map.get(0x068840) == sr_hm_sym
+            and hook_mnem_map.get(0x0CC988) == "b"
+            and hook_sym_map.get(0x0CC988) == sr_unm_sym
+            and ("stopwatch" in features or "screen_lock" in features or (
+                "search_home_mask_hook" in symbols and "00068954" in extract_func_disasm("search_home_mask_hook")
+            ))
+            and ("browse_backstack" in features or "screen_lock" in features or (
+                "search_unmount_hook" in symbols
+                and "<search_on_disk_mode>" in extract_func_disasm("search_unmount_hook")
+                and "000cc98c" in extract_func_disasm("search_unmount_hook")
+            ))
+            and ((not ("stopwatch" in features or "screen_lock" in features)) or ("search_home_mask_hook" not in symbols))
+            and ((not ("browse_backstack" in features or "screen_lock" in features)) or ("search_unmount_hook" not in symbols))
+            and sr_next_s[0] in sr_sg_dis
+            and sr_next_s[1] in sr_ss_dis
+            and sr_next_d in sr_disp_dis
+            and sr_next_u in sr_ui_dis
+            and sr_next_p in sr_paint_hk_dis
+            and "<search_paint>" in sr_paint_hk_dis
+            and "0006019c" in sr_pool
+            and "00014dcc" not in sr_pool.lower()
+            and "00069604" not in sr_pool.lower()
+            and ("\tblx\t" not in sr_pool and " blx " not in sr_pool)
+            and not any("__aeabi_" in s and "div" in s for s in symbols)
+        )
+        if not sr_elf_ok:
+            ok = False
+            details.append("FAIL: Phase 35B search ELF hooks, 976B .bss, chaining, or zero-div/blx invariant mismatch")
+        else:
+            details.append(
+                f"PASS: Phase 35B search ELF verified (0x070A30->{sr_next_s[0]}, 0x0C5EA8->{sr_next_s[1]}, "
+                f"0x08C678->{sr_next_d}, 0x0212C4->{sr_next_p}, 0x0257D0->{sr_next_u}, "
+                f"0x068840->{sr_hm_sym}, 0x0CC988->{sr_unm_sym}, 976B .bss < 0x1453A000, 0 *div*/0x14DCC/blx/0x069604)."
+            )
+    else:
+        if any(s.startswith("search_") or s == "g_search" for s in symbols):
+            ok = False
+            details.append("FAIL: search disabled but search_*/g_search symbols present")
+        else:
+            details.append("PASS: search disabled — search_*/g_search symbols absent from ELF.")
+
     # Verify Phase 5.1 & Phase 5.2 RelVtableEdit slots
     expected_rel_vtables: dict[int, tuple[int, str]] = {}
     if "letters_scroll" in features:
@@ -8596,7 +8929,7 @@ def audit_elf_and_hooks(
             0x0257D0: (0x0257AC, "screen_lock_ui_event" if "screen_lock" in features else "stopwatch_ui_event"),
             0x0212C4: (0x021260, "stopwatch_bmpview_paint_hook"),
         })
-    if "up_next" in features and not ({"stopwatch", "pomodoro", "screen_lock", "lyrics"} & set(features)):
+    if "up_next" in features and not ({"stopwatch", "pomodoro", "screen_lock", "lyrics", "search"} & set(features)):
         expected_rel_vtables[0x0257D0] = (0x0257AC, "up_next_ui_event")
     if "screen_lock" in features:
         expected_rel_vtables[0x0257D0] = (0x0257AC, "screen_lock_ui_event")
@@ -8605,6 +8938,9 @@ def audit_elf_and_hooks(
     if "lyrics" in features:
         expected_rel_vtables[0x0257D0] = (0x0257AC, "lyrics_ui_event")
         expected_rel_vtables[0x0212C4] = (0x021260, "lyrics_bmpview_paint_hook")
+    if "search" in features:
+        expected_rel_vtables[0x0257D0] = (0x0257AC, "search_ui_event")
+        expected_rel_vtables[0x0212C4] = (0x021260, "search_bmpview_paint_hook")
 
     actual_rel_vtables = {
         int(rv["offset"], 16): (int(rv["vtable_base"], 16), rv["symbol"])
@@ -18150,7 +18486,7 @@ def emulate_browse_backstack_behavior(
 
     if "browse_backstack" not in feat_set:
         bb_chk = [(0x0A4F10, 0xE5940104), (0x0A4F7C, 0xE1A01006)]
-        if ('screen_lock' not in feat_set):
+        if ('screen_lock' not in feat_set and 'search' not in feat_set):
             bb_chk.append((0x0CC988, 0xE92D40F8))
         bad_words = [
             (hex(off), hex(word(enhanced_osos, off)), hex(exp))
@@ -27381,8 +27717,8 @@ def emulate_stopwatch_behavior(
     symbols = _load_elf_symbols(elf_path)
     if "stopwatch" not in feat_set:
         if (
-            (word(enhanced_osos, 0x068840) != 0xEA000043 and "screen_lock" not in feat_set)
-            or (word(enhanced_osos, 0x0212C4) != 0x00037354 and "screen_lock" not in feat_set and "lyrics" not in feat_set)
+            (word(enhanced_osos, 0x068840) != 0xEA000043 and "screen_lock" not in feat_set and "search" not in feat_set)
+            or (word(enhanced_osos, 0x0212C4) != 0x00037354 and "screen_lock" not in feat_set and "lyrics" not in feat_set and "search" not in feat_set)
             or any(
                 s.startswith("stopwatch_")
                 or s == "g_sw"
@@ -27627,7 +27963,11 @@ def emulate_stopwatch_behavior(
 
         # Paint check via 0x0212C4 RelVtable target
         paint_target = (0x021260 + emu._s32(word(enhanced_osos, 0x0212C4))) & 0xFFFFFFFF
-        exp_sw_paint_sym = "lyrics_bmpview_paint_hook" if "lyrics" in feat_set else "stopwatch_bmpview_paint_hook"
+        exp_sw_paint_sym = (
+            "search_bmpview_paint_hook" if "search" in feat_set else (
+                "lyrics_bmpview_paint_hook" if "lyrics" in feat_set else "stopwatch_bmpview_paint_hook"
+            )
+        )
         assert paint_target == symbols[exp_sw_paint_sym]
         zero_sw(emu)
         emu.write32(g_sw + 24, 124)
@@ -28797,14 +29137,14 @@ def emulate_screen_lock_behavior(
     if "screen_lock" not in feat_set:
         bad = any(s.startswith("screen_lock_") or s in ("g_screen_locked", "g_sl") for s in symbols)
         unowned_checks = [
-            (0x08C678, 0xEB002D46, not ({"stopwatch", "pomodoro", "lyrics"} & feat_set)),
-            (0x068840, 0xEA000043, "stopwatch" not in feat_set),
-            (0x0212C4, 0x00037354, not ({"stopwatch", "lyrics"} & feat_set)),
+            (0x08C678, 0xEB002D46, not ({"stopwatch", "pomodoro", "lyrics", "search"} & feat_set)),
+            (0x068840, 0xEA000043, "stopwatch" not in feat_set and "search" not in feat_set),
+            (0x0212C4, 0x00037354, not ({"stopwatch", "lyrics", "search"} & feat_set)),
             (0x0A9658, 0xE92D4038, True),
             (0x0DB9E0, 0xE92D40F0, True),
             (0x0CC2CC, 0xE59F1030, True),
             (0x0CC330, 0xEBFF3685, "bt_accessory" not in feat_set),
-            (0x0CC988, 0xE92D40F8, "browse_backstack" not in feat_set),
+            (0x0CC988, 0xE92D40F8, "browse_backstack" not in feat_set and "search" not in feat_set),
         ]
         if bad or any(cond and word(enhanced_osos, off) != exp for off, exp, cond in unowned_checks):
             return False, ["FAIL: ARMv4TEmu screen_lock disabled check (hooks or screen_lock_* symbols present)"]
@@ -31259,6 +31599,1340 @@ def verify_lyrics_rom_strict(
     return ok, details
 
 
+def verify_search_rom_strict(
+    enhanced_osos: bytes,
+    elf_path: Path,
+    features: list[str],
+    target_name: str = "mini2g",
+    manifest: dict | None = None,
+) -> tuple[bool, list[str]]:
+    """StrictARMv4TEmu + ARMv4TEmu + un-stubbed ScriptVM SR-ROM-1..11 suite for Phase 35B/35C search."""
+    feat_set = set(features)
+    if "search" not in feat_set:
+        syms_off = _load_elf_symbols(elf_path) if elf_path.exists() else {}
+        if any(s.startswith("search_") or s == "g_search" for s in syms_off):
+            return False, [f"FAIL: SR-ROM ({target_name}) disabled check: search symbols leaked"]
+        return True, [f"PASS: SR-ROM ({target_name}) disabled — search_* / g_search absent."]
+
+    syms = _load_elf_symbols(elf_path)
+    g_search = syms["g_search"]
+    SRCH_SIZE = 976
+    assert g_search >= 0x14500000 and g_search + SRCH_SIZE < 0x1453A000
+
+    if target_name == "mini2g":
+        data_desc = 0x020738
+        A = {
+            "font_init": 0x01CF24, "svc_reg_init": 0x01CC90, "rsrc_mount": 0x04A618, "rsrc_mgr_init": 0x04A64C,
+            "os_syscall": 0x029674, "Surf_base_init": 0x0E1F5C, "Surf_ext_init": 0x0885AC,
+            "screen_surf_ptr": 0x103CDC68, "ui_global": 0x1041E7B4, "app_global": 0x10419D18,
+            "malloc": 0x0D254C, "free": 0x0D253C, "tls_get": 0x09A534,
+            "lock_9179c": 0x09179C, "unlock_91afc": 0x091AFC,
+            "sem_9a21c": 0x09A21C, "sem_9a224": 0x09A224,
+            "rtos_2e158": 0x02E158, "rtos_3c40c": 0x03C40C,
+            "lcd_begin": 0x038680, "lcd_end": 0x05E380,
+            "graf_init": 0x0EEF50, "setup_ctx": 0x064644, "set_blit_mode": 0x0C4AA8,
+            "set_color": 0x0C3DA4, "apply_style": 0x0C3DAC, "fill_rect": 0x09F054,
+            "move_to": 0x0978A0, "draw_text_clip": 0x058C18, "measure_text": 0x0962A0,
+            "graf_destroy": 0x0F98A4, "utf8_count_cp": 0x152794,
+            "svc_get": 0x0623FC, "inv": 0x0397C8, "clicker": 0x06019C, "loc_str": 0x06F6A0,
+            "prefs_dirty": 0x0992B0, "home_mask": 0x068830,
+            "loc_zero": 0x069B2C, "str_id_wrap": 0x073898, "app_get": 0x06D27C,
+            "settings_get": 0x06FEE0, "settings_set": 0x0C5230, "reset_main_menu": 0x0B8078,
+            "unmount_hook": 0x0CC988, "unmount_cont": 0x0CC98C,
+            "drv_get": 0x09D37C, "fs_close": 0x09CC68, "vfs_unlink_raw": 0x09CF10,
+            "db_lock": 0x093A78, "db_unlock": 0x0D8170, "strc_get": 0x073028,
+            "reset_filters": 0x0BFC14, "build_artists": 0x06E454, "build_albums": 0x06E3D0, "build_songs": 0x06E7CC,
+            "set_sort_ctx": 0x0DB440, "sel_artist": 0x0BEAFC, "refresh_albums": 0x0D89D0,
+            "sel_fe_songs_otg": 0x0DB3D4, "sel_album": 0x0BE920,
+            "create_ephem": 0x0985C0, "set_shuffle": 0x0C4C20, "clone_item": 0x046FAC,
+            "build_shuffle": 0x0C996C, "inv_slot": 0x051AB8, "destroy_ephem": 0x0514C8, "destroy_pl": 0x0514F8,
+            "start_item": 0x0A2EC0, "audio_notify": 0x0DA658, "ui_refresh": 0x0D9478,
+            "vm_get": 0x06966C, "cast_view": 0x05B224, "lv_a": 0x0C9FB0, "lv_b": 0x0A5804, "lv_c": 0x08C2DC,
+            "cur_pl": 0x0693D0,
+            "send_cmd": 0x08C664, "next_dispatch": 0x097B98, "ui_ev_fallback": 0x07C954, "wheel_delta_fn": 0x08A5BC,
+            "bmp_paint_slot": 0x0212C4, "bmp_vt": 0x021260,
+            "ui_ev_slot": 0x0257D0, "ui_ev_base": 0x0257AC,
+            "script_boot": 0x088070, "script_mgr_global": 0x10419EF0, "script_vm_global": 0x1041B0B8,
+            "script_g_first": 0x1041B08C, "script_g_arr": 0x1041B09C, "script_get_prop": 0x08FC5C,
+            "def_methods": 0x09088C, "new_jsobj": 0x1258C0,
+            "js_malloc": 0x091170, "js_free": 0x0910FC, "js_realloc": 0x09120C,
+            "settings_ctor": 0x0E7780, "script_wrap_cpp": 0x097DC8,
+        }
+    elif target_name == "mini1g":
+        data_desc = 0x0202B8
+        A = {
+            "font_init": 0x01CAA4, "svc_reg_init": 0x01C810, "rsrc_mount": 0x04A1C0, "rsrc_mgr_init": 0x04A1F4,
+            "os_syscall": 0x0291F4, "Surf_base_init": 0x0E1DFC, "Surf_ext_init": 0x088278,
+            "screen_surf_ptr": 0x103CDC98, "ui_global": 0x1041E7E4, "app_global": 0x10419D48,
+            "malloc": 0x0D23B4, "free": 0x0D23A4, "tls_get": 0x09A200,
+            "lock_9179c": 0x091468, "unlock_91afc": 0x0917C8,
+            "sem_9a21c": 0x099EE8, "sem_9a224": 0x099EF0,
+            "rtos_2e158": 0x02DCE0, "rtos_3c40c": 0x03BFB4,
+            "lcd_begin": 0x038208, "lcd_end": 0x05E034,
+            "graf_init": 0x0EEDF0, "setup_ctx": 0x0642F8, "set_blit_mode": 0x0C4910,
+            "set_color": 0x0C3C0C, "apply_style": 0x0C3C14, "fill_rect": 0x09ED20,
+            "move_to": 0x09756C, "draw_text_clip": 0x0588CC, "measure_text": 0x095F6C,
+            "graf_destroy": 0x0F9744, "utf8_count_cp": 0x152A64,
+            "svc_get": 0x0620B0, "inv": 0x039350, "clicker": 0x05FE50, "loc_str": 0x06F36C,
+            "prefs_dirty": 0x098F7C, "home_mask": 0x0684E4,
+            "loc_zero": 0x0697E0, "str_id_wrap": 0x073564, "app_get": 0x06CF30,
+            "settings_get": 0x06FBAC, "settings_set": 0x0C5098, "reset_main_menu": 0x0B7D64,
+            "unmount_hook": 0x0CC7F0, "unmount_cont": 0x0CC7F4,
+            "drv_get": 0x09D048, "fs_close": 0x09C934, "vfs_unlink_raw": 0x09CBDC,
+            "db_lock": 0x093744, "db_unlock": 0x0D8010, "strc_get": 0x072CF4,
+            "reset_filters": 0x0BF914, "build_artists": 0x06E108, "build_albums": 0x06E084, "build_songs": 0x06E480,
+            "set_sort_ctx": 0x0DB2E0, "sel_artist": 0x0BE7FC, "refresh_albums": 0x0D8870,
+            "sel_fe_songs_otg": 0x0DB274, "sel_album": 0x0BE620,
+            "create_ephem": 0x09828C, "set_shuffle": 0x0C4A88, "clone_item": 0x046B54,
+            "build_shuffle": 0x0C97D4, "inv_slot": 0x05176C, "destroy_ephem": 0x05117C, "destroy_pl": 0x0511AC,
+            "start_item": 0x0A2B8C, "audio_notify": 0x0DA4F8, "ui_refresh": 0x0D9318,
+            "vm_get": 0x069320, "cast_view": 0x05AED8, "lv_a": 0x0C9E18, "lv_b": 0x0A54D0, "lv_c": 0x08BFA8,
+            "cur_pl": 0x069084,
+            "send_cmd": 0x08C330, "next_dispatch": 0x097864, "ui_ev_fallback": 0x07C620, "wheel_delta_fn": 0x08A288,
+            "bmp_paint_slot": 0x020E44, "bmp_vt": 0x020DE0,
+            "ui_ev_slot": 0x025350, "ui_ev_base": 0x02532C,
+            "script_boot": 0x087D3C, "script_mgr_global": 0x10419F20, "script_vm_global": 0x1041B0E8,
+            "script_g_first": 0x1041B0BC, "script_g_arr": 0x1041B0CC, "script_get_prop": 0x08F928,
+            "def_methods": 0x090558, "new_jsobj": 0x125750,
+            "js_malloc": 0x090E3C, "js_free": 0x090DC8, "js_realloc": 0x090ED8,
+            "settings_ctor": 0x0E7620, "script_wrap_cpp": 0x097A94,
+        }
+    else:
+        raise ValueError(f"Unsupported target_name: {target_name}")
+
+    SRCH_ACT_LEAVE = 0x6126
+    SRCH_ACT_HOLD_SELECT = 0x6127
+    SRCH_ACT_IS_RESULTS = 0x6128
+    SRCH_ACT_ENTER = 0x6129
+    SRCH_ACT_FRESH = 0x612A
+    SRCH_ACT_MENU = 0x612C
+    SRCH_ACT_SELECT = 0x612D
+    SRCH_ACT_NEXT = 0x612E
+    SRCH_ACT_PREV = 0x612F
+
+    if target_name == "mini2g":
+        groups = pixo_directory(enhanced_osos)
+        t_off, t_sz = groups["TCmd"][2][0x2380]
+    else:
+        tgt_pixo_root = build_enhanced_141.TARGETS[target_name].pixo_root
+        data_base = tgt_pixo_root + word(enhanced_osos, tgt_pixo_root + 4)
+        gcnt = word(enhanced_osos, tgt_pixo_root + 8)
+        t_off, t_sz = 0, 0
+        for gi in range(gcnt):
+            hdr = tgt_pixo_root + 12 + 16 * gi
+            if enhanced_osos[hdr : hdr + 4][::-1] == b"TCmd":
+                cnt = word(enhanced_osos, hdr + 4)
+                tbl = tgt_pixo_root + word(enhanced_osos, hdr + 12)
+                for key, rel_off, sz in struct.iter_unpack("<III", enhanced_osos[tbl : tbl + 12 * cnt]):
+                    if key == 0x2380:
+                        t_off, t_sz = data_base + rel_off, sz
+                        break
+                break
+        assert t_off > 0 and t_sz > 0, f"TCmd 0x2380 missing in {target_name}"
+    _, _, _, _, _, _, t_funcs = build_enhanced_141.tcmd_parse(enhanced_osos[t_off : t_off + t_sz])
+    t_map = {a: (argc, loc, stk, code) for a, argc, loc, stk, code in t_funcs}
+    del t_map
+    if manifest is not None:
+        sr_mut = next(m for m in manifest["applied"]["resources"]["mutations"] if m["feature"] == "search")
+        sr_open = int(sr_mut["tcmd_atoms"][0])
+        pn_mut = next((m for m in manifest["applied"]["resources"]["mutations"] if m["feature"] == "play_next"), None)
+        pn_screen = int(pn_mut["tcmd_atoms"][0]) if pn_mut else 0
+    else:
+        _, _, _, _, _, _, raw_f = build_enhanced_141.tcmd_parse(enhanced_osos[t_off : t_off + t_sz])
+        sr_open = max(a for a, *_ in raw_f if a >= 2287) - 11
+        pn_screen = 0
+    sr_screen = sr_open + 1
+    sr_leave = sr_open + 2
+    sr_select = sr_open + 3
+    sr_hold_select = sr_open + 4
+    sr_next = sr_open + 5
+    sr_prev = sr_open + 6
+    sr_hold_next = sr_open + 7
+    sr_hold_prev = sr_open + 8
+    sr_menu = sr_open + 9
+    sr_wheel = sr_open + 10
+    sr_cmd_wheel = sr_wheel * 4 + 2
+
+    def _call(emu: ARMv4TEmu, pc: int, r0: int = 0, r1: int = 0, r2: int = 0, r3: int = 0, max_steps: int = 200000) -> int:
+        emu.reset_regs()
+        saved = [0x99990000 + i for i in range(4, 12)]
+        for idx, sv in enumerate(saved, start=4):
+            emu.regs[idx] = sv
+        sp0 = emu.regs[13]
+        emu.regs[0], emu.regs[1], emu.regs[2], emu.regs[3] = r0, r1, r2, r3
+        emu.run(pc, max_steps=max_steps)
+        assert emu.regs[13] == sp0, f"0x{pc:06X} SP imbalance"
+        for idx, sv in enumerate(saved, start=4):
+            assert emu.regs[idx] == sv, f"0x{pc:06X} clobbered r{idx}"
+        return emu.regs[0]
+
+    def _zero_srch(emu: ARMv4TEmu) -> None:
+        emu.write_bytes(g_search, b"\x00" * SRCH_SIZE)
+        for sym_n, sym_sz in (
+            ("g_screen_locked", 4), ("g_sl", 84), ("g_sw", 356),
+            ("pomo_ui_visible", 4), ("g_up_next", 152), ("g_lyr", 64),
+            ("gapless_handoff_state", 64),
+        ):
+            if sym_n in syms:
+                emu.write_bytes(syms[sym_n], b"\x00" * sym_sz)
+
+    def _read_cstr(emu: ARMv4TEmu, addr: int, cap: int = 128) -> bytes:
+        out = bytearray()
+        for off in range(cap):
+            b = emu.read8(addr + off)
+            if b == 0:
+                return bytes(out)
+            out.append(b)
+        return bytes(out)
+
+    def _read_hits(emu: ARMv4TEmu) -> list[tuple[int, int, int]]:
+        cnt = emu.read8(g_search + 0x342)
+        return [
+            (emu.read8(g_search + 0x004 + k * 4), emu.read8(g_search + 0x004 + k * 4 + 1), emu.read16(g_search + 0x004 + k * 4 + 2))
+            for k in range(cnt)
+        ]
+
+    def _query_bytes(emu: ARMv4TEmu) -> bytes:
+        n = emu.read8(g_search + 0x33A)
+        return bytes(emu.read8(g_search + 0x304 + k) for k in range(n))
+
+    def _boot_srch_emu(strict: bool = False, unstub_script: bool = False):
+        if unstub_script:
+            class _StackTrackStrictEmu(StrictARMv4TEmu):
+                def __init__(self, rom: bytes) -> None:
+                    super().__init__(rom)
+                    self.stk_lo = 0
+                    self.stk_hi = 0
+                    self.min_sp = 0xFFFFFFFF
+
+                def write8(self, addr: int, val: int) -> None:
+                    if self.stk_hi:
+                        sp_now = self.regs[13] & self.M32
+                        if self.stk_lo <= sp_now <= self.stk_hi and sp_now < self.min_sp:
+                            self.min_sp = sp_now
+                        uaddr = addr & self.M32
+                        if self.stk_lo <= uaddr < self.stk_hi and uaddr < self.min_sp:
+                            self.min_sp = uaddr
+                    super().write8(addr, val)
+
+            emu: ARMv4TEmu = _StackTrackStrictEmu(enhanced_osos)
+        else:
+            emu = StrictARMv4TEmu(enhanced_osos) if strict else ARMv4TEmu(enhanced_osos)
+
+        if strict:
+            for k in range(11):
+                src, d_dst, d_len, z_len, _ = struct.unpack_from("<5I", enhanced_osos, data_desc + 20 * k)
+                d_src = src & 0xFFFFFF
+                if d_len > 0:
+                    emu.write_bytes(d_dst, enhanced_osos[d_src : d_src + d_len])
+                if z_len > 0:
+                    for pg in range((d_dst + d_len) & ~0xFFF, (d_dst + d_len + z_len + 0xFFF) & ~0xFFF, 0x1000):
+                        emu._get_page_for_write(pg)
+            for addr in syms.values():
+                if (0x14500000 <= addr < 0x14600000) or (0x10500000 <= addr < 0x10600000):
+                    emu._get_page_for_write(addr & ~0xFFF)
+                    emu._get_page_for_write((addr + SRCH_SIZE + 4096) & ~0xFFF)
+            for pg in range(g_search & ~0xFFF, (g_search + SRCH_SIZE + 4096 + 0xFFF) & ~0xFFF, 0x1000):
+                emu._get_page_for_write(pg)
+
+        heap = {"ptr": 0x18100000}
+        tls_blk = emu.alloc(0x100)
+
+        def _malloc(e: ARMv4TEmu) -> None:
+            sz = max(4, (e.regs[0] + 15) & ~15)
+            addr = heap["ptr"]
+            heap["ptr"] += sz
+            if isinstance(e, StrictARMv4TEmu):
+                for pg in range(addr & ~0xFFF, (addr + sz + 0xFFF) & ~0xFFF, 0x1000):
+                    e._get_page_for_write(pg)
+            e.regs[0] = addr
+
+        def _os_syscall(e: ARMv4TEmu) -> None:
+            req = e.regs[0]
+            if req and e.read32(req) == 13:
+                e.write32(req + 4, 0)
+            e.regs[0] = 0
+
+        emu.stubs[A["malloc"]] = _malloc
+        emu.stubs[A["free"]] = lambda e: None
+        emu.stubs[A["tls_get"]] = lambda e: setattr(e, "regs", [tls_blk] + e.regs[1:])
+        for rk in ("lock_9179c", "unlock_91afc", "sem_9a21c", "sem_9a224", "rtos_2e158", "rtos_3c40c"):
+            emu.stubs[A[rk]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+        emu.stubs[A["os_syscall"]] = _os_syscall
+        emu.stubs[A["lcd_begin"]] = lambda e: None
+        emu.stubs[A["lcd_end"]] = lambda e: None
+
+        rprov = 0
+        fb_ptr = 0
+        stride = 36
+        if strict:
+            tls_ctx = emu.alloc(0x80)
+            emu.write32(tls_blk + 12, tls_ctx)
+            emu.reset_regs(); emu.run(A["svc_reg_init"])
+            emu.reset_regs(); emu.run(A["font_init"])
+            emu.reset_regs(); emu.run(A["rsrc_mount"])
+            emu.reset_regs(); emu.run(A["rsrc_mgr_init"])
+            rprov = emu.regs[0]
+            assert rprov != 0 and emu.read32(tls_ctx + 0x30) != 0
+
+            fb_ptr = emu.alloc(stride * 110, fill=0)
+            screen_surf = emu.alloc(0xC0)
+            rect_0 = emu.alloc(16)
+            for idx, v in enumerate((0, 0, 110, 138)):
+                emu.write32(rect_0 + 4 * idx, v)
+            emu.reset_regs(); emu.regs[0] = screen_surf; emu.run(A["Surf_base_init"])
+            sp0 = emu.regs[13]
+            emu.reset_regs(); emu.regs[0] = screen_surf; emu.regs[1] = rect_0; emu.regs[2] = fb_ptr; emu.regs[3] = stride
+            emu.regs[13] = sp0 - 12
+            emu.write32(emu.regs[13] + 0, 2); emu.write32(emu.regs[13] + 4, 0); emu.write32(emu.regs[13] + 8, 0)
+            emu.run(A["Surf_ext_init"])
+            emu.regs[13] = sp0
+            emu.write32(A["screen_surf_ptr"], screen_surf)
+
+        app = emu.alloc(0xC00)
+        prefs = emu.alloc(0xC00)
+        ui = emu.alloc(0x2000)
+        query = emu.alloc(0xB00)
+        audio = emu.alloc(0x2A00)
+        db = emu.alloc(0x200)
+        cur_pl = emu.alloc(0x100)
+        settings = emu.alloc(0x200)
+        settings_vt = emu.alloc(0x80)
+        owner = emu.alloc(0x80)
+        notify_stub = 0x17E01000
+        emu.write32(A["app_global"], app)
+        emu.write32(A["ui_global"], ui)
+        emu.write32(prefs + 4, audio)
+        emu.write32(app + 0x04, audio)
+        emu.write32(app + 0x18, ui)
+        emu.write32(app + 0x124, prefs)
+        emu.write32(ui + 0x1C, query)
+        emu.write32(ui + 0x20, audio)
+        emu.write32(ui + 0x19B4, 1)
+        emu.write32(query + 0x00, prefs)
+        emu.write32(query + 0x48, cur_pl)
+        emu.write32(query + 0xA70, db)
+        emu.write32(settings + 0x00, settings_vt)
+        emu.write32(settings + 0x58, query)
+        emu.write32(settings_vt + 0x48, (notify_stub - settings_vt) & 0xFFFFFFFF)
+
+        st: dict[str, object] = {
+            "trace": [], "inv": 0, "clicks": 0, "wheel_d": 0,
+            "n_albums_after_artist": 2, "lv_resets": [], "next_ephem": 0x19000000,
+            "ephem_items": [], "clones": [], "next_cmds": [], "cmds": [],
+            "destroyed_ephem": 0, "destroyed_pl": 0, "shuf_calls": [],
+            "start_calls": [], "dirty": 0, "strc_fallback": [],
+            "art_arr": 0, "art_cnt": 0, "alb_arr": 0, "alb_cnt": 0, "sng_arr": 0, "sng_cnt": 0,
+            "cur_pl": cur_pl, "loc_strs": {0x6126: b"No Matches", 0x6127: b"clr", 0x6128: b"Done"},
+        }
+
+        def _alloc_vm_mem(sz: int) -> int:
+            addr = emu.alloc(sz)
+            return addr
+
+        st["alloc"] = _alloc_vm_mem
+
+        # Real / instrumented ViewManager (0x06966C) -> view_id -> cont (0x1100) -> lv (0x1700)
+        vm_obj = emu.alloc(0x40)
+        vm_root_w = emu.alloc(0x40)
+        vm_root_vt = emu.alloc(0x100)
+        view_260f = emu.alloc(0x40)
+        view_260e = emu.alloc(0x40)
+        v_vt = emu.alloc(0x100)
+        cont_260f = emu.alloc(0x40)
+        cont_260e = emu.alloc(0x40)
+        c_vt = emu.alloc(0x100)
+        lv_260f = emu.alloc(0xC0)
+        lv_260e = emu.alloc(0xC0)
+        emu.write32(lv_260f + 0x9C, 1)  # vmin = 1
+        emu.write32(lv_260f + 0xA8, 9)
+        emu.write32(lv_260f + 0xB0, 1)
+        emu.write32(lv_260e + 0x9C, 0)  # vmin = 0
+        emu.write32(lv_260e + 0xA8, 7)
+        emu.write32(lv_260e + 0xB0, 0)
+        find_view_pc, foc_view_pc, child_cont_pc = 0x17E02000, 0x17E02010, 0x17E02020
+        emu.stubs[find_view_pc] = lambda e: setattr(
+            e, "regs", [(view_260f if e.regs[1] == 0x260F else (view_260e if e.regs[1] == 0x260E else 0))] + e.regs[1:]
+        )
+        emu.stubs[foc_view_pc] = lambda e: setattr(
+            e, "regs", [(cont_260f if e.regs[0] == view_260f else cont_260e)] + e.regs[1:]
+        )
+        emu.stubs[child_cont_pc] = lambda e: setattr(
+            e, "regs", [(lv_260f if e.regs[0] == cont_260f else lv_260e)] + e.regs[1:]
+        )
+        emu.write32(vm_obj + 0x20, vm_root_w)
+        emu.write32(vm_root_w + 0x00, vm_root_vt)
+        emu.write32(vm_root_vt + 0xCC, (find_view_pc - vm_root_vt) & 0xFFFFFFFF)
+        for v_p in (view_260f, view_260e):
+            emu.write32(v_p + 0x00, v_vt)
+        emu.write32(v_vt + 0xD0, (foc_view_pc - v_vt) & 0xFFFFFFFF)
+        for c_p in (cont_260f, cont_260e):
+            emu.write32(c_p + 0x00, c_vt)
+        emu.write32(c_vt + 0xE4, (child_cont_pc - c_vt) & 0xFFFFFFFF)
+        st["lv_260f"] = lv_260f
+        st["lv_260e"] = lv_260e
+
+        emu.stubs[notify_stub] = lambda e: None
+        emu.stubs[A["prefs_dirty"]] = lambda e: st.__setitem__("dirty", int(st["dirty"]) + 1)
+        emu.stubs[A["loc_zero"]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+        emu.stubs[A["str_id_wrap"]] = lambda e: setattr(e, "regs", [0x18000000 + e.regs[1]] + e.regs[1:])
+        emu.stubs[A["app_get"]] = lambda e: setattr(e, "regs", [app] + e.regs[1:])
+        emu.stubs[A["ui_ev_fallback"]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+        if not strict:
+            emu.stubs[A["svc_get"]] = lambda e: setattr(e, "regs", [owner] + e.regs[1:])
+        emu.stubs[A["inv"]] = lambda e: st.__setitem__("inv", int(st["inv"]) + 1)
+        emu.stubs[A["clicker"]] = lambda e: st.__setitem__("clicks", int(st["clicks"]) + 1)
+        emu.stubs[A["wheel_delta_fn"]] = lambda e: setattr(e, "regs", [int(st["wheel_d"]) & 0xFFFFFFFF] + e.regs[1:])
+        if not strict:
+            loc_str_bufs: dict[int, int] = {}
+            def _loc_str_stub(e: ARMv4TEmu) -> None:
+                sid = e.regs[1]
+                sbytes = st["loc_strs"].get(sid, b"")
+                if sid not in loc_str_bufs:
+                    baddr = emu.alloc(len(sbytes) + 1)
+                    emu.write_bytes(baddr, sbytes + b"\x00")
+                    loc_str_bufs[sid] = baddr
+                e.regs[0] = loc_str_bufs[sid]
+            emu.stubs[A["loc_str"]] = _loc_str_stub
+
+        emu.stubs[A["db_lock"]] = lambda e: (st["trace"].append(("db_lock", e.regs[0])), setattr(e, "regs", [0] + e.regs[1:]))[-1]
+        emu.stubs[A["db_unlock"]] = lambda e: (st["trace"].append(("db_unlock", e.regs[0])), setattr(e, "regs", [0] + e.regs[1:]))[-1]
+        emu.stubs[A["cur_pl"]] = lambda e: setattr(e, "regs", [cur_pl] + e.regs[1:])
+        emu.stubs[A["reset_filters"]] = lambda e: (
+            st["trace"].append(("reset_filters", e.regs[1])),
+            e.write32(query + 0xA8C, int(st["art_arr"])), e.write32(query + 0xA90, int(st["art_cnt"])),
+            e.write32(query + 0xA9C, int(st["alb_arr"])), e.write32(query + 0xAA0, int(st["alb_cnt"])),
+            e.write32(query + 0xAAC, int(st["sng_arr"])), e.write32(query + 0xAB0, int(st["sng_cnt"])),
+            setattr(e, "regs", [0] + e.regs[1:]),
+        )[-1]
+        emu.stubs[A["build_artists"]] = lambda e: (
+            e.write32(query + 0xA8C, int(st["art_arr"])), e.write32(query + 0xA90, int(st["art_cnt"])),
+            setattr(e, "regs", [int(st["art_cnt"])] + e.regs[1:]),
+        )[-1]
+        def _build_albums(e: ARMv4TEmu) -> None:
+            has_art_flt = (e.read16(query + 0x270) != 0)
+            n = int(st["n_albums_after_artist"]) if has_art_flt else int(st["alb_cnt"])
+            e.write32(query + 0xA9C, int(st["alb_arr"]))
+            e.write32(query + 0xAA0, n)
+            e.regs[0] = n
+        emu.stubs[A["build_albums"]] = _build_albums
+        emu.stubs[A["build_songs"]] = lambda e: (
+            st["trace"].append("build_songs"),
+            e.write32(query + 0xAAC, int(st["sng_arr"])), e.write32(query + 0xAB0, int(st["sng_cnt"])),
+            setattr(e, "regs", [int(st["sng_cnt"])] + e.regs[1:]),
+        )[-1]
+        emu.stubs[A["set_sort_ctx"]] = lambda e: st["trace"].append(("set_sort_ctx", e.regs[1]))
+        def _sel_artist(e: ARMv4TEmu) -> None:
+            e.write16(query + 0x270, e.regs[1] & 0xFFFF)
+            st["trace"].append(("sel_artist", e.regs[1]))
+            e.regs[0] = 0
+        emu.stubs[A["sel_artist"]] = _sel_artist
+        emu.stubs[A["refresh_albums"]] = lambda e: st["trace"].append("refresh_albums")
+        emu.stubs[A["sel_fe_songs_otg"]] = lambda e: st["trace"].append("sel_fe_songs_otg")
+        def _sel_album(e: ARMv4TEmu) -> None:
+            e.write16(query + 0x670, e.regs[1] & 0xFFFF)
+            e.write8(ui + 0x18A5, 9)
+            st["trace"].append(("sel_album", e.regs[1]))
+            e.regs[0] = 0
+        emu.stubs[A["sel_album"]] = _sel_album
+        def _create_ephem(e: ARMv4TEmu) -> None:
+            ep = e.alloc(0x100)
+            st["ephem_items"].clear()
+            e.write32(e.regs[1], ep)
+            e.regs[0] = 0
+        emu.stubs[A["create_ephem"]] = _create_ephem
+        emu.stubs[A["set_shuffle"]] = lambda e: e.write8(e.regs[0] + 0xE4, e.regs[1] & 1)
+        def _clone_item(e: ARMv4TEmu) -> None:
+            src_it, dst_q = e.regs[0], e.regs[1]
+            c_it = emu.alloc(0x40)
+            e.write32(c_it + 0x20, e.read32(src_it + 0x20))
+            st["clones"].append((src_it, dst_q, c_it))
+            e.regs[0] = c_it
+        emu.stubs[A["clone_item"]] = _clone_item
+        emu.stubs[A["build_shuffle"]] = lambda e: (st["shuf_calls"].append((e.regs[0], e.regs[1], e.regs[2])), setattr(e, "regs", [0] + e.regs[1:]))[-1]
+        emu.stubs[A["inv_slot"]] = lambda e: st["trace"].append(("inv_slot", e.regs[1]))
+        emu.stubs[A["destroy_ephem"]] = lambda e: (st.__setitem__("destroyed_ephem", int(st["destroyed_ephem"]) + 1), e.write32(query + 0x44, 0))[-1]
+        emu.stubs[A["destroy_pl"]] = lambda e: st.__setitem__("destroyed_pl", int(st["destroyed_pl"]) + 1)
+        emu.stubs[A["start_item"]] = lambda e: (st["start_calls"].append((e.regs[0], e.regs[1], e.regs[2])), setattr(e, "regs", [0] + e.regs[1:]))[-1]
+        emu.stubs[A["audio_notify"]] = lambda e: st["trace"].append(("audio_notify", e.regs[0]))
+        emu.stubs[A["ui_refresh"]] = lambda e: st["trace"].append(("ui_refresh", e.regs[0]))
+        emu.stubs[A["vm_get"]] = lambda e: setattr(e, "regs", [vm_obj] + e.regs[1:])
+        emu.stubs[A["cast_view"]] = lambda e: setattr(
+            e, "regs", [(e.regs[0] if (e.regs[1] == 0x1700 and e.regs[0] in (lv_260f, lv_260e)) else (e.regs[0] if (e.regs[1] == 0x1100 and e.regs[0] in (cont_260f, cont_260e)) else 0))] + e.regs[1:]
+        )
+        emu.stubs[A["lv_a"]] = lambda e: st["lv_resets"].append(("a", e.regs[0], e.regs[1]))
+        emu.stubs[A["lv_b"]] = lambda e: st["lv_resets"].append(("b", e.regs[0], e.regs[1]))
+        emu.stubs[A["lv_c"]] = lambda e: st["lv_resets"].append(("c", e.regs[0]))
+        if unstub_script:
+            js_sizes: dict[int, int] = {}
+
+            def _alloc_zero(e: ARMv4TEmu, sz: int) -> int:
+                req = max(1, sz)
+                aligned = max(16, (req + 15) & ~15)
+                addr = heap["ptr"]
+                heap["ptr"] += aligned
+                if isinstance(e, StrictARMv4TEmu):
+                    for pg in range(addr & ~0xFFF, (addr + aligned + 0xFFF) & ~0xFFF, 0x1000):
+                        e._get_page_for_write(pg)
+                e.write_bytes(addr, b"\x00" * aligned)
+                js_sizes[addr] = req
+                return addr
+
+            def _js_malloc(e: ARMv4TEmu) -> None:
+                e.regs[0] = _alloc_zero(e, e.regs[0])
+
+            def _js_realloc(e: ARMv4TEmu) -> None:
+                ptr = e.regs[0]
+                new_sz = e.regs[1]
+                addr = _alloc_zero(e, new_sz)
+                if ptr in js_sizes:
+                    copy_n = min(js_sizes[ptr], max(1, new_sz))
+                    e.write_bytes(addr, bytes(e.read8(ptr + i) for i in range(copy_n)))
+                e.regs[0] = addr
+
+            emu.stubs[A["js_malloc"]] = _js_malloc
+            emu.stubs[A["js_free"]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+            emu.stubs[A["js_realloc"]] = _js_realloc
+        else:
+            emu.stubs[A["send_cmd"]] = lambda e: (st["cmds"].append((e.regs[0], e.regs[1])), setattr(e, "regs", [1] + e.regs[1:]))[-1]
+            emu.stubs[A["next_dispatch"]] = lambda e: (st["next_cmds"].append(e.regs[0]), setattr(e, "regs", [1] + e.regs[1:]))[-1]
+
+        _zero_srch(emu)
+        return emu, st, {
+            "app": app, "prefs": prefs, "ui": ui, "query": query, "audio": audio,
+            "db": db, "cur_pl": cur_pl, "settings": settings, "owner": owner,
+            "rprov": rprov, "fb_ptr": fb_ptr, "stride": stride,
+        }
+
+    def _populate_db(
+        emu: ARMv4TEmu,
+        st: dict,
+        env: dict,
+        artists: list[str],
+        albums: list[str],
+        songs: list[tuple[str, int]],  # (title, deleted_flag)
+    ) -> dict:
+        db, query = env["db"], env["query"]
+
+        def _build_strc_block(off: int, strings: list[str], null_term: bool = False) -> None:
+            pool_buf = bytearray()
+            desc_words: list[int] = []
+            for s in strings:
+                raw = s.encode("utf-16-le")
+                pos = len(pool_buf)
+                pool_buf.extend(raw)
+                if null_term:
+                    pool_buf.extend(b"\x00\x00")
+                desc_words.extend((pos, len(raw)))  # byte_len excludes NUL to mirror MusicDB
+            if not pool_buf:
+                pool_buf.extend(b"\x00\x00")
+            pool_ptr = emu.alloc(len(pool_buf) + 4)
+            emu.write_bytes(pool_ptr, bytes(pool_buf))
+            desc_ptr = emu.alloc(max(8, len(desc_words) * 4))
+            for idx, w in enumerate(desc_words):
+                emu.write32(desc_ptr + idx * 4, w)
+            desc_h = emu.alloc(4); emu.write32(desc_h, desc_ptr)
+            pool_h = emu.alloc(4); emu.write32(pool_h, pool_ptr)
+            st_p = db + off
+            emu.write32(st_p + 0x00, 0x73747263)
+            emu.write32(st_p + 0x08, desc_h)
+            emu.write32(st_p + 0x10, pool_h)
+            emu.write32(st_p + 0x14, len(strings))
+            emu.write32(st_p + 0x24, 1)
+
+        _build_strc_block(0x0DC, artists, null_term=False)
+        _build_strc_block(0x134, albums, null_term=False)
+        _build_strc_block(0x0B0, [s[0] for s in songs], null_term=False)
+
+        art_arr = emu.alloc(max(4, len(artists) * 4))
+        for i in range(len(artists)):
+            emu.write32(art_arr + i * 4, i + 1)
+        alb_arr = emu.alloc(max(4, len(albums) * 4))
+        for i in range(len(albums)):
+            emu.write32(alb_arr + i * 4, i + 1)
+        sng_arr = emu.alloc(max(4, len(songs) * 4))
+        items_out: list[int] = []
+        trks_out: list[int] = []
+        for i, (_, deleted) in enumerate(songs):
+            trk = emu.alloc(0x40)
+            emu.write32(trk + 0x24, i + 1)
+            item = emu.alloc(0x40)
+            emu.write8(item + 0x1D, 1 if deleted else 0)
+            emu.write32(item + 0x20, trk)
+            emu.write32(sng_arr + i * 4, item)
+            items_out.append(item)
+            trks_out.append(trk)
+
+        st["art_arr"], st["art_cnt"] = art_arr, len(artists)
+        st["alb_arr"], st["alb_cnt"] = alb_arr, len(albums)
+        st["sng_arr"], st["sng_cnt"] = sng_arr, len(songs)
+        emu.write32(query + 0xA8C, art_arr); emu.write32(query + 0xA90, len(artists))
+        emu.write32(query + 0xA9C, alb_arr); emu.write32(query + 0xAA0, len(albums))
+        emu.write32(query + 0xAAC, sng_arr); emu.write32(query + 0xAB0, len(songs))
+        return {"items": items_out, "trks": trks_out, "art_arr": art_arr, "alb_arr": alb_arr, "sng_arr": sng_arr}
+
+    def _set_query(emu: ARMv4TEmu, q_ascii: bytes) -> None:
+        assert len(q_ascii) <= 24
+        emu.write_bytes(g_search + 0x304, q_ascii + b"\x00")
+        emu.write8(g_search + 0x33A, len(q_ascii))
+
+    ok = True
+    details: list[str] = []
+
+    # 1. SR-ROM-1: Zero-I/O UTF-16LE 'strc' streaming matcher, NFD marks, digrams, ranking & <=64 cap
+    try:
+        emu1, st1, env1 = _boot_srch_emu()
+        artists1 = [
+            "Absinthe",               # 0: substring 's'
+            "Cafe\u0301 Lounge",      # 1: NFD mark U+0301 skipped -> matches "cafe"
+            "\u00C6ther",             # 2: Æ -> ae ("aet")
+            "\u00DCber",              # 3: Ü -> u ("ube")
+            "The Beatle",             # 4: word-prefix for "bea" (no 's')
+            "Oasis",                  # 5: substring 's'
+        ]
+        albums1 = [
+            "Bistro Mix",             # 0: substring 's'
+            "\u00DEingvellir",        # 1: Þ -> th ("thi")
+            "Ma\u00DFnahme",          # 2: ß -> ss ("mass", substring 's')
+            "\u0132sselmeer",         # 3: Ĳ -> ij ("ij")
+            "\u0152uvre",             # 4: Œ -> oe ("oe")
+            "Superfly",               # 5: word-prefix 's'
+        ]
+        songs1 = [
+            ("Unspoken", 0),          # 0: substring 's'
+            ("Sunken Deleted", 1),    # 1: deleted -> MUST NOT match
+            ("Submarine", 0),         # 2: word-prefix 's'
+            ("Pop\u00A0Star", 0),     # 3: NBSP -> word-prefix 's'
+        ] + [(f"S{k}", 0) for k in range(70)]  # exceed 64 hits cap on "s"
+
+        _populate_db(emu1, st1, env1, artists1, albums1, songs1)
+
+        # Verify ranking & cap on "s": Artists (T2 then T1) -> Albums (T2 then T1) -> Songs (T2 then T1), cap == 64, deleted #1 excluded
+        _set_query(emu1, b"s")
+        _call(emu1, syms["search_run_query"])
+        hits_s = _read_hits(emu1)
+        assert len(hits_s) == 64, f"Expected 64 cap, got {len(hits_s)}"
+        assert not any(t == 2 and idx == 1 for t, _, idx in hits_s), "Deleted song leaked into hits!"
+        assert hits_s[:4] == [(0, 1, 0), (0, 1, 5), (1, 2, 5), (1, 1, 0)], f"Unexpected Artist/Album order: {hits_s[:6]}"
+        song_tiers = [tier for t, tier, _ in hits_s if t == 2]
+        assert 1 not in song_tiers or song_tiers.index(1) > max(k for k, v in enumerate(song_tiers) if v == 2)
+        assert (2, 2, 3) in hits_s, "NBSP word-boundary Pop\\u00A0Star failed word-prefix"
+
+        # Fold tests across NFD/NFC/digrams on non-NUL-terminated slices
+        for q_test, exp_first in (
+            (b"cafe", (0, 2, 1)),
+            (b"aet", (0, 2, 2)),
+            (b"ube", (0, 2, 3)),
+            (b"bea", (0, 2, 4)),
+            (b"thi", (1, 2, 1)),
+            (b"mass", (1, 2, 2)),
+            (b"ijs", (1, 2, 3)),
+            (b"oeu", (1, 2, 4)),
+        ):
+            _zero_srch(emu1)
+            emu1.write32(g_search + 0x000, env1["db"])
+            _set_query(emu1, q_test)
+            _call(emu1, syms["search_run_query"])
+            hs = _read_hits(emu1)
+            assert hs and hs[0] == exp_first, f"Query {q_test!r} got {hs[:3]}, expected {exp_first}"
+
+        details.append(f"PASS: SR-ROM-1 ({target_name}) non-NUL 'strc' scan, NFD/digram/U+00C0..017F folding, word-prefix > substring, <=64 cap & deleted skip.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: SR-ROM-1 ({target_name}): {exc}")
+
+    # 2. SR-ROM-2: 10,000-track perf, progressive narrowing <=256 overflow guard & worst-case <1M insns
+    try:
+        emu2, st2, env2 = _boot_srch_emu()
+        songs_10k: list[tuple[str, int]] = []
+        for i in range(10_000):
+            if i < 300:
+                songs_10k.append((f"Spark {i}", 0))
+            elif i < 500:
+                songs_10k.append((f"Sailor {i}", 0))
+            elif i < 550:
+                songs_10k.append((f"Samba {i}", 0))
+            elif i == 9500:
+                songs_10k.append(("Stardust", 0))
+            else:
+                songs_10k.append((f"Track {i}", 0))
+        _populate_db(emu2, st2, env2, ["NoHitArtist"], ["NoHitAlbum"], songs_10k)
+
+        # (a) "s" matches 551 (> 256) songs -> narrow_valid MUST stay 0!
+        _set_query(emu2, b"s")
+        _call(emu2, syms["search_run_query"], max_steps=1_200_000)
+        assert emu2.read8(g_search + 0x33C) == 0, "narrow_valid latched on >256 matching songs!"
+        assert emu2.read16(g_search + 0x336) == 0
+        # (b) Extending "s" -> "st" MUST find track #9500 ("Stardust") because narrow_valid == 0 forced full scan!
+        _set_query(emu2, b"st")
+        _call(emu2, syms["search_run_query"], max_steps=2_000_000)
+        hits_st = _read_hits(emu2)
+        assert (2, 2, 9500) in hits_st, f"Stardust #9500 dropped when refining 's'->'st': {hits_st[:5]}"
+        assert emu2.read8(g_search + 0x33C) == 1 and emu2.read16(g_search + 0x336) == 1
+
+        # (c) "sa" matches 250 (<= 256) songs -> narrow_valid MUST latch 1, then "samba" narrows in <160k insns!
+        _set_query(emu2, b"sa")
+        _call(emu2, syms["search_run_query"], max_steps=2_000_000)
+        assert emu2.read8(g_search + 0x33C) == 1 and emu2.read16(g_search + 0x336) == 250, (
+            f"sa narrow={emu2.read8(g_search+0x33C)} cnt={emu2.read16(g_search+0x336)}"
+        )
+        _set_query(emu2, b"samba")
+        _call(emu2, syms["search_run_query"], max_steps=160_000)
+        hits_sb = _read_hits(emu2)
+        assert len(hits_sb) == 50 and hits_sb[0] == (2, 2, 500) and emu2.read16(g_search + 0x336) == 50
+
+        # (d) Worst-case full-10k miss "z" MUST complete < 1,000,000 instructions (< 12.5 ms @ 80 MHz)
+        _set_query(emu2, b"z")
+        _call(emu2, syms["search_run_query"], max_steps=1_000_000)
+        assert emu2.read8(g_search + 0x342) == 0 and emu2.read8(g_search + 0x33C) == 1 and emu2.read16(g_search + 0x336) == 0
+        details.append(f"PASS: SR-ROM-2 ({target_name}) 10k-track 'strc': >256 's' overflow guard kept #9500 on 'st', 'sa'->'samba' <160k insns, 'z' full miss <1M insns.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: SR-ROM-2 ({target_name}): {exc}")
+
+    # 3. SR-ROM-3: search_utf16_to_safe_utf8 + Strict utf8_count_cp (0x152794/0x152A64) page-cliff torture
+    try:
+        emu3, _, _ = _boot_srch_emu(strict=True)
+        raw_u16 = (
+            "\uFEFFCafe\u0301 \u2014 don\u2019t \u201Cgo\u201D\u2026 \U0001F3B5 \x07"
+        ).encode("utf-16-le")
+        src3 = emu3.alloc(len(raw_u16))
+        emu3.write_bytes(src3, raw_u16)
+        dst3 = emu3.alloc(128)
+        n3 = _call(emu3, syms["search_utf16_to_safe_utf8"], src3, len(raw_u16) >> 1, dst3, 128)
+        got3 = _read_cstr(emu3, dst3)
+        assert len(got3) == n3 and got3 == b"Caf\xc3\xa9 - don't \"go\".   ", f"Transcode mismatch: {got3!r}"
+        cliff = 0x181FE000 + (0x1000 - len(got3) - 1)
+        emu3._get_page_for_write(0x181FE000)
+        emu3.write_bytes(cliff, got3 + b"\x00")
+        cnt3 = _call(emu3, A["utf8_count_cp"], cliff)
+        assert cnt3 == len(got3.decode("utf-8")), f"utf8_count_cp mismatch {cnt3}"
+        # Tiny buffer capacity boundary never splits UTF-8 sequence or overflows cap
+        dst_small = emu3.alloc(8, fill=0xAA)
+        _call(emu3, syms["search_utf16_to_safe_utf8"], src3, len(raw_u16) >> 1, dst_small, 5)  # "Caf" (3) + é (2 bytes won't fit!)
+        assert _read_cstr(emu3, dst_small) == b"Caf" and emu3.read8(dst_small + 5) == 0xAA
+        details.append(f"PASS: SR-ROM-3 ({target_name}) UTF-16LE->UTF-8 NFC/smart-punct/UTF-8 cap + strict 0x{A['utf8_count_cp']:06X} page-cliff safe.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: SR-ROM-3 ({target_name}): {exc}")
+
+    # 4. SR-ROM-4: Artist (n_alb>0 -> 1, n_alb==0 singles -> 5) & Album (-> 2) drill-down + ListView reset
+    try:
+        emu4, st4, env4 = _boot_srch_emu()
+        _populate_db(emu4, st4, env4, ["ArtistMulti", "ArtistSingles"], ["AlbZero", "AlbOne"], [("Track0", 0), ("Track1", 0)])
+        emu4.write32(g_search + 0x000, env4["db"])
+        emu4.write8(g_search + 0x33D, 1)  # MODE_RESULTS
+        emu4.write8(g_search + 0x342, 3)  # 3 hits: ArtistMulti(0), ArtistSingles(1), AlbOne(1)
+        for p, (tp, tier, ix) in enumerate(((0, 2, 0), (0, 2, 1), (1, 2, 1))):
+            emu4.write8(g_search + 0x004 + p * 4, tp)
+            emu4.write8(g_search + 0x004 + p * 4 + 1, tier)
+            emu4.write16(g_search + 0x004 + p * 4 + 2, ix)
+
+        # (a) Artist with albums -> ret == 1, sel_artist(ui, 1), refresh_albums, View 0x260F reset to vmin=1
+        st4["n_albums_after_artist"] = 3
+        emu4.write8(g_search + 0x343, 0)
+        rc4a = _call(emu4, syms["search_vm_action"], SRCH_ACT_SELECT)
+        assert rc4a == 1 and ("sel_artist", 1) in st4["trace"] and "refresh_albums" in st4["trace"]
+        assert emu4.read8(g_search + 0x33F) == 1
+        assert ("a", st4["lv_260f"], 1) in st4["lv_resets"] and ("c", st4["lv_260f"]) in st4["lv_resets"]
+
+        # Re-enter clears drilled_dirty and resets filters cleanly
+        st4["trace"].clear()
+        assert _call(emu4, syms["search_vm_action"], SRCH_ACT_ENTER) == 0
+        assert emu4.read8(g_search + 0x33F) == 0 and emu4.read8(g_search + 0x33E) == 1
+        assert any(isinstance(x, tuple) and x[0] == "reset_filters" for x in st4["trace"])
+
+        # (b) Singles-only artist (n_alb == 0) -> ret == 5, 18A5=9, sel_fe_songs_otg, View 0x260E reset to vmin=0
+        st4["trace"].clear(); st4["lv_resets"].clear()
+        st4["n_albums_after_artist"] = 0
+        emu4.write8(g_search + 0x343, 1)
+        rc4b = _call(emu4, syms["search_vm_action"], SRCH_ACT_SELECT)
+        assert rc4b == 5 and ("sel_artist", 2) in st4["trace"] and emu4.read8(env4["ui"] + 0x18A5) == 9
+        assert "sel_fe_songs_otg" in st4["trace"] and ("a", st4["lv_260e"], 0) in st4["lv_resets"]
+
+        # (c) Album drill-down -> ret == 2, sel_album(ui, 2), sel_fe_songs_otg, View 0x260E reset
+        _call(emu4, syms["search_vm_action"], SRCH_ACT_ENTER)
+        st4["trace"].clear(); st4["lv_resets"].clear()
+        emu4.write8(g_search + 0x343, 2)
+        rc4c = _call(emu4, syms["search_vm_action"], SRCH_ACT_SELECT)
+        assert rc4c == 2 and ("sel_album", 2) in st4["trace"] and emu4.read8(env4["ui"] + 0x18A5) == 9
+        assert "sel_fe_songs_otg" in st4["trace"] and ("a", st4["lv_260e"], 0) in st4["lv_resets"]
+        details.append(f"PASS: SR-ROM-4 ({target_name}) Artist (ret=1 & singles ret=5), Album (ret=2) drill-down, View 0x260F/0x260E reset & SRCH_ACT_ENTER reset.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: SR-ROM-4 ({target_name}): {exc}")
+
+    # 5. SR-ROM-5: Song ephemeral queue, aliased cur_pl preservation, shuffle build & gapless flush
+    try:
+        emu5, st5, env5 = _boot_srch_emu()
+        dbm5 = _populate_db(emu5, st5, env5, ["A0"], ["L0"], [("Song0", 0), ("Song1", 0), ("Song2", 0)])
+        emu5.write32(g_search + 0x000, env5["db"])
+        emu5.write32(env5["query"] + 0x44, env5["cur_pl"])  # aliased to +0x48: MUST NOT destroy_ephem!
+        emu5.write8(env5["prefs"] + 0x20, 1)  # Shuffle ON
+        emu5.write32(env5["prefs"] + 0xB54, 0x12345678)
+        if "gapless" in feat_set and "gapless_handoff_state" in syms:
+            for k in (11, 12, 13):
+                emu5.write32(syms["gapless_handoff_state"] + 4 * k, 0xCAFE0000 + k)
+        emu5.write8(g_search + 0x33D, 1)
+        emu5.write8(g_search + 0x342, 4)
+        for p, (tp, ix) in enumerate(((1, 0), (2, 0), (2, 1), (2, 2))):
+            emu5.write8(g_search + 0x004 + p * 4, tp)
+            emu5.write8(g_search + 0x004 + p * 4 + 1, 2)
+            emu5.write16(g_search + 0x004 + p * 4 + 2, ix)
+        emu5.write8(g_search + 0x343, 2)  # select Song1
+
+        rc5 = _call(emu5, syms["search_vm_action"], SRCH_ACT_SELECT)
+        assert rc5 == 3, f"Song activate returned {rc5} != 3"
+        assert st5["destroyed_ephem"] == 0, "Aliased playlist was destroyed!"
+        assert len(st5["clones"]) == 3 and [c[0] for c in st5["clones"]] == dbm5["items"]
+        target_cloned = st5["clones"][1][2]
+        assert len(st5["shuf_calls"]) == 1 and st5["shuf_calls"][0][1] == target_cloned
+        assert ("inv_slot", 2) in st5["trace"]
+        assert st5["start_calls"] == [(env5["audio"], target_cloned, 1)]
+        assert emu5.read32(env5["prefs"] + 0xB54) == 0
+        if "gapless" in feat_set and "gapless_handoff_state" in syms:
+            for k in (11, 12, 13):
+                assert emu5.read32(syms["gapless_handoff_state"] + 4 * k) == 0
+        assert ("audio_notify", env5["audio"]) in st5["trace"] and ("ui_refresh", env5["ui"]) in st5["trace"]
+
+        # Unaliased old queue -> MUST destroy_ephem before creating next queue
+        emu5.write8(env5["prefs"] + 0x20, 0)
+        st5["clones"].clear(); st5["shuf_calls"].clear(); st5["start_calls"].clear()
+        rc5b = _call(emu5, syms["search_vm_action"], SRCH_ACT_SELECT)
+        assert rc5b == 3 and st5["destroyed_ephem"] == 1 and not st5["shuf_calls"]
+        details.append(f"PASS: SR-ROM-5 ({target_name}) Song ephemeral queue (alias preserve, 3-song clone, shuffle target first, gapless flush, ret=3).")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: SR-ROM-5 ({target_name}): {exc}")
+
+    # 6. SR-ROM-6: Hold-Select, swallow_sel_up contract & play_next dispatch
+    try:
+        emu6, st6, env6 = _boot_srch_emu()
+        _populate_db(emu6, st6, env6, ["Art0"], ["Alb0"], [("Song0", 0)])
+        _call(emu6, syms["search_vm_action"], SRCH_ACT_FRESH)
+
+        # Hold-Select in MODE_DOCK with hit_count==0 sets swallow_sel_up=1 so release does NOT type 'a'
+        assert _call(emu6, syms["search_vm_action"], SRCH_ACT_HOLD_SELECT) == 0
+        assert emu6.read8(g_search + 0x33D) == 0 and emu6.read8(g_search + 0x345) == 1
+        assert _call(emu6, syms["search_vm_action"], SRCH_ACT_SELECT) == 0
+        assert emu6.read8(g_search + 0x33A) == 0 and emu6.read8(g_search + 0x345) == 0
+
+        # Hold-Select in MODE_DOCK with hits > 0 flips to MODE_RESULTS + swallow_sel_up=1; release swallowed
+        assert _call(emu6, syms["search_vm_action"], SRCH_ACT_SELECT) == 0  # types 'a' -> 3 hits (Art0, Alb0, Song0? wait Art0/Alb0 match 'a')
+        assert emu6.read8(g_search + 0x342) >= 2
+        assert _call(emu6, syms["search_vm_action"], SRCH_ACT_HOLD_SELECT) == 0
+        assert emu6.read8(g_search + 0x33D) == 1 and emu6.read8(g_search + 0x345) == 1
+        st6["trace"].clear()
+        assert _call(emu6, syms["search_vm_action"], SRCH_ACT_SELECT) == 0  # release swallowed!
+        assert emu6.read8(g_search + 0x345) == 0 and not st6["trace"]
+
+        # Tap [Done] via SRCH_ACT_SELECT MUST NOT set swallow_sel_up so very next Select activates immediately!
+        _call(emu6, syms["search_vm_action"], SRCH_ACT_FRESH)
+        assert _call(emu6, syms["search_vm_action"], SRCH_ACT_SELECT) == 0  # 'a' -> Art0 & Alb0
+        emu6.write8(g_search + 0x340, 37)  # SRCH_SLOT_DONE
+        assert _call(emu6, syms["search_vm_action"], SRCH_ACT_SELECT) == 0
+        assert emu6.read8(g_search + 0x33D) == 1 and emu6.read8(g_search + 0x345) == 0
+        assert _call(emu6, syms["search_vm_action"], SRCH_ACT_SELECT) in (1, 5)  # activates Art0 immediately!
+
+        # Hold-Select in MODE_RESULTS on Song & Album -> ret=4 (play_next) or 3/2 standalone
+        emu6.write8(g_search + 0x33D, 1); emu6.write8(g_search + 0x342, 3)
+        for p, tp in enumerate((0, 1, 2)):
+            emu6.write8(g_search + 0x004 + p * 4, tp)
+            emu6.write8(g_search + 0x004 + p * 4 + 1, 2)
+            emu6.write16(g_search + 0x004 + p * 4 + 2, 0)
+        emu6.write8(g_search + 0x343, 0)
+        assert _call(emu6, syms["search_vm_action"], SRCH_ACT_HOLD_SELECT) in (1, 5)
+        _call(emu6, syms["search_vm_action"], SRCH_ACT_ENTER)
+        emu6.write8(g_search + 0x343, 1)  # Album
+        rc6_alb = _call(emu6, syms["search_vm_action"], SRCH_ACT_HOLD_SELECT)
+        assert rc6_alb == (4 if "play_next" in feat_set else 2), f"Album hold returned {rc6_alb}"
+        _call(emu6, syms["search_vm_action"], SRCH_ACT_ENTER)
+        emu6.write8(g_search + 0x343, 2)  # Song
+        rc6_sng = _call(emu6, syms["search_vm_action"], SRCH_ACT_HOLD_SELECT)
+        assert rc6_sng == (4 if "play_next" in feat_set else 3), f"Song hold returned {rc6_sng}"
+        details.append(f"PASS: SR-ROM-6 ({target_name}) Hold-Select swallow_sel_up, immediate [Done]->Select activation & play_next Song/Album integration.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: SR-ROM-6 ({target_name}): {exc}")
+
+    # 7. SR-ROM-7: Strict 2bpp 138x91 GrafPort rendering (Dock hits + No Matches + Results + 2px udiv scrollbar + y=0..18 hairline)
+    try:
+        emu7, st7, env7 = _boot_srch_emu(strict=True)
+        fb_ptr, stride = int(env7["fb_ptr"]), int(env7["stride"])
+        win_obj = emu7.alloc(0xC0); win_vt = emu7.alloc(0x80); ret_win = 0x17E03000
+        emu7.stubs[ret_win] = lambda e: setattr(e, "regs", [win_obj] + e.regs[1:])
+        emu7.write32(win_obj + 0x00, win_vt); emu7.write32(win_vt + 0x50, (ret_win - win_vt) & 0xFFFFFFFF)
+        emu7.write8(win_obj + 0xA4, 1)
+        for k, v in enumerate((0, 0, 110, 138)):
+            emu7.write32(win_obj + 0x90 + 4 * k, v)
+        view_srch = emu7.alloc(0x140)
+        emu7.write32(view_srch + 0x00, A["bmp_vt"]); emu7.write32(view_srch + 0x10, win_obj)
+        emu7.write32(view_srch + 0x14, env7["rprov"]); emu7.write32(view_srch + 0x1C, 0x6129)
+        emu7.write32(view_srch + 0x20, 0x00000800)
+        for k, v in enumerate((19, 0, 110, 138)):
+            emu7.write32(view_srch + 0x58 + 4 * k, v)
+        paint_target = (A["bmp_vt"] + emu7._s32(word(enhanced_osos, A["bmp_paint_slot"]))) & 0xFFFFFFFF
+
+        _populate_db(emu7, st7, env7, ["Sting", "Steely Dan"], ["Sabbath", "Superunknown"], [(f"Song {k}", 0) for k in range(8)])
+        _call(emu7, syms["search_vm_action"], SRCH_ACT_FRESH)
+        emu7.write8(g_search + 0x340, 18)  # 's'
+        _call(emu7, syms["search_vm_action"], SRCH_ACT_SELECT)
+        emu7.write8(g_search + 0x340, 37)  # [Done] highlighted in light-grey dock
+        emu7.write8(g_search + 0x341, 28)
+
+        hdr_sentinel = bytes((0xAA if y < 18 else 0x55) for y in range(19) for _ in range(stride))
+        emu7.write_bytes(fb_ptr, b"\x00" * (stride * 110))
+        emu7.write_bytes(fb_ptr, hdr_sentinel)
+        _call(emu7, paint_target, view_srch, max_steps=1_500_000)
+        assert bytes(emu7.read8(fb_ptr + i) for i in range(19 * stride)) == hdr_sentinel, "Dock clobbered y=0..18 header/hairline!"
+        px_d = _fb_2bpp_pixels(emu7, fb_ptr)
+        assert any(px_d[y][x] == 3 for y in range(21, 65) for x in range(3, 13)), "Preview badges missing"
+        assert sum(1 for x in range(2, 136) if px_d[19 + 48][x] == 3) >= 130, "Query box top frame missing"
+        assert sum(1 for x in range(138) if px_d[19 + 67][x] == 2) >= 134, "Dock dk-grey divider missing"
+        assert sum(1 for y in range(19 + 68, 110) for x in range(138) if px_d[y][x] == 1) > 400, "Dock lt-grey tray missing"
+
+        # MODE_DOCK "No Matches" state
+        _set_query(emu7, b"z")
+        _call(emu7, syms["search_run_query"])
+        assert emu7.read8(g_search + 0x342) == 0
+        _call(emu7, paint_target, view_srch, max_steps=1_000_000)
+        px_nm = _fb_2bpp_pixels(emu7, fb_ptr)
+        assert sum(1 for y in range(28, 52) for x in range(35, 105) if px_nm[y][x] == 3) > 30, "Centered 'No Matches' missing"
+
+        # MODE_RESULTS (10 hits > 5 -> 5 rows, row 1 black inverted, right chevron, 2px scrollbar x=135..136)
+        _set_query(emu7, b"s")
+        _call(emu7, syms["search_run_query"])
+        assert emu7.read8(g_search + 0x342) >= 10
+        emu7.write8(g_search + 0x33D, 1); emu7.write8(g_search + 0x343, 1); emu7.write8(g_search + 0x344, 0)
+        emu7.write_bytes(fb_ptr, b"\x00" * (stride * 110))
+        emu7.write_bytes(fb_ptr, hdr_sentinel)
+        _call(emu7, paint_target, view_srch, max_steps=1_500_000)
+        assert bytes(emu7.read8(fb_ptr + i) for i in range(19 * stride)) == hdr_sentinel, "Results clobbered y=0..18 hairline!"
+        px_r = _fb_2bpp_pixels(emu7, fb_ptr)
+        row1_black = sum(1 for y in range(19 + 18, 19 + 36) for x in range(134) if px_r[y][x] == 3)
+        sb_dark = sum(1 for y in range(20, 108) if px_r[y][135] in (2, 3) and px_r[y][136] in (2, 3))
+        assert row1_black > 1200 and sb_dark >= 80, f"Results render anomaly row1_black={row1_black}, sb_dark={sb_dark}"
+        details.append(f"PASS: SR-ROM-7 ({target_name}) Strict 2bpp 138x91 Dock, No Matches, Results inverted bar + 2px udiv scrollbar & y=0..18 preserved.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: SR-ROM-7 ({target_name}): {exc}")
+
+    # 8. SR-ROM-8: Wheel detent=4, clicker only on move, sign reversal, Next=Space/Prev=Bksp & MENU hierarchy
+    try:
+        emu8, st8, env8 = _boot_srch_emu()
+        _populate_db(emu8, st8, env8, ["Art0"], ["Alb0"], [(f"A{k}", 0) for k in range(8)])
+        _call(emu8, syms["search_vm_action"], SRCH_ACT_FRESH)
+        _call(emu8, syms["search_vm_action"], SRCH_ACT_ENTER)
+        wev = emu8.alloc(0x20); emu8.write32(wev + 4, 0x5765656C)
+
+        st8["clicks"] = 0
+        for d in (2, 1):
+            st8["wheel_d"] = d
+            assert _call(emu8, syms["search_ui_event"], env8["owner"], wev) == 1
+            assert emu8.read8(g_search + 0x340) == 0 and st8["clicks"] == 0
+        st8["wheel_d"] = -1  # sign reversal resets +3 accumulator -> -1
+        assert _call(emu8, syms["search_ui_event"], env8["owner"], wev) == 1
+        assert emu8.read8(g_search + 0x340) == 0 and st8["clicks"] == 0
+        st8["wheel_d"] = -4  # still clamped at dock_sel=0 -> NO clicker!
+        _call(emu8, syms["search_dispatch"], sr_cmd_wheel, wev)
+        assert emu8.read8(g_search + 0x340) == 0 and st8["clicks"] == 0
+
+        st8["wheel_d"] = 148  # +37 steps -> clamps to 37 [Done], 1 click
+        assert _call(emu8, syms["search_ui_event"], env8["owner"], wev) == 1
+        assert emu8.read8(g_search + 0x340) == 37 and st8["clicks"] == 1 and emu8.read8(g_search + 0x341) > 25
+
+        # Next=Space (blocked leading/double), Prev=Bksp in MODE_DOCK
+        assert _call(emu8, syms["search_vm_action"], SRCH_ACT_NEXT) == 0 and _query_bytes(emu8) == b""
+        emu8.write8(g_search + 0x340, 0)
+        _call(emu8, syms["search_vm_action"], SRCH_ACT_SELECT)  # 'a'
+        assert _call(emu8, syms["search_vm_action"], SRCH_ACT_NEXT) == 0 and _query_bytes(emu8) == b"a "
+        assert _call(emu8, syms["search_vm_action"], SRCH_ACT_NEXT) == 0 and _query_bytes(emu8) == b"a "
+        assert _call(emu8, syms["search_vm_action"], SRCH_ACT_PREV) == 0 and _query_bytes(emu8) == b"a"
+
+        # [Done] -> MODE_RESULTS -> Next/Prev transport ret=1 -> MENU flips RESULTS->DOCK(0)->pop(1)
+        emu8.write8(g_search + 0x340, 37)
+        _call(emu8, syms["search_vm_action"], SRCH_ACT_SELECT)
+        assert emu8.read8(g_search + 0x33D) == 1
+        assert _call(emu8, syms["search_vm_action"], SRCH_ACT_NEXT) == 1
+        assert _call(emu8, syms["search_vm_action"], SRCH_ACT_PREV) == 1
+        st8["wheel_d"] = 4; _call(emu8, syms["search_ui_event"], env8["owner"], wev)
+        assert emu8.read8(g_search + 0x343) == 1
+        assert _call(emu8, syms["search_vm_action"], SRCH_ACT_MENU) == 0 and emu8.read8(g_search + 0x33D) == 0
+        assert _call(emu8, syms["search_vm_action"], SRCH_ACT_MENU) == 1 and emu8.read8(g_search + 0x33E) == 0
+        details.append(f"PASS: SR-ROM-8 ({target_name}) wheel detent=4, clamp-silent clicker, Next=Space/Prev=Bksp vs transport & MENU 2-step unwind.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: SR-ROM-8 ({target_name}): {exc}")
+
+    # 9. SR-ROM-9: screen_lock confinement & USB Disk Mode (0x0CC988/0x0CC7F0) cache invalidation
+    try:
+        emu9, st9, env9 = _boot_srch_emu()
+        unlinks9: list[bytes] = []
+        emu9.stubs[A["drv_get"]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+        emu9.stubs[A["fs_close"]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+        emu9.stubs[A["vfs_unlink_raw"]] = lambda e: (
+            unlinks9.append(bytes(e.read8(e.regs[1] + i) for i in range(48)).split(b"\x00", 1)[0]),
+            setattr(e, "regs", [0] + e.regs[1:]),
+        )[-1]
+        emu9.write32(g_search + 0x000, env9["db"])
+        emu9.write8(g_search + 0x33C, 1); emu9.write16(g_search + 0x336, 12); emu9.write8(g_search + 0x342, 7)
+        emu9.write8(g_search + 0x33E, 1); emu9.write8(g_search + 0x33F, 0)
+        if "screen_lock" in feat_set:
+            emu9.write32(syms["g_screen_locked"], 1)
+            wev9 = emu9.alloc(0x20); emu9.write32(wev9 + 4, 0x5765656C); st9["wheel_d"] = 8
+            st9["clicks"] = 0
+            assert _call(emu9, syms["search_ui_event"], env9["owner"], wev9) in (0, 1)
+            assert st9["clicks"] == 0 and emu9.read8(g_search + 0x340) == 0
+            _call(emu9, syms["search_paint"], emu9.alloc(0x80))
+            assert not st9["trace"]
+            emu9.write32(syms["g_screen_locked"], 0)
+        sp0 = emu9.regs[13]; emu9.reset_regs(); emu9.regs[13] = sp0 - 16
+        emu9.regs[0] = env9["query"]
+        assert emu9.run(A["unmount_hook"], stop_addrs={A["unmount_cont"]}) == A["unmount_cont"]
+        assert emu9.read32(g_search + 0x000) == 0 and emu9.read8(g_search + 0x33C) == 0
+        assert emu9.read16(g_search + 0x336) == 0 and emu9.read8(g_search + 0x342) == 0 and emu9.read8(g_search + 0x33F) == 1
+        details.append(f"PASS: SR-ROM-9 ({target_name}) lock confinement & 0x{A['unmount_hook']:06X} Disk Mode cache invalidation verified.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: SR-ROM-9 ({target_name}): {exc}")
+
+    # 10. SR-ROM-10: Settings::home_mask(0x6124)==0x08000000, 0x612B toggle & Reset Main Menu (0x0B8078/0x0B7D64)
+    try:
+        emu10, st10, env10 = _boot_srch_emu()
+        prefs10, settings10 = env10["prefs"], env10["settings"]
+        out10 = emu10.alloc(8); val10 = emu10.alloc(4)
+        assert _call(emu10, A["home_mask"], 0x6124) == 0x08000000
+        emu10.write32(prefs10 + 0xB34, 0x00081201)
+
+        def _sget10(prop: int, tag: int = 0x70724944) -> tuple[int, int]:
+            emu10.write16(settings10 + 0x48, 0); emu10.write32(out10, 0)
+            rc = _call(emu10, A["settings_get"], settings10, tag, prop, out10)
+            v = emu10.read32(out10)
+            if rc == 1 and tag == 0x70724944 and v != 0:
+                v = emu10.read16(v)
+            return rc, v
+
+        assert _sget10(0x612B) == (1, 0x27A2) and _sget10(0x612B, 0x53747220) == (1, 0x180027A2)
+        emu10.write16(val10, 0x283F)
+        assert _call(emu10, A["settings_set"], settings10, 0x70724944, 0x612B, val10) == 1
+        assert (emu10.read32(prefs10 + 0xB34) & 0x08000000) == 0x08000000 and _sget10(0x612B) == (1, 0x27A1)
+        assert st10["dirty"] >= 1
+        _call(emu10, A["reset_main_menu"], settings10)
+        assert (emu10.read32(prefs10 + 0xB34) & 0x08000000) == 0
+        details.append(f"PASS: SR-ROM-10 ({target_name}) home_mask bit 27, 0x612B/0x6124 Settings get/set & Reset Main Menu.")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: SR-ROM-10 ({target_name}): {exc}")
+
+    # 11. SR-ROM-11: Un-stubbed ARM7 C++ ScriptVM (0x088070/0x087D3C + 0x8C6::0x13F) + 4,096 B stack canary <2,560 B
+    try:
+        em_vm, st_vm, env_vm = _boot_srch_emu(strict=True, unstub_script=True)
+        _populate_db(em_vm, st_vm, env_vm, ["Sting", "SadeSolo"], ["Superunknown"], [("Starman", 0), ("Satellite", 0)])
+        em_vm.write32(A["script_mgr_global"], env_vm["rprov"])
+        assert _call(em_vm, A["script_boot"], max_steps=10_000_000) == 1, "ScriptVM boot failed"
+
+        vm_root = em_vm.read32(A["script_vm_global"] + 0x84)
+        obj_proto = em_vm.read32(vm_root + 0x24) & ~0xC0000001
+        obj_cls = em_vm.read32(obj_proto + 8) if obj_proto else em_vm.read32(vm_root + 8)
+        g_first = em_vm.read32(A["script_g_first"])
+        g_arr = em_vm.read32(A["script_g_arr"])
+
+        atom_to_fn: dict[int, int] = {}
+        fn_to_atom: dict[int, int] = {}
+        tmp_js = em_vm.alloc(8)
+        vm_atoms = [
+            1712, 1718, 1720, 1730, 1731, 1737, 1739, 1740, 1741, 1744, 1751,
+            1775, 1779, 1783, 1784, 1802, 1842, 1862, 1863, 1864, 1865, 1867,
+            1871, 1872, 1926, 1927, 1928, 1930, 1932, 1942, 1944, 1945, 1946, 1947, 1972,
+            *range(sr_open, sr_open + 12),
+        ]
+        if pn_screen:
+            vm_atoms.extend((pn_screen, pn_screen + 5))
+        for aid in vm_atoms:
+            em_vm.write32(tmp_js, 0x80000001)
+            assert _call(em_vm, A["script_get_prop"], vm_root, aid * 4 + 2, tmp_js) == 1
+            fn_obj = em_vm.read32(tmp_js)
+            if fn_obj != 0 and (fn_obj & 0xC0000001) == 0:
+                atom_to_fn[aid] = fn_obj
+                fn_to_atom[fn_obj] = aid
+
+        vm_st: dict[str, object] = {
+            "stack": [1731], "keys": {}, "leave_cb": {}, "suspend_cb": {},
+            "view": 0, "view_log": [], "last_title_arg": 0, "transport": [],
+        }
+        vm_stub_pc = 0x17E10000
+        stk_base = em_vm.alloc(4096 + 64)
+        stk_canary = bytes([(0xA5 ^ i) & 0xFF for i in range(64)])
+        sp_top_4k = stk_base + 64 + 4096
+        max_excursion = 0
+
+        def _send_cmd_4k(atom_id: int) -> int:
+            nonlocal max_excursion
+            em_vm.write_bytes(stk_base, stk_canary)
+            em_vm.reset_regs()
+            em_vm.regs[13] = sp_top_4k
+            em_vm.stk_lo = stk_base
+            em_vm.stk_hi = sp_top_4k
+            em_vm.min_sp = sp_top_4k
+            em_vm.regs[0] = atom_id * 4 + 2
+            em_vm.regs[1] = 0
+            em_vm.run(A["send_cmd"], max_steps=2_000_000)
+            em_vm.stk_hi = 0
+            exc_b = sp_top_4k - em_vm.min_sp
+            if exc_b > max_excursion:
+                max_excursion = exc_b
+            assert bytes(em_vm.read8(stk_base + idx) for idx in range(64)) == stk_canary, f"Stack canary corrupted on atom {atom_id}"
+            assert exc_b < 2560, f"SR-ROM-11 ScriptVM/C excursion {exc_b}B >= 2560B on atom {atom_id}"
+            return em_vm.regs[0]
+
+        def _exec_real_cmd(e: ARMv4TEmu, atom_id: int) -> int:
+            saved_r = list(e.regs)
+            saved_lo, saved_hi, saved_min = e.stk_lo, e.stk_hi, e.min_sp
+            if saved_hi == sp_top_4k:
+                outer_exc = sp_top_4k - saved_min
+                assert bytes(e.read8(stk_base + idx) for idx in range(64)) == stk_canary
+                assert outer_exc < 2560, f"Outer stack excursion {outer_exc}B >= 2560B before atom {atom_id}"
+                saved_stk = bytes(e.read8(stk_base + idx) for idx in range(4096 + 64))
+                rc_val = _send_cmd_4k(atom_id)
+                e.write_bytes(stk_base, saved_stk)
+                e.stk_lo, e.stk_hi, e.min_sp = saved_lo, saved_hi, saved_min
+                e.regs = saved_r
+                return rc_val
+            sp_cur = saved_r[13]
+            e.reset_regs()
+            e.regs[13] = sp_cur - 0x40
+            e.regs[0] = atom_id * 4 + 2
+            e.regs[1] = 0
+            e.run(A["send_cmd"], max_steps=1_000_000)
+            rc_val = e.regs[0]
+            e.regs = saved_r
+            return rc_val
+
+        def _js_native(fn):
+            nonlocal vm_stub_pc
+            addr = vm_stub_pc
+            vm_stub_pc += 4
+            def _wrap(e: ARMv4TEmu) -> None:
+                argc = e.regs[1]
+                argv = e.regs[2]
+                rval = e.regs[3]
+                args = [e.read32(argv + 4 * i) for i in range(min(argc, 4))] if argv > 0x100000 else []
+                res = fn(e, args)
+                if isinstance(res, bool):
+                    e.write32(rval, 0xC0000002 if res else 0xC0000000)
+                else:
+                    e.write32(rval, ((int(res) << 1) | 1) & 0xFFFFFFFF)
+                e.regs[0] = 1
+            em_vm.stubs[addr] = _wrap
+            return addr
+
+        def _bind_singleton(sym_id: int, methods: list[tuple[int, int, int]]) -> int:
+            obj = _call(em_vm, A["new_jsobj"], obj_cls, 0, vm_root)
+            assert obj != 0
+            em_vm.write32(g_arr + (sym_id - g_first) * 4, obj)
+            tbl = em_vm.alloc(12 * (len(methods) + 1))
+            for idx, (msym, fn_addr, nargs) in enumerate(methods):
+                em_vm.write16(tbl + 12 * idx + 0, msym)
+                em_vm.write32(tbl + 12 * idx + 4, fn_addr)
+                em_vm.write8(tbl + 12 * idx + 8, nargs)
+            assert _call(em_vm, A["def_methods"], obj, tbl) != 0
+            return obj
+
+        def _fn_aid(e: ARMv4TEmu, val: int) -> int:
+            if val in fn_to_atom:
+                return fn_to_atom[val]
+            if val != 0 and (val & 0xC0000001) == 0:
+                priv = e.read32(val + 0x2C)
+                fun = priv & ~1
+                if (priv & 1) and fun >= 0x18000000:
+                    atom_v = e.read32(fun + 0x44)
+                    if (atom_v & 3) == 2:
+                        return (atom_v >> 2) & 0xFFFF
+            return 0
+
+        def _app_push(e: ARMv4TEmu, args: list[int]) -> bool:
+            if vm_st["stack"]:
+                top = vm_st["stack"][-1]
+                su = vm_st["suspend_cb"].get(top, 0)
+                if su:
+                    _exec_real_cmd(e, su)
+            aid = _fn_aid(e, args[0]) if args else 0
+            vm_st["stack"].append(aid)
+            if aid:
+                _exec_real_cmd(e, aid)
+            return True
+
+        def _app_replace(e: ARMv4TEmu, args: list[int]) -> bool:
+            return _app_push(e, args)
+
+        def _app_pop(e: ARMv4TEmu, args: list[int]) -> bool:
+            del args
+            if vm_st["stack"]:
+                popped_aid = vm_st["stack"].pop()
+                laid = vm_st["leave_cb"].pop(popped_aid, 0)
+                if laid:
+                    _exec_real_cmd(e, laid)
+            if len(vm_st["stack"]) > 0 and vm_st["stack"][-1] == sr_screen:
+                _exec_real_cmd(e, sr_screen)
+            return True
+
+        def _app_bind_key(e: ARMv4TEmu, args: list[int]) -> bool:
+            if len(args) >= 3:
+                vm_st["keys"][(args[0] >> 1, args[1] >> 1)] = _fn_aid(e, args[2])
+            return True
+
+        def _app_unbind_key(e: ARMv4TEmu, args: list[int]) -> bool:
+            del e
+            if len(args) >= 2:
+                vm_st["keys"].pop((args[0] >> 1, args[1] >> 1), None)
+            return True
+
+        def _view_set(e: ARMv4TEmu, args: list[int]) -> bool:
+            if args:
+                vid = args[0] >> 1
+                if vid == 0x6123:
+                    assert e.read8(g_search + 0x33F) == 0 and e.read8(g_search + 0x33E) == 1, (
+                        f"drilled_dirty={e.read8(g_search+0x33F)} visible={e.read8(g_search+0x33E)} before View 0x6123!"
+                    )
+                vm_st["view"] = vid
+                vm_st["view_log"].append((vid, e.read8(g_search + 0x33F), e.read8(g_search + 0x33E)))
+            return True
+
+        tmp_top_js = em_vm.alloc(8)
+        stub_top_sp = em_vm.alloc(2048) + 2048
+        def _app_top_raw(e: ARMv4TEmu) -> None:
+            rval = e.regs[3]
+            top_aid = vm_st["stack"][-1] if vm_st["stack"] else 0
+            if top_aid:
+                saved = list(e.regs); s_hi = e.stk_hi; e.stk_hi = 0
+                e.write32(tmp_top_js, 0x80000001)
+                e.reset_regs(); e.regs[13] = stub_top_sp
+                e.regs[0] = vm_root; e.regs[1] = top_aid * 4 + 2; e.regs[2] = tmp_top_js
+                e.run(A["script_get_prop"])
+                val = e.read32(tmp_top_js)
+                e.stk_hi = s_hi; e.regs = saved; e.write32(rval, val)
+            else:
+                e.write32(rval, 0x80000001)
+            e.regs[0] = 1
+        app_top_stub = vm_stub_pc; vm_stub_pc += 4; em_vm.stubs[app_top_stub] = _app_top_raw
+
+        _bind_singleton(0x8A9, [
+            (0x5E, _js_native(lambda e, a: True), 3),
+            (0x5F, _js_native(lambda e, a: True), 1),
+            (0x62, _js_native(lambda e, a: True), 2),
+            (0x63, _js_native(lambda e, a: True), 1),
+            (0x64, _js_native(lambda e, a: False), 1),
+            (0x68, _js_native(_app_bind_key), 3),
+            (0x69, _js_native(_app_unbind_key), 2),
+            (0x6A, _js_native(lambda e, a: True), 2),
+            (0x6B, _js_native(lambda e, a: True), 2),
+            (0x6D, _js_native(lambda e, a: (vm_st["keys"].clear(), True)[-1]), 1),
+            (0x74, _js_native(_app_push), 1),
+            (0x75, _js_native(_app_replace), 2),
+            (0x76, app_top_stub, 0),
+            (0x77, _js_native(lambda e, a: (vm_st["leave_cb"].__setitem__(vm_st["stack"][-1], _fn_aid(e, a[0])) if (vm_st["stack"] and a) else None, True)[-1]), 1),
+            (0x78, _js_native(lambda e, a: (vm_st["suspend_cb"].__setitem__(vm_st["stack"][-1], _fn_aid(e, a[0])) if (vm_st["stack"] and a) else None, True)[-1]), 1),
+            (0x79, _js_native(_app_pop), 0),
+            (0x7C, _js_native(lambda e, a: False), 0),
+            (0x7F, _js_native(lambda e, a: bool(vm_st["stack"] and a and vm_st["stack"][-1] == _fn_aid(e, a[0]))), 1),
+        ])
+        _bind_singleton(0x8AA, [
+            (0x88, _js_native(lambda e, a: (vm_st.__setitem__("last_title_arg", int(a[0] >> 1)) if a else None, _view_set(e, a))[-1]), 1),
+            (0x89, _js_native(lambda e, a: False), 0),
+            (0x8C, _js_native(lambda e, a: True), 1),
+            (0x8D, _js_native(lambda e, a: True), 1),
+            (0x8F, _js_native(_view_set), 1),
+            (0x97, _js_native(_view_set), 4),
+            (0x98, _js_native(_view_set), 4),
+            (0x9A, _js_native(lambda e, a: True), 0),
+            (0xA8, _js_native(lambda e, a: False), 0),
+        ])
+        _bind_singleton(0x8B9, [
+            (0xE8, _js_native(lambda e, a: True), 1),
+            (0xEC, _js_native(lambda e, a: True), 2),
+            (0xEE, _js_native(lambda e, a: False), 1),
+            (0xF9, _js_native(lambda e, a: True), 1),
+            (0xFC, _js_native(lambda e, a: True), 0),
+            (0xFE, _js_native(lambda e, a: True), 0),
+            (0x102, _js_native(lambda e, a: True), 0),
+            (0x104, _js_native(lambda e, a: (vm_st["transport"].append("next"), True)[-1]), 0),
+            (0x105, _js_native(lambda e, a: (vm_st["transport"].append("prev"), True)[-1]), 0),
+            (0x109, _js_native(lambda e, a: True), 0),
+            (0x10A, _js_native(lambda e, a: False), 0),
+            (0x10D, _js_native(lambda e, a: False), 0),
+            (0x112, _js_native(lambda e, a: True), 0),
+            (0x113, _js_native(lambda e, a: False), 0),
+            (0x116, _js_native(lambda e, a: False), 0),
+            (0x118, _js_native(lambda e, a: False), 1),
+            (0x136, _js_native(lambda e, a: False), 0),
+            (0x137, _js_native(lambda e, a: False), 0),
+            (0x13A, _js_native(lambda e, a: True), 0),
+        ])
+        _bind_singleton(0x8B8, [
+            (0xD9, _js_native(lambda e, a: True), 0),
+            (0xDA, _js_native(lambda e, a: True), 0),
+            (0xDC, _js_native(lambda e, a: True), 0),
+        ])
+
+        s_obj = _call(em_vm, A["settings_ctor"], 0, 0)
+        assert s_obj != 0
+        em_vm.write32(s_obj + 0x58, env_vm["query"])
+        out_sjs = em_vm.alloc(8)
+        assert _call(em_vm, A["script_wrap_cpp"], s_obj, 4, out_sjs) == 1 and em_vm.read32(out_sjs) != 0
+        em_vm.write32(g_arr + (0x8C6 - g_first) * 4, em_vm.read32(out_sjs))
+        em_vm.write32(g_arr + (0x8AB - g_first) * 4, 0xC0000000)
+        em_vm.stubs[A["svc_get"]] = lambda e: setattr(e, "regs", [(env_vm["owner"] if e.regs[0] == 0x2500 else 0)] + e.regs[1:])
+
+        # (1) Open Search via srch_open -> srch_screen (View 0x6123, keys bound)
+        _zero_srch(em_vm)
+        assert _send_cmd_4k(sr_open) == 1
+        assert vm_st["stack"][-1] == sr_screen and vm_st["view"] == 0x6123
+        assert em_vm.read8(g_search + 0x33E) == 1 and vm_st["keys"].get((3, 0x6E)) == sr_menu
+
+        # (2) Type 's' -> Next (' ') -> Prev (backspace) -> Select [Done] -> Artist -> pop back!
+        em_vm.write8(g_search + 0x340, 18)  # 's'
+        assert _send_cmd_4k(sr_select) == 1 and _query_bytes(em_vm) == b"s"
+        assert em_vm.read8(g_search + 0x342) == 5  # Sting, SadeSolo, Superunknown, Starman, Satellite
+        assert _send_cmd_4k(sr_next) == 1 and not vm_st["transport"] and _query_bytes(em_vm) == b"s "
+        assert _send_cmd_4k(sr_prev) == 1 and not vm_st["transport"] and _query_bytes(em_vm) == b"s"
+        em_vm.write8(g_search + 0x340, 37)  # [Done]
+        assert _send_cmd_4k(sr_select) == 1 and em_vm.read8(g_search + 0x33D) == 1 and em_vm.read8(g_search + 0x345) == 0
+
+        # Select row 0 (Sting, n_alb=2) -> Atom 1944 (View 0x260F), MENU pops back to srch_screen with drilled_dirty==0 BEFORE 0x6123!
+        assert _send_cmd_4k(sr_select) == 1
+        assert vm_st["stack"][-1] == 1944 and vm_st["view"] == 0x260F and em_vm.read8(g_search + 0x33E) == 0
+        assert _send_cmd_4k(1712) == 1 and vm_st["stack"][-1] == sr_screen and vm_st["view"] == 0x6123
+
+        # Select row 1 (SadeSolo, n_alb=0 singles) -> Atom 1927 (View 0x260E) -> pop
+        st_vm["n_albums_after_artist"] = 0
+        em_vm.write8(g_search + 0x343, 1)
+        assert _send_cmd_4k(sr_select) == 1 and vm_st["stack"][-1] == 1927 and vm_st["view"] == 0x260E
+        assert _send_cmd_4k(1712) == 1 and vm_st["stack"][-1] == sr_screen and vm_st["view"] == 0x6123
+
+        # Select row 2 (Superunknown Album) -> Atom 1927 (View 0x260E, Album title 0x331D) -> pop
+        em_vm.write8(g_search + 0x343, 2)
+        assert _send_cmd_4k(sr_select) == 1 and vm_st["stack"][-1] == 1927 and vm_st["view"] == 0x260E
+        assert _send_cmd_4k(1712) == 1 and vm_st["stack"][-1] == sr_screen and vm_st["view"] == 0x6123
+
+        # Select row 3 (Starman Song) -> Atom 1867 (Now Playing View 0x2626) -> pop
+        em_vm.write8(g_search + 0x343, 3)
+        assert _send_cmd_4k(sr_select) == 1 and vm_st["stack"][-1] == 1867 and vm_st["view"] == 0x2626
+        assert _send_cmd_4k(1712) == 1 and vm_st["stack"][-1] == sr_screen and vm_st["view"] == 0x6123
+
+        # Hold-Select in MODE_RESULTS on Song (when play_next active) binds (3, 0x6F) -> 1740 & opens play_next sheet
+        if pn_screen:
+            assert _send_cmd_4k(sr_hold_select) == 1
+            assert vm_st["stack"][-1] == pn_screen and vm_st["keys"].get((3, 0x6F)) == 1740
+            assert _send_cmd_4k(1712) == 1 and vm_st["stack"][-1] == sr_screen and vm_st["view"] == 0x6123
+
+        # Next/Prev inside MODE_RESULTS dispatches real transport 1783/1784
+        assert _send_cmd_4k(sr_next) == 1 and vm_st["transport"][-1] == "next"
+        assert _send_cmd_4k(sr_prev) == 1 and vm_st["transport"][-1] == "prev"
+
+        # MENU twice: RESULTS -> DOCK, then Atom 1712 pops View 0x6123 cleanly (visible == 0)
+        assert _send_cmd_4k(sr_menu) == 1 and em_vm.read8(g_search + 0x33D) == 0 and vm_st["stack"][-1] == sr_screen
+        assert _send_cmd_4k(sr_menu) == 1 and vm_st["stack"] == [1731] and em_vm.read8(g_search + 0x33E) == 0
+        assert 0 < max_excursion < 2560
+        details.append(
+            f"PASS: SR-ROM-11 ({target_name}) un-stubbed 0x8C6::0x13F ScriptVM lifecycle (Artist/Singles/Album/Song/play_next/MENU), "
+            f"4096B stack peak={max_excursion}B < 2560B."
+        )
+    except (AssertionError, RuntimeError) as exc:
+        ok = False; details.append(f"FAIL: SR-ROM-11 ({target_name}): {exc}")
+
+    return ok, details
+
+
 def write_report(
     report_path: Path,
     manifest: dict,
@@ -31310,6 +32984,7 @@ def write_report(
         "- **Phase 32A `stopwatch` (`Extras -> Stopwatch` & `Main Menu` Pin Dispatcher, `prefs[0xB34]` bit 25, `356` B `.bss`):** Adds `USEC_TIMER` 10 ms precision Stopwatch (`0x6133..0x613F`, 64-lap buffer, background running, `>= 30 min` wrap fallback), `Settings -> Main Menu` pin toggle, and extensible `0x068840` home-mask dispatcher.",
         "- **Phase 33 `screen_lock` (`Extras -> Screen Lock >` & `Main Menu` Pin Bit `26`, `prefs[0xB22]` bit 7, `prefs[0xB23]`/`0xB29` BCD PIN, `84` B `.bss`):** Adds 4-digit padlock (`BMap 0x25A7`) tumbler (`0x6151..0x615C`), `iPod_Control\\\\Device\\\\_locked` persistence via `264` B `PxPath` with anti-lockout fail-safe, `0x0CC2CC` `ViewManager` NULL guard & UI-timer deferral, `0x0CC988` computer Disk Mode auto-unlock (never on wall charger), `0x0CC330` deep-sleep wake foregrounding, `0x0A9658` lock confinement with hard `'F'` Hold bypass, `lock_leave` `Hold MENU` (`sym(1972)`) restoration, and 5-locale `i18n`.",
         "- **Phase 34B & 34C `lyrics` (`Settings -> Lyrics`, `prefs[0xB22]` bit 6, `View 0x616A` / `BitmapView 0x616C`, `7,248` B `.bss`):** Adds division-free Queue-5 zero-spin-up & paused on-demand MP4 (`©lyr`, QT+8/ISO+12/`size==1`/`size==0`) + ID3v2.2/2.3/2.4 (`ULT`/`USLT`/`SYLT`) + LRC (`[offset]`/chorus/1..3B NFD->NFC) lyrics viewer, `USEC_TIMER` 2.5s preview hold & wrapped `Espy 10B`/`10` reader (`y=18` hairline intact), `FW_UI_CLICKER_TICK` wheel bounds feedback, `Atom 1865` Volume isolation across all 5 exits, `0x1453A000` `.bss` guard, and 5-locale `i18n`.",
+        "- **Phase 35B & 35C `search` (`Music -> Search` & `Main Menu` Pin Bit `27`, `View 0x6123` / `BitmapView 0x6129` `138x91`, `976` B `.bss`):** Adds zero-I/O UTF-16LE `'strc'` streaming scanner (`u32` ASCII fast path, NFD/digram folding, `<=256` progressive song narrowing guard, word-prefix ahead of substring), 2bpp variable-span Sprout Dock + 5-row Results view + division-free `udiv` scrollbar, native Artist/Album/Song ephemeral queue & `play_next` drill-down, Hold-Select release swallow, lock/USB Disk Mode hooks, and 5-locale `i18n` (`0x6124..0x6128`).",
         f"- **Freestanding ARMv4T Toolchain Purity:** Zero `libgcc` / `__aeabi_*div*` / `SHN_UNDEF` / `BLX` / Thumb symbols; `.data == 0` B; `.bss` (`{sec.get('bss', 0):,}` B) and `resource_tail` (`{res_tail:,}` B) scale cleanly by active feature flags.",
         "",
         "## 2. ELF Layout, Consolidated Resource Tail & Remaining Headroom",
@@ -31341,7 +33016,7 @@ def write_report(
         f"## 6. Disassembly, Pointer & Symbol Audit (`arm-none-eabi-objdump`) ({'PASS' if audit_ok else 'FAIL'})",
         *[f"- {d}" for d in audit_details],
         "",
-        f"## 7. ARMv4T Behavioral Emulation (`media_filter`, `media_actions`, `i18n`, `skip_guard`, `about_battery`, `play_next`, `queue_actions`, `browse_actions`, `header_battery`, `sleep_eot`, `media_restart`, `jack_resume`, `np_spoken_meta`, `hw_tone`, `artist_chrono`, `browse_backstack`, `up_next`, `smart_scrobble`, `iem_audio`, `hold_menu`, `playlist_actions`, `bt_accessory`, `display_opts`, `stopwatch`, `screen_lock`, `lyrics`) ({'PASS' if emu_ok else 'FAIL'})",
+        f"## 7. ARMv4T Behavioral Emulation (`media_filter`, `media_actions`, `i18n`, `skip_guard`, `about_battery`, `play_next`, `queue_actions`, `browse_actions`, `header_battery`, `sleep_eot`, `media_restart`, `jack_resume`, `np_spoken_meta`, `hw_tone`, `artist_chrono`, `browse_backstack`, `up_next`, `smart_scrobble`, `iem_audio`, `hold_menu`, `playlist_actions`, `bt_accessory`, `display_opts`, `stopwatch`, `screen_lock`, `lyrics`, `search`) ({'PASS' if emu_ok else 'FAIL'})",
         *[f"- {d}" for d in emu_details],
         "",
         "### Key Disassembly & Table Audit Excerpts",
@@ -31437,6 +33112,7 @@ def run_verification(
                 + (2280 if "stopwatch" in feat_set else 0)
                 + (2544 if "screen_lock" in feat_set else 0)
                 + (1604 if "lyrics" in feat_set else 0)
+                + (2544 if "search" in feat_set else 0)
             )
             n_feat_label = f"{len(feat_set)}-feature"
             if res_tail != exp_full_tail:
@@ -31448,7 +33124,7 @@ def run_verification(
                 resource_details.append(
                     f"PASS: Consolidated Scenario A3 resource_tail == {exp_full_tail:,} bytes ({n_feat_label}, exact match to extended OSOS tail)."
                 )
-        elif (p2_51_res_feats | p52_res_feats | p65_res_feats | {"album_view", "disc_headings", "about_battery", "play_next", "header_battery", "sleep_eot", "media_restart", "jack_resume", "np_spoken_meta", "hw_tone", "artist_chrono", "iem_audio", "bt_accessory", "stopwatch", "screen_lock", "lyrics"}) & feat_set:
+        elif (p2_51_res_feats | p52_res_feats | p65_res_feats | {"album_view", "disc_headings", "about_battery", "play_next", "header_battery", "sleep_eot", "media_restart", "jack_resume", "np_spoken_meta", "hw_tone", "artist_chrono", "iem_audio", "bt_accessory", "stopwatch", "screen_lock", "lyrics", "search"}) & feat_set:
             pn_i18n_subset_tails = {
                 frozenset({"album_view", "menu_scroll", "i18n"}): 72304,
                 frozenset({"play_next", "i18n"}): 76808,
@@ -31534,7 +33210,13 @@ def run_verification(
             resource_details.append(f"FAIL: Expected standalone stopwatch resource_tail == 57,876B, got {res_tail}B")
         else:
             resource_details.append("PASS: Consolidated resource_tail == 57,876 bytes (standalone stopwatch).")
-    elif ('skip_guard' in feat_set or 'about_battery' in feat_set or 'play_next' in feat_set or ('header_battery' in feat_set) or ('sleep_eot' in feat_set) or ('media_restart' in feat_set) or ('jack_resume' in feat_set) or ('np_spoken_meta' in feat_set) or ('hw_tone' in feat_set) or ('artist_chrono' in feat_set) or ('iem_audio' in feat_set) or ('bt_accessory' in feat_set) or ('stopwatch' in feat_set) or ('screen_lock' in feat_set) or ('lyrics' in feat_set)):
+    elif feat_set == {"search"}:
+        if res_tail != 58816:
+            resource_ok = False
+            resource_details.append(f"FAIL: Expected standalone search resource_tail == 58,816B, got {res_tail}B")
+        else:
+            resource_details.append("PASS: Consolidated resource_tail == 58,816 bytes (standalone search).")
+    elif ('skip_guard' in feat_set or 'about_battery' in feat_set or 'play_next' in feat_set or ('header_battery' in feat_set) or ('sleep_eot' in feat_set) or ('media_restart' in feat_set) or ('jack_resume' in feat_set) or ('np_spoken_meta' in feat_set) or ('hw_tone' in feat_set) or ('artist_chrono' in feat_set) or ('iem_audio' in feat_set) or ('bt_accessory' in feat_set) or ('stopwatch' in feat_set) or ('screen_lock' in feat_set) or ('lyrics' in feat_set) or ('search' in feat_set)):
         pn_no_i18n_tails = {
             frozenset({"play_next"}): 57080,
             frozenset({"gapless", "play_next"}): 57080,
@@ -31548,7 +33230,7 @@ def run_verification(
             frozenset({"media_filter", "np_spoken_meta"}): 5876,
         }
         exp_pn_tail = pn_no_i18n_tails.get(frozenset(feat_set))
-        if (p2_51_res_feats | p52_res_feats | p65_res_feats <= feat_set and 'play_next' not in feat_set and ('sleep_eot' not in feat_set) and ('hw_tone' not in feat_set) and ('artist_chrono' not in feat_set) and ('iem_audio' not in feat_set) and ('bt_accessory' not in feat_set) and ('stopwatch' not in feat_set) and ('screen_lock' not in feat_set) and ('lyrics' not in feat_set)):
+        if (p2_51_res_feats | p52_res_feats | p65_res_feats <= feat_set and 'play_next' not in feat_set and ('sleep_eot' not in feat_set) and ('hw_tone' not in feat_set) and ('artist_chrono' not in feat_set) and ('iem_audio' not in feat_set) and ('bt_accessory' not in feat_set) and ('stopwatch' not in feat_set) and ('screen_lock' not in feat_set) and ('lyrics' not in feat_set) and ('search' not in feat_set)):
             exp_no_i18n_tail = (
                 66892
                 + (836 if "skip_guard" in feat_set else 0)
@@ -31712,6 +33394,9 @@ def run_verification(
     ly_rom_ok, ly_rom_details = verify_lyrics_rom_strict(
         enhanced_osos, elf_path, manifest["features"], target_name="mini2g", manifest=manifest
     )
+    sr_rom_ok, sr_rom_details = verify_search_rom_strict(
+        enhanced_osos, elf_path, manifest["features"], target_name="mini2g", manifest=manifest
+    )
     import verify_mini2g_audio
     elf_dis_full = subprocess.run(
         ["arm-none-eabi-objdump", "-d", str(elf_path)],
@@ -31727,7 +33412,7 @@ def run_verification(
         and pn_emu_ok and qa_emu_ok and ba_emu_ok and hb_emu_ok and se_emu_ok
         and mr_emu_ok and jr_emu_ok and nm_emu_ok and ht_emu_ok and ac_emu_ok
         and bb_emu_ok and un_emu_ok and skp_emu_ok and ss_emu_ok and ia_emu_ok
-        and qs_emu_ok and gp_emu_ok and hm_emu_ok and pa_emu_ok and bt_emu_ok and do_emu_ok and sw_emu_ok and sw_rom_ok and p32d_rom_ok and sl_emu_ok and sl_rom_ok and ly_rom_ok and m2g_ok
+        and qs_emu_ok and gp_emu_ok and hm_emu_ok and pa_emu_ok and bt_emu_ok and do_emu_ok and sw_emu_ok and sw_rom_ok and p32d_rom_ok and sl_emu_ok and sl_rom_ok and ly_rom_ok and sr_rom_ok and m2g_ok
     )
     emu_details.extend(ma_emu_details)
     emu_details.extend(i18n_emu_details)
@@ -31760,6 +33445,7 @@ def run_verification(
     emu_details.extend(sl_emu_details)
     emu_details.extend(sl_rom_details)
     emu_details.extend(ly_rom_details)
+    emu_details.extend(sr_rom_details)
     emu_details.extend(m2g_details)
 
     write_report(

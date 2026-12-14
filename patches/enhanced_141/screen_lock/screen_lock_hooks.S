@@ -186,6 +186,11 @@ screen_lock_home_mask_hook:
     cmp     r12, #0x51                  /* Phase 33: Screen Lock (0x6151 -> bit 26) */
     moveq   r0, #0x04000000
     moveq   pc, lr
+#ifdef SL_WITH_SEARCH
+    cmp     r12, #0x24                  /* Phase 35: Search (0x6124 -> bit 27) */
+    moveq   r0, #0x08000000
+    moveq   pc, lr
+#endif
     ldr     pc, =FW_A_00068954
     .ltorg
     .size screen_lock_home_mask_hook, .-screen_lock_home_mask_hook
@@ -254,6 +259,9 @@ screen_lock_wake_hook:
 screen_lock_unmount_hook:
     push    {r0-r3, r12, lr}
     bl      screen_lock_on_disk_mode
+#ifdef SL_WITH_SEARCH
+    bl      search_on_disk_mode
+#endif
     pop     {r0-r3, r12, lr}
     push    {r3, r4, r5, r6, r7, lr}
     ldr     pc, =FW_A_000CC98C

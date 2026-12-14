@@ -32,7 +32,7 @@ DEFAULT_FEATURES = (
     "album_view,gapless,menu_scroll,artists_comp,hold_menu,volume_limit,perf_fixes,"
     "np_actions,sleep_shortcut,otg_actions,letters_scroll,disc_headings,scroll_hotpaths,"
     "lcd_serialization,timer_recovery,alarm_light,alarm_pattern,pomodoro,clock_shortcuts,"
-    "media_filter,media_actions,skip_guard,about_battery,play_next,queue_actions,browse_actions,header_battery,sleep_eot,media_restart,jack_resume,np_spoken_meta,hw_tone,artist_chrono,browse_backstack,up_next,smart_scrobble,iem_audio,playlist_actions,bt_accessory,i18n,skip_shuffle,stopwatch,screen_lock,lyrics"
+    "media_filter,media_actions,skip_guard,about_battery,play_next,queue_actions,browse_actions,header_battery,sleep_eot,media_restart,jack_resume,np_spoken_meta,hw_tone,artist_chrono,browse_backstack,up_next,smart_scrobble,iem_audio,playlist_actions,bt_accessory,i18n,skip_shuffle,stopwatch,screen_lock,lyrics,search"
 )
 
 SECTOR = 0x200
@@ -124,6 +124,7 @@ CANONICAL_RESOURCE_STAGE_ORDER = (
     "stopwatch",
     "screen_lock",
     "lyrics",
+    "search",
     "i18n",
 )
 FEATURE_DEPENDENCIES: dict[str, tuple[str, ...]] = {
@@ -157,6 +158,7 @@ FEATURE_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "stopwatch": (),
     "screen_lock": (),
     "lyrics": (),
+    "search": (),
 }
 
 STARTUP_PATCHES = (
@@ -1605,6 +1607,291 @@ def mutate_lyrics_resources(composer: PixoResourceComposer) -> dict:
         "menu_index": insert_at,
         "str_ids": [f"0x{prop_id:04X}"],
         "tcmd_atoms": list(range(lyr_base, lyr_base + 13)),
+    }
+    composer.change_log.append(info)
+    return info
+
+
+def mutate_search_resources(composer: PixoResourceComposer) -> dict:
+    """Compose Phase 35B Music -> Search (0x6123..0x612B) View, TCmd, Menu & Str resources."""
+    view_id, bmp_id, pin_prop = 0x6123, 0x6129, 0x612B
+
+    for k in range(0x6123, 0x612C):
+        for tag in composer.headers:
+            if composer.has_key(tag, k):
+                raise ValueError(f"search key {tag} 0x{k:04X} already allocated")
+        for code in composer.locales:
+            if composer.has_locale_str(code, k):
+                raise ValueError(f"search locale {code!r} Str 0x{k:04X} already allocated")
+
+    # 1. Root View 0x250D row & unified 138x91 View 0x6123 -> BitmapView 0x6129 (cls 0x1280)
+    root_rows = _append_root_view_row(composer, 0x2790, view_id)
+    v4583_recs = pixo_records(composer.get("View", 0x4583))
+    if not v4583_recs or word(v4583_recs[0], 4) != 0x1280:
+        raise ValueError("Unexpected stock View 0x4583[0] bitmap template for search")
+    bmp_rec = bytearray(v4583_recs[0])
+    struct.pack_into("<II", bmp_rec, 12, bmp_id, 0x2500)
+    for at, triple in (
+        (28, (0, 0x80000002, 0)),
+        (40, (0, 0x80000002, 0)),
+        (52, (0, 0x80000008, 91)),
+        (64, (0, 0x80000004, 138)),
+    ):
+        struct.pack_into("<3I", bmp_rec, at, *triple)
+    composer.put("View", view_id, struct.pack("<I", 1) + bytes(bmp_rec), require_new=True)
+
+    # 2. TCmd 0x2380: 12 Search atoms (0..11) & Atom 1731 Main Menu visibility extension
+    tcmd_blob = composer.get("TCmd", 0x2380)
+    max_atom, head, _, _, explicit_ids, footer, orig_funcs = tcmd_parse(tcmd_blob)
+    srch_base = max(max_atom, 2287)
+    (
+        srch_open,
+        srch_screen,
+        srch_leave,
+        srch_select,
+        srch_hold_select,
+        srch_next,
+        srch_prev,
+        srch_hold_next,
+        srch_hold_prev,
+        srch_menu,
+        srch_wheel,
+        srch_noop,
+    ) = range(srch_base, srch_base + 12)
+    composer.meta["srch_open_atom"] = srch_open
+    composer.meta["srch_atoms"] = tuple(range(srch_base, srch_base + 12))
+
+    finish = b"\x43\x05"
+    vm_call = lambda prop, keep=False: tcmd_method(
+        0x13F, tcmd_int(prop), tcmd_int(0x2780), owner=0x8C6, keep=keep
+    )
+    if_local0_eq = lambda val, body: (
+        tcmd_op(0x56, 0) + tcmd_int(val) + b"\x12" + tcmd_op(0x07, 3 + len(body)) + body
+    )
+    if_vm_then = lambda prop, body: (
+        vm_call(prop, keep=True) + tcmd_int(1) + b"\x12" + tcmd_op(0x07, 3 + len(body)) + body + finish
+    )
+
+    opening = (
+        vm_call(0x612A)
+        + tcmd_call(1751, tcmd_int(0x80), tcmd_int(0x6124))
+        + tcmd_method(0x74, tcmd_sym(srch_screen), owner=0x8A9)
+        + tcmd_call(1802)
+        + finish
+    )
+    binds = (
+        (3, 0x6F, srch_select),
+        (2, 0x6F, srch_hold_select),
+        (3, 0x5A, srch_next),
+        (0, 0x57, srch_noop),
+        (2, 0x5A, srch_hold_next),
+        (3, 0x59, srch_prev),
+        (0, 0x58, srch_noop),
+        (2, 0x59, srch_hold_prev),
+        (3, 0x6E, srch_menu),
+        (2, 0x6E, 1972),
+    )
+    screen = (
+        tcmd_call(1744)
+        + tcmd_method(0x88, tcmd_int(0x261D), owner=0x8AA)
+        + tcmd_call(1751, tcmd_int(0x80), tcmd_int(0x6124))
+        + vm_call(0x6129)
+        + tcmd_call(1718, tcmd_int(view_id))
+        + tcmd_call(1802)
+        + b"".join(
+            tcmd_method(0x68, tcmd_int(t), tcmd_int(k), tcmd_sym(a), owner=0x8A9)
+            for t, k, a in binds
+        )
+        + tcmd_call(1741, tcmd_sym(srch_wheel))
+        + tcmd_method(0x77, tcmd_sym(srch_leave), owner=0x8A9)
+        + tcmd_method(0x78, tcmd_sym(srch_leave), owner=0x8A9)
+        + finish
+    )
+    leave_code = (
+        vm_call(0x6126)
+        + b"".join(
+            tcmd_method(0x69, tcmd_int(t), tcmd_int(k), owner=0x8A9)
+            for t, k in ((2, 0x6F), (0, 0x57), (0, 0x58))
+        )
+        + tcmd_method(0x6D, tcmd_int(9), owner=0x8A9)
+        + tcmd_call(1775)
+        + tcmd_call(1802)
+        + tcmd_method(0x68, tcmd_int(2), tcmd_int(0x6E), tcmd_sym(1972), owner=0x8A9)
+        + tcmd_call(1779)
+        + tcmd_call(1744)
+        + finish
+    )
+    release_noop = tcmd_method(0x68, tcmd_int(3), tcmd_int(0x6F), tcmd_sym(1740), owner=0x8A9)
+    act_artist_core = tcmd_call(1751, tcmd_int(0x3300), tcmd_int(0x331C)) + tcmd_call(1942)
+    act_songs_core = tcmd_call(1751, tcmd_int(0x3300), tcmd_int(0x331D)) + tcmd_call(1926)
+    act_artist_songs_core = tcmd_call(1751, tcmd_int(0x3300), tcmd_int(0x331C)) + tcmd_call(1926)
+    act_np_core = (
+        tcmd_call(1751, tcmd_int(0x3300), tcmd_int(0x332B))
+        + tcmd_method(0x75, tcmd_sym(1867), b"\x3f", owner=0x8A9)
+        + tcmd_call(1737, tcmd_sym(1712))
+        + tcmd_call(1739, tcmd_sym(1881))
+        + tcmd_call(1775)
+        + tcmd_method(0x68, b"\x3e", tcmd_int(0x57), tcmd_sym(1877), owner=0x8A9)
+        + tcmd_method(0x68, b"\x3e", tcmd_int(0x58), tcmd_sym(1877), owner=0x8A9)
+        + tcmd_call(1741, tcmd_sym(1865))
+        + tcmd_method(0x78, tcmd_sym(1871), owner=0x8A9)
+        + tcmd_method(0x77, tcmd_sym(1872), owner=0x8A9)
+    )
+
+    act_artist = act_artist_core + finish
+    act_songs = act_songs_core + finish
+    act_artist_songs = act_artist_songs_core + finish
+    act_np = act_np_core + finish
+    select_code = (
+        vm_call(0x612D, keep=True)
+        + tcmd_op(0x57, 0)
+        + b"\x51"
+        + if_local0_eq(1, act_artist)
+        + if_local0_eq(2, act_songs)
+        + if_local0_eq(3, act_np)
+        + if_local0_eq(5, act_artist_songs)
+        + finish
+    )
+    act_artist_hold = act_artist_core + release_noop + finish
+    act_artist_songs_hold = act_artist_songs_core + release_noop + finish
+    pn_atoms = composer.meta.get("play_next_atoms")
+    if pn_atoms is not None:
+        pn_screen = pn_atoms[0]
+        act_pn = (
+            tcmd_call(1751, tcmd_int(0x80), tcmd_int(0x6190))
+            + tcmd_method(0x74, tcmd_sym(pn_screen), owner=0x8A9)
+            + tcmd_call(1802)
+            + release_noop
+            + finish
+        )
+    else:
+        act_pn = b""
+    act_songs_hold = act_songs_core + release_noop + finish
+    act_np_hold = act_np_core + release_noop + finish
+    hold_select_code = (
+        vm_call(0x6127, keep=True)
+        + tcmd_op(0x57, 0)
+        + b"\x51"
+        + if_local0_eq(1, act_artist_hold)
+        + if_local0_eq(5, act_artist_songs_hold)
+        + (if_local0_eq(4, act_pn) if act_pn else (if_local0_eq(2, act_songs_hold) + if_local0_eq(3, act_np_hold)))
+        + finish
+    )
+    next_code = if_vm_then(0x612E, tcmd_call(1783) + finish)
+    prev_code = if_vm_then(0x612F, tcmd_call(1784) + finish)
+    hold_next_code = if_vm_then(0x6128, tcmd_call(1783) + finish)
+    hold_prev_code = if_vm_then(0x6128, tcmd_call(1784) + finish)
+    menu_code = if_vm_then(0x612C, tcmd_call(1712, b"\x42") + finish)
+
+    extra_1731 = tcmd_call(1730, tcmd_int(0x6124))
+    updated_funcs: list[tuple[int, int, int, int, bytes]] = []
+    patched_1731 = False
+    atom_1731_len = 0
+    for atom, argc, local, stack, code in orig_funcs:
+        if atom == 1731:
+            anchor = None
+            for cand_id in (0x6151, 0x6133, 0x25FB):
+                cand = tcmd_call(1730, tcmd_int(cand_id))
+                if cand in code:
+                    anchor = cand
+                    break
+            if not code.endswith(finish) and code.endswith(finish + b"\x00"):
+                code = code[:-1]
+            if anchor is None or len(code) < 22 or code.count(anchor) != 1 or code[14] != 7 or code[-2:] != finish:
+                raise ValueError(f"Unexpected TCmd atom 1731 layout for search ({len(code)}B)")
+            disp = struct.unpack_from(">H", code, 15)[0]
+            patched = bytearray(code.replace(anchor, anchor + extra_1731, 1))
+            struct.pack_into(">H", patched, 15, disp + len(extra_1731))
+            code = bytes(patched)
+            stack = max(stack, 3)
+            atom_1731_len = len(code) + (len(code) % 2)
+            patched_1731 = True
+        updated_funcs.append((atom, argc, local, stack, code))
+    if not patched_1731:
+        raise ValueError("Missing stock TCmd atom 1731 for search")
+
+    added = [
+        (srch_open, 1, 0, 5, opening),
+        (srch_screen, 1, 0, 6, screen),
+        (srch_leave, 1, 0, 5, leave_code),
+        (srch_select, 1, 1, 6, select_code),
+        (srch_hold_select, 1, 1, 6, hold_select_code),
+        (srch_next, 1, 0, 5, next_code),
+        (srch_prev, 1, 0, 5, prev_code),
+        (srch_hold_next, 1, 0, 5, hold_next_code),
+        (srch_hold_prev, 1, 0, 5, hold_prev_code),
+        (srch_menu, 1, 0, 5, menu_code),
+        (srch_wheel, 1, 0, 2, finish),
+        (srch_noop, 1, 0, 2, finish),
+    ]
+    new_explicit = explicit_ids + tuple(a for a, *_ in added)
+    new_tcmd = tcmd_serialize(
+        tcmd_blob,
+        srch_base + 12,
+        head,
+        new_explicit,
+        footer,
+        updated_funcs + added,
+    )
+    validate_tcmd_profile(composer.base_osos, new_tcmd, target=composer.target)
+    composer.put("TCmd", 0x2380, new_tcmd)
+
+    # 3. Menus: Music (0x25EE), Main Menu (0x2512) & Settings -> Main Menu (0x278F)
+    music_rows = pixo_records(composer.get("Menu", 0x25EE))
+    ab_idx = [i for i, r in enumerate(music_rows) if len(r) == 40 and word(r, 12) == 1918 * 4 + 2]
+    if len(ab_idx) != 1:
+        raise ValueError(f"Expected 1 Audiobooks row in Menu 0x25EE, found {ab_idx}")
+    ins_25ee = ab_idx[0] + 1
+    search_music_row = _make_action_row(music_rows[ab_idx[0]], srch_open, 0x6124)
+    new_25ee = music_rows[:ins_25ee] + [search_music_row] + music_rows[ins_25ee:]
+    composer.put("Menu", 0x25EE, struct.pack("<I", len(new_25ee)) + b"".join(new_25ee))
+
+    menu_counts: dict[str, int] = {"0x25EE": len(new_25ee)}
+    menu_indices: dict[str, int] = {"0x25EE": ins_25ee}
+    for menu_key, field in ((0x2512, 20), (0x278F, 24)):
+        orig_rows = pixo_records(composer.get("Menu", menu_key))
+        matches = [
+            i for i, r in enumerate(orig_rows) if len(r) == 40 and (word(r, field) & 0xFFFF) == 0x2606
+        ]
+        if len(matches) != 1:
+            raise ValueError(
+                f"Expected 1 Audiobooks anchor (0x2606) in Menu 0x{menu_key:04X}, found {matches}"
+            )
+        at = matches[0]
+        row = bytearray(orig_rows[at])
+        if menu_key == 0x2512:
+            for off, val in ((4, 0x22), (12, srch_open * 4 + 2), (20, 0x6124), (32, 0x6124)):
+                struct.pack_into("<I", row, off, val)
+        else:
+            for off, val in ((4, 0x22), (20, 0x6124), (24, pin_prop), (32, 0x6124)):
+                struct.pack_into("<I", row, off, val)
+        ins_at = at + 1
+        new_rows = orig_rows[:ins_at] + [bytes(row)] + orig_rows[ins_at:]
+        composer.put("Menu", menu_key, struct.pack("<I", len(new_rows)) + b"".join(new_rows))
+        menu_counts[f"0x{menu_key:04X}"] = len(new_rows)
+        menu_indices[f"0x{menu_key:04X}"] = ins_at
+
+    # 4. MAIN Str resources 0x6124..0x6128
+    str_entries = (
+        (0x6124, b"Search\x00"),
+        (0x6125, b"Matches\x00"),
+        (0x6126, b"No Matches\x00"),
+        (0x6127, b"clr\x00"),
+        (0x6128, b"Done\x00"),
+    )
+    for key, blob in str_entries:
+        composer.put("Str ", key, blob, require_new=True)
+
+    info = {
+        "feature": "search",
+        "view_250d_rows": root_rows,
+        "views": [f"0x{view_id:04X}"],
+        "bmp_view_id": f"0x{bmp_id:04X}",
+        "menus": menu_counts,
+        "menu_indices": menu_indices,
+        "tcmd_atoms": list(range(srch_base, srch_base + 12)),
+        "tcmd_1731_len": atom_1731_len,
+        "str_ids": [f"0x{key:04X}" for key, _ in str_entries],
     }
     composer.change_log.append(info)
     return info
@@ -5939,6 +6226,7 @@ def build_hold_menu_feature(
     with_media_actions: bool = False,
     with_alarm_light: bool = False,
     with_lyrics: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for toggleable Hold MENU (Home vs. stock Light)."""
     hdir = PATCHES_DIR / "hold_menu"
@@ -5974,7 +6262,7 @@ def build_hold_menu_feature(
         BranchHook(0x0AF228, 0xE8BD8070, "hold_menu_prefs_load_hook", "b"),
         BranchHook(0x088CCC, 0xE8BD8038, "hold_menu_prefs_reset_hook", "b"),
     ]
-    if not with_lyrics:
+    if not with_lyrics and not with_search:
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "hold_menu_settings_get_hook", "b"),
             BranchHook(0x0C5EA8, 0xE3A08000, "hold_menu_settings_set_hook", "b"),
@@ -6293,6 +6581,7 @@ def build_alarm_light_feature(
     with_screen_lock: bool = False,
     with_hold_menu: bool = False,
     with_lyrics: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 1.4.1 Alarm Backlight wake illumination & Settings toggle."""
     cdir = PATCHES_DIR / "clock_pomodoro"
@@ -6301,7 +6590,7 @@ def build_alarm_light_feature(
         BranchHook(0x15051C, 0x1BFD1141, "alarm_wake", "blne"),
         BranchHook(0x0B8078, 0xE5900058, "alarm_home_reset", "b"),
     ]
-    if not (with_media_actions or with_skip_guard or with_stopwatch or with_screen_lock or with_hold_menu or with_lyrics):
+    if not (with_media_actions or with_skip_guard or with_stopwatch or with_screen_lock or with_hold_menu or with_lyrics or with_search):
         branch_hooks[2:2] = [
             BranchHook(0x070A30, 0xE3A00000, "alarm_get_hook", "b"),
             BranchHook(0x0C5EA8, 0xE3A08000, "alarm_set_hook", "b"),
@@ -6330,6 +6619,7 @@ def build_media_actions_feature(
     with_screen_lock: bool = False,
     with_hold_menu: bool = False,
     with_lyrics: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 1.4.1 Podcast & Audiobook Hold-Center sheets + Repeat One."""
     mdir = PATCHES_DIR / "media_actions"
@@ -6351,7 +6641,7 @@ def build_media_actions_feature(
         ),
         branch_hooks=(
             ()
-            if (with_skip_guard or with_stopwatch or with_screen_lock or with_hold_menu or with_lyrics)
+            if (with_skip_guard or with_stopwatch or with_screen_lock or with_hold_menu or with_lyrics or with_search)
             else (
                 BranchHook(0x070A30, 0xE3A00000, "repeat_one_get_hook", "b"),
                 BranchHook(0x0C5EA8, 0xE3A08000, "repeat_one_set_hook", "b"),
@@ -6370,6 +6660,7 @@ def build_skip_guard_feature(
     with_screen_lock: bool = False,
     with_hold_menu: bool = False,
     with_lyrics: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for Podcast & Audiobook fixed-interval Skip Guard."""
     sdir = PATCHES_DIR / "skip_guard"
@@ -6392,7 +6683,7 @@ def build_skip_guard_feature(
         ),
         branch_hooks=(
             ()
-            if (with_header_battery or with_stopwatch or with_screen_lock or with_hold_menu or with_lyrics)
+            if (with_header_battery or with_stopwatch or with_screen_lock or with_hold_menu or with_lyrics or with_search)
             else (
                 BranchHook(0x070A30, 0xE3A00000, "skip_guard_get_hook", "b"),
                 BranchHook(0x0C5EA8, 0xE3A08000, "skip_guard_set_hook", "b"),
@@ -6452,6 +6743,7 @@ def build_pomodoro_feature(
     with_up_next: bool = False,
     with_screen_lock: bool = False,
     with_lyrics: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 1.4.1 Clock Pomodoro interval timer."""
     cdir = PATCHES_DIR / "clock_pomodoro"
@@ -6468,12 +6760,12 @@ def build_pomodoro_feature(
         BranchHook(0x0C61E4, 0xE92D4030, "pomo_set_clock", "b"),
         BranchHook(0x0DA84C, 0xE92D40FE, "pomo_set_zone", "b"),
     ]
-    if not with_stopwatch and not with_screen_lock and not with_lyrics:
+    if not with_stopwatch and not with_screen_lock and not with_lyrics and not with_search:
         branch_hooks.append(BranchHook(0x08C678, 0xEB002D46, "pomo_dispatch", "bl"))
     rel_vtable_edits = [
         RelVtableEdit(0x0257FC, 0x0257AC, 0x0004B684, "pomo_property"),
     ]
-    if not with_stopwatch and not with_screen_lock and not with_lyrics:
+    if not with_stopwatch and not with_screen_lock and not with_lyrics and not with_search:
         rel_vtable_edits.insert(
             0, RelVtableEdit(0x0257D0, 0x0257AC, 0x000571A8, "pomo_ui_event")
         )
@@ -6665,6 +6957,7 @@ def build_header_battery_feature(
     with_screen_lock: bool = False,
     with_hold_menu: bool = False,
     with_lyrics: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 1.4.1 live header-bar battery percentage."""
     hdir = PATCHES_DIR / "header_battery"
@@ -6696,6 +6989,7 @@ def build_header_battery_feature(
         and not with_screen_lock
         and not with_hold_menu
         and not with_lyrics
+        and not with_search
     ):
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "header_battery_settings_get_hook", "b"),
@@ -6807,6 +7101,7 @@ def build_jack_resume_feature(
     with_screen_lock: bool = False,
     with_hold_menu: bool = False,
     with_lyrics: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 3-state Headphone Jack Mode & auto-resume."""
     jdir = PATCHES_DIR / "jack_resume"
@@ -6839,6 +7134,7 @@ def build_jack_resume_feature(
         and not with_screen_lock
         and not with_hold_menu
         and not with_lyrics
+        and not with_search
     ):
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "jack_resume_settings_get_hook", "b"),
@@ -6919,6 +7215,7 @@ def build_hw_tone_feature(
     with_screen_lock: bool = False,
     with_hold_menu: bool = False,
     with_lyrics: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for PP5022 COP Shelving Biquad EQ & zero-clipping Tone Control."""
     hdir = PATCHES_DIR / "hw_tone"
@@ -6957,6 +7254,7 @@ def build_hw_tone_feature(
         and not with_screen_lock
         and not with_hold_menu
         and not with_lyrics
+        and not with_search
     ):
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "hw_tone_settings_get_hook", "b"),
@@ -7017,6 +7315,7 @@ def build_artist_chrono_feature(
     with_screen_lock: bool = False,
     with_hold_menu: bool = False,
     with_lyrics: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 1.4.1 chronological Artist albums & All-songs ordering."""
     adir = PATCHES_DIR / "artist_chrono"
@@ -7046,7 +7345,7 @@ def build_artist_chrono_feature(
         BranchHook(0x047980, 0xE92D4FFF, "artist_chrono_copy_matching_hook", "b"),
         BranchHook(0x0463F8, 0xE92D4FF8, "artist_chrono_copy_nth_hook", "b"),
     ]
-    if not with_iem_audio and not with_bt_accessory and not with_display_opts and not with_stopwatch and not with_screen_lock and not with_hold_menu and not with_lyrics:
+    if not with_iem_audio and not with_bt_accessory and not with_display_opts and not with_stopwatch and not with_screen_lock and not with_hold_menu and not with_lyrics and not with_search:
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "artist_chrono_settings_get_hook", "b"),
             BranchHook(0x0C5EA8, 0xE3A08000, "artist_chrono_settings_set_hook", "b"),
@@ -7083,12 +7382,15 @@ def build_artist_chrono_feature(
 
 def build_browse_backstack_feature(
     with_screen_lock: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 1.4.1 single-detour browse backstack restore."""
     bdir = PATCHES_DIR / "browse_backstack"
     bb_defs: list[str] = []
     if with_screen_lock:
         bb_defs.append("BB_WITH_SCREEN_LOCK")
+    if with_search:
+        bb_defs.append("BB_WITH_SEARCH")
     return FeatureSpec(
         name="browse_backstack",
         c_sources=(bdir / "browse_backstack.c",),
@@ -7130,6 +7432,7 @@ def build_up_next_feature(
     with_sleep_eot: bool = False,
     with_screen_lock: bool = False,
     with_lyrics: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 1.4.1 Live Playing Queue viewer & queue editor."""
     udir = PATCHES_DIR / "up_next"
@@ -7172,7 +7475,7 @@ def build_up_next_feature(
         branch_hooks.append(BranchHook(0x0CA444, 0xE92D4010, "up_next_do_sleep_hook", "b"))
 
     rel_vtable_edits: list[RelVtableEdit] = []
-    if not with_stopwatch and not with_pomodoro and not with_screen_lock and not with_lyrics:
+    if not with_stopwatch and not with_pomodoro and not with_screen_lock and not with_lyrics and not with_search:
         defines.append("UP_NEXT_OWN_UI_EVENT")
         rel_vtable_edits.append(
             RelVtableEdit(0x0257D0, 0x0257AC, 0x000571A8, "up_next_ui_event")
@@ -7263,6 +7566,7 @@ def build_iem_audio_feature(
     with_screen_lock: bool = False,
     with_hold_menu: bool = False,
     with_lyrics: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 1.4.1 WM8711LG + PP5022 COP Audio Output engine."""
     idir = PATCHES_DIR / "iem_audio"
@@ -7318,7 +7622,7 @@ def build_iem_audio_feature(
             BranchHook(0x0AF228, 0xE8BD8070, "iem_audio_prefs_load_hook", "b"),
             BranchHook(0x088CCC, 0xE8BD8038, "iem_audio_prefs_reset_hook", "b"),
         ])
-    if not with_bt_accessory and not with_display_opts and not with_stopwatch and not with_screen_lock and not with_hold_menu and not with_lyrics:
+    if not with_bt_accessory and not with_display_opts and not with_stopwatch and not with_screen_lock and not with_hold_menu and not with_lyrics and not with_search:
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "iem_audio_settings_get_hook", "b"),
             BranchHook(0x0C5EA8, 0xE3A08000, "iem_audio_settings_set_hook", "b"),
@@ -7357,6 +7661,7 @@ def build_bt_accessory_feature(
     with_screen_lock: bool = False,
     with_hold_menu: bool = False,
     with_lyrics: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for 1.4.1 30-pin Bluetooth adapter power & digital Line-Out volume."""
     bdir = PATCHES_DIR / "bt_accessory"
@@ -7421,7 +7726,7 @@ def build_bt_accessory_feature(
             BranchHook(0x0AF228, 0xE8BD8070, "bt_acc_prefs_load_hook", "b"),
             BranchHook(0x088CCC, 0xE8BD8038, "bt_acc_prefs_reset_hook", "b"),
         ])
-    if not with_display_opts and not with_stopwatch and not with_screen_lock and not with_hold_menu and not with_lyrics:
+    if not with_display_opts and not with_stopwatch and not with_screen_lock and not with_hold_menu and not with_lyrics and not with_search:
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "bt_acc_settings_get_hook", "b"),
             BranchHook(0x0C5EA8, 0xE3A08000, "bt_acc_settings_set_hook", "b"),
@@ -7462,6 +7767,7 @@ def build_display_opts_feature(
     with_screen_lock: bool = False,
     with_hold_menu: bool = False,
     with_lyrics: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the internal FeatureSpec for Display Options (Now Playing 3/2-Line & 5-speed Text Speed)."""
     ddir = PATCHES_DIR / "display_opts"
@@ -7510,7 +7816,7 @@ def build_display_opts_feature(
             BranchHook(0x0AF228, 0xE8BD8070, "display_opts_prefs_load_hook", "b"),
             BranchHook(0x088CCC, 0xE8BD8038, "display_opts_prefs_reset_hook", "b"),
         ])
-    if not with_stopwatch and not with_screen_lock and not with_hold_menu and not with_lyrics:
+    if not with_stopwatch and not with_screen_lock and not with_hold_menu and not with_lyrics and not with_search:
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "display_opts_settings_get_hook", "b"),
             BranchHook(0x0C5EA8, 0xE3A08000, "display_opts_settings_set_hook", "b"),
@@ -7563,6 +7869,7 @@ def build_stopwatch_feature(
     with_screen_lock: bool = False,
     with_hold_menu: bool = False,
     with_lyrics: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for Phase 32A Extras -> Stopwatch & extensible Main Menu pin."""
     sdir = PATCHES_DIR / "stopwatch"
@@ -7573,6 +7880,8 @@ def build_stopwatch_feature(
         defines.append("STOPWATCH_WITH_UP_NEXT")
     if with_screen_lock:
         defines.append("STOPWATCH_WITH_SCREEN_LOCK")
+    if with_search:
+        defines.append("STOPWATCH_WITH_SEARCH")
     if with_i18n:
         defines.append("ENABLE_I18N")
     for cname, enabled in (
@@ -7593,19 +7902,19 @@ def build_stopwatch_feature(
     branch_hooks = [
         BranchHook(0x068840, 0xEA000043, "home_mask_ext_hook", "b"),
     ]
-    if not with_screen_lock and not with_lyrics:
+    if not with_screen_lock and not with_lyrics and not with_search:
         branch_hooks.append(BranchHook(0x08C678, 0xEB002D46, "stopwatch_dispatch", "bl"))
-    if not with_screen_lock and not with_hold_menu and not with_lyrics:
+    if not with_screen_lock and not with_hold_menu and not with_lyrics and not with_search:
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "stopwatch_settings_get_hook", "b"),
             BranchHook(0x0C5EA8, 0xE3A08000, "stopwatch_settings_set_hook", "b"),
         ])
     rel_vtable_edits: list[RelVtableEdit] = []
-    if not with_screen_lock and not with_lyrics:
+    if not with_screen_lock and not with_lyrics and not with_search:
         rel_vtable_edits.append(
             RelVtableEdit(0x0257D0, 0x0257AC, 0x000571A8, "stopwatch_ui_event")
         )
-    if not with_lyrics:
+    if not with_lyrics and not with_search:
         rel_vtable_edits.append(
             RelVtableEdit(0x0212C4, 0x021260, 0x00037354, "stopwatch_bmpview_paint_hook")
         )
@@ -7655,6 +7964,7 @@ def build_screen_lock_feature(
     with_browse_backstack: bool = False,
     with_hold_menu: bool = False,
     with_lyrics: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for Phase 33 Extras -> Screen Lock."""
     ldir = PATCHES_DIR / "screen_lock"
@@ -7671,6 +7981,8 @@ def build_screen_lock_feature(
         defines.append("SL_WITH_BT_ACCESSORY")
     if with_browse_backstack:
         defines.append("SL_WITH_BROWSE_BACKSTACK")
+    if with_search:
+        defines.append("SL_WITH_SEARCH")
 
     for cname, enabled in (
         ("DISPLAY_OPTS", with_display_opts),
@@ -7735,23 +8047,23 @@ def build_screen_lock_feature(
             BranchHook(0x0AF228, 0xE8BD8070, "screen_lock_prefs_load_hook", "b"),
             BranchHook(0x088CCC, 0xE8BD8038, "screen_lock_prefs_reset_hook", "b"),
         ])
-    if not with_hold_menu and not with_lyrics:
+    if not with_hold_menu and not with_lyrics and not with_search:
         branch_hooks.extend([
             BranchHook(0x070A30, 0xE3A00000, "screen_lock_settings_get_hook", "b"),
             BranchHook(0x0C5EA8, 0xE3A08000, "screen_lock_settings_set_hook", "b"),
         ])
     branch_hooks.append(BranchHook(0x0A9658, 0xE92D4038, "screen_lock_input_hook", "b"))
-    if not with_lyrics:
+    if not with_lyrics and not with_search:
         branch_hooks.append(BranchHook(0x08C678, 0xEB002D46, "screen_lock_dispatch", "bl"))
     rel_vtable_edits: list[RelVtableEdit] = []
-    if not with_lyrics:
+    if not with_lyrics and not with_search:
         rel_vtable_edits.append(
             RelVtableEdit(0x0257D0, 0x0257AC, 0x000571A8, "screen_lock_ui_event")
         )
     if not with_stopwatch:
         keep_syms.extend(["screen_lock_home_mask_hook", "screen_lock_bmpview_paint_hook"])
         branch_hooks.append(BranchHook(0x068840, 0xEA000043, "screen_lock_home_mask_hook", "b"))
-        if not with_lyrics:
+        if not with_lyrics and not with_search:
             rel_vtable_edits.append(
                 RelVtableEdit(0x0212C4, 0x021260, 0x00037354, "screen_lock_bmpview_paint_hook")
             )
@@ -7796,6 +8108,7 @@ def build_lyrics_feature(
     with_skip_guard: bool = False,
     with_media_actions: bool = False,
     with_alarm_light: bool = False,
+    with_search: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for Phase 34B Now Playing Embedded Lyrics."""
     ldir = PATCHES_DIR / "lyrics"
@@ -7875,16 +8188,146 @@ def build_lyrics_feature(
             "g_lyr",
         ),
         branch_hooks=(
-            BranchHook(0x070A30, 0xE3A00000, "lyrics_settings_get_hook", "b"),
-            BranchHook(0x0C5EA8, 0xE3A08000, "lyrics_settings_set_hook", "b"),
-            BranchHook(0x08C678, 0xEB002D46, "lyrics_dispatch", "bl"),
+            *((
+                BranchHook(0x070A30, 0xE3A00000, "lyrics_settings_get_hook", "b"),
+                BranchHook(0x0C5EA8, 0xE3A08000, "lyrics_settings_set_hook", "b"),
+                BranchHook(0x08C678, 0xEB002D46, "lyrics_dispatch", "bl"),
+            ) if not with_search else ()),
             BranchHook(0x0CFBD8, 0xE92D4038, "lyrics_progress_tick_hook", "b"),
         ),
         rel_vtable_edits=(
-            RelVtableEdit(0x0212C4, 0x021260, 0x00037354, "lyrics_bmpview_paint_hook"),
-            RelVtableEdit(0x0257D0, 0x0257AC, 0x000571A8, "lyrics_ui_event"),
+            (
+                RelVtableEdit(0x0212C4, 0x021260, 0x00037354, "lyrics_bmpview_paint_hook"),
+                RelVtableEdit(0x0257D0, 0x0257AC, 0x000571A8, "lyrics_ui_event"),
+            ) if not with_search else ()
         ),
         resource_mutator=mutate_lyrics_resources,
+    )
+
+
+def build_search_feature(
+    with_screen_lock: bool = False,
+    with_gapless: bool = False,
+    with_play_next: bool = False,
+    with_browse_backstack: bool = False,
+    with_lyrics: bool = False,
+    with_hold_menu: bool = False,
+    with_stopwatch: bool = False,
+    with_pomodoro: bool = False,
+    with_up_next: bool = False,
+    with_display_opts: bool = False,
+    with_bt_accessory: bool = False,
+    with_iem_audio: bool = False,
+    with_artist_chrono: bool = False,
+    with_hw_tone: bool = False,
+    with_jack_resume: bool = False,
+    with_header_battery: bool = False,
+    with_skip_guard: bool = False,
+    with_media_actions: bool = False,
+    with_alarm_light: bool = False,
+) -> FeatureSpec:
+    """Return the modular FeatureSpec for Phase 35B Music -> Search."""
+    sdir = PATCHES_DIR / "search"
+    defines: list[str] = []
+    if with_screen_lock:
+        defines.append("SEARCH_WITH_SCREEN_LOCK")
+    if with_gapless:
+        defines.append("SEARCH_WITH_GAPLESS")
+    if with_play_next:
+        defines.append("SEARCH_WITH_PLAY_NEXT")
+    if with_stopwatch:
+        defines.append("SEARCH_WITH_STOPWATCH")
+    if with_browse_backstack:
+        defines.append("SEARCH_WITH_BROWSE_BACKSTACK")
+
+    for cname, enabled in (
+        ("LYRICS", with_lyrics),
+        ("HOLD_MENU", with_hold_menu),
+        ("SCREEN_LOCK", with_screen_lock),
+        ("STOPWATCH", with_stopwatch),
+        ("DISPLAY_OPTS", with_display_opts),
+        ("BT_ACC", with_bt_accessory),
+        ("IEM_AUDIO", with_iem_audio),
+        ("ARTIST_CHRONO", with_artist_chrono),
+        ("HW_TONE", with_hw_tone),
+        ("JACK_RESUME", with_jack_resume),
+        ("HEADER_BATTERY", with_header_battery),
+        ("SKIP_GUARD", with_skip_guard),
+        ("MEDIA_ACTIONS", with_media_actions),
+        ("ALARM_LIGHT", with_alarm_light),
+    ):
+        if enabled:
+            defines.append(f"SEARCH_NEXT_SETTINGS_{cname}")
+            break
+
+    for cname, enabled in (
+        ("LYRICS", with_lyrics),
+        ("STOPWATCH", with_stopwatch),
+        ("SCREEN_LOCK", with_screen_lock),
+    ):
+        if enabled:
+            defines.append(f"SEARCH_NEXT_PAINT_{cname}")
+            break
+
+    for cname, enabled in (
+        ("LYRICS", with_lyrics),
+        ("SCREEN_LOCK", with_screen_lock),
+        ("STOPWATCH", with_stopwatch),
+        ("POMODORO", with_pomodoro),
+    ):
+        if enabled:
+            defines.append(f"SEARCH_NEXT_DISP_{cname}")
+            break
+
+    for cname, enabled in (
+        ("LYRICS", with_lyrics),
+        ("SCREEN_LOCK", with_screen_lock),
+        ("STOPWATCH", with_stopwatch),
+        ("POMODORO", with_pomodoro),
+        ("UP_NEXT", with_up_next),
+    ):
+        if enabled:
+            defines.append(f"SEARCH_NEXT_UI_{cname}")
+            break
+
+    keep_syms = [
+        "search_settings_get_hook",
+        "search_settings_set_hook",
+        "search_bmpview_paint_hook",
+        "search_dispatch",
+        "search_ui_event",
+        "search_vm_action",
+        "search_run_query",
+        "search_utf16_to_safe_utf8",
+        "search_paint",
+        "search_on_disk_mode",
+        "search_udiv",
+        "g_search",
+    ]
+    branch_hooks = [
+        BranchHook(0x070A30, 0xE3A00000, "search_settings_get_hook", "b"),
+        BranchHook(0x0C5EA8, 0xE3A08000, "search_settings_set_hook", "b"),
+        BranchHook(0x08C678, 0xEB002D46, "search_dispatch", "bl"),
+    ]
+    if not with_stopwatch and not with_screen_lock:
+        keep_syms.append("search_home_mask_hook")
+        branch_hooks.append(BranchHook(0x068840, 0xEA000043, "search_home_mask_hook", "b"))
+    if not with_browse_backstack and not with_screen_lock:
+        keep_syms.append("search_unmount_hook")
+        branch_hooks.append(BranchHook(0x0CC988, 0xE92D40F8, "search_unmount_hook", "b"))
+
+    return FeatureSpec(
+        name="search",
+        c_sources=(sdir / "search.c",),
+        asm_sources=(sdir / "search_hooks.S",),
+        defines=tuple(defines),
+        keep_symbols=tuple(keep_syms),
+        branch_hooks=tuple(branch_hooks),
+        rel_vtable_edits=(
+            RelVtableEdit(0x0212C4, 0x021260, 0x00037354, "search_bmpview_paint_hook"),
+            RelVtableEdit(0x0257D0, 0x0257AC, 0x000571A8, "search_ui_event"),
+        ),
+        resource_mutator=mutate_search_resources,
     )
 
 
@@ -7933,6 +8376,7 @@ FEATURE_REGISTRY = {
     "stopwatch": build_stopwatch_feature,
     "screen_lock": build_screen_lock_feature,
     "lyrics": build_lyrics_feature,
+    "search": build_search_feature,
 }
 
 
@@ -8115,6 +8559,7 @@ def compile_and_link_features(
         + (88 if "screen_lock" in feat_names else 0)
         + (4 if "hold_menu" in feat_names else 0)
         + (7568 if "lyrics" in feat_names else 0)
+        + (976 if "search" in feat_names else 0)
     )
     if bss_size != expected_bss:
         raise ValueError(f"Unexpected .bss size {bss_size}B (expected {expected_bss}B)")
@@ -9033,6 +9478,7 @@ def main() -> int:
                 with_media_actions=("media_actions" in feature_set),
                 with_alarm_light=("alarm_light" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
+                with_search=("search" in feature_set),
             )
         if name == "alarm_light":
             return build_alarm_light_feature(
@@ -9051,6 +9497,7 @@ def main() -> int:
                 with_screen_lock=("screen_lock" in feature_set),
                 with_hold_menu=("hold_menu" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
+                with_search=("search" in feature_set),
             )
         if name == "media_actions":
             return build_media_actions_feature(
@@ -9070,6 +9517,7 @@ def main() -> int:
                 with_screen_lock=("screen_lock" in feature_set),
                 with_hold_menu=("hold_menu" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
+                with_search=("search" in feature_set),
             )
         if name == "skip_guard":
             return build_skip_guard_feature(
@@ -9088,6 +9536,7 @@ def main() -> int:
                 with_screen_lock=("screen_lock" in feature_set),
                 with_hold_menu=("hold_menu" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
+                with_search=("search" in feature_set),
             )
         if name == "about_battery":
             return build_about_battery_feature(
@@ -9109,6 +9558,7 @@ def main() -> int:
                 with_screen_lock=("screen_lock" in feature_set),
                 with_hold_menu=("hold_menu" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
+                with_search=("search" in feature_set),
             )
         if name == "jack_resume":
             return build_jack_resume_feature(
@@ -9125,6 +9575,7 @@ def main() -> int:
                 with_screen_lock=("screen_lock" in feature_set),
                 with_hold_menu=("hold_menu" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
+                with_search=("search" in feature_set),
             )
         if name == "hw_tone":
             return build_hw_tone_feature(
@@ -9141,6 +9592,7 @@ def main() -> int:
                 with_screen_lock=("screen_lock" in feature_set),
                 with_hold_menu=("hold_menu" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
+                with_search=("search" in feature_set),
             )
         if name == "artist_chrono":
             return build_artist_chrono_feature(
@@ -9160,6 +9612,7 @@ def main() -> int:
                 with_screen_lock=("screen_lock" in feature_set),
                 with_hold_menu=("hold_menu" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
+                with_search=("search" in feature_set),
             )
         if name == "iem_audio":
             return build_iem_audio_feature(
@@ -9177,10 +9630,12 @@ def main() -> int:
                 with_screen_lock=("screen_lock" in feature_set),
                 with_hold_menu=("hold_menu" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
+                with_search=("search" in feature_set),
             )
         if name == "browse_backstack":
             return build_browse_backstack_feature(
                 with_screen_lock=("screen_lock" in feature_set),
+                with_search=("search" in feature_set),
             )
         if name == "bt_accessory":
             return build_bt_accessory_feature(
@@ -9200,6 +9655,7 @@ def main() -> int:
                 with_screen_lock=("screen_lock" in feature_set),
                 with_hold_menu=("hold_menu" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
+                with_search=("search" in feature_set),
             )
         if name == "letters_scroll":
             return build_letters_scroll_feature(
@@ -9220,6 +9676,7 @@ def main() -> int:
                 with_up_next=("up_next" in feature_set),
                 with_screen_lock=("screen_lock" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
+                with_search=("search" in feature_set),
             )
         if name == "stopwatch":
             return build_stopwatch_feature(
@@ -9239,6 +9696,7 @@ def main() -> int:
                 with_screen_lock=("screen_lock" in feature_set),
                 with_hold_menu=("hold_menu" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
+                with_search=("search" in feature_set),
             )
         if name == "screen_lock":
             return build_screen_lock_feature(
@@ -9259,12 +9717,36 @@ def main() -> int:
                 with_browse_backstack=("browse_backstack" in feature_set),
                 with_hold_menu=("hold_menu" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
+                with_search=("search" in feature_set),
             )
         if name == "lyrics":
             return build_lyrics_feature(
                 with_gapless=("gapless" in feature_set),
                 with_hold_menu=("hold_menu" in feature_set),
                 with_screen_lock=("screen_lock" in feature_set),
+                with_stopwatch=("stopwatch" in feature_set),
+                with_pomodoro=("pomodoro" in feature_set),
+                with_up_next=("up_next" in feature_set),
+                with_display_opts=has_display_opts,
+                with_bt_accessory=("bt_accessory" in feature_set),
+                with_iem_audio=("iem_audio" in feature_set),
+                with_artist_chrono=("artist_chrono" in feature_set),
+                with_hw_tone=("hw_tone" in feature_set),
+                with_jack_resume=("jack_resume" in feature_set),
+                with_header_battery=("header_battery" in feature_set),
+                with_skip_guard=("skip_guard" in feature_set),
+                with_media_actions=("media_actions" in feature_set),
+                with_alarm_light=("alarm_light" in feature_set),
+                with_search=("search" in feature_set),
+            )
+        if name == "search":
+            return build_search_feature(
+                with_screen_lock=("screen_lock" in feature_set),
+                with_gapless=("gapless" in feature_set),
+                with_play_next=("play_next" in feature_set),
+                with_browse_backstack=("browse_backstack" in feature_set),
+                with_lyrics=("lyrics" in feature_set),
+                with_hold_menu=("hold_menu" in feature_set),
                 with_stopwatch=("stopwatch" in feature_set),
                 with_pomodoro=("pomodoro" in feature_set),
                 with_up_next=("up_next" in feature_set),
@@ -9305,6 +9787,7 @@ def main() -> int:
                 with_sleep_eot=("sleep_eot" in feature_set),
                 with_screen_lock=("screen_lock" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
+                with_search=("search" in feature_set),
             )
         if name == "skip_shuffle":
             return build_skip_shuffle_feature(
@@ -9337,6 +9820,7 @@ def main() -> int:
                 with_screen_lock=("screen_lock" in feature_set),
                 with_hold_menu=("hold_menu" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
+                with_search=("search" in feature_set),
             )
         )
 
@@ -9368,6 +9852,9 @@ def main() -> int:
         elif feat.name == "lyrics":
             lyr_open_atom = int(composer.meta["lyr_open_atom"])
             feat.defines = feat.defines + (f"LYR_OPEN_ATOM={lyr_open_atom}",)
+        elif feat.name == "search":
+            srch_open_atom = int(composer.meta["srch_open_atom"])
+            feat.defines = feat.defines + (f"SRCH_OPEN_ATOM={srch_open_atom}",)
     features = resolve_features_for_target(features, target)
 
     BUILD_DIR.mkdir(parents=True, exist_ok=True)

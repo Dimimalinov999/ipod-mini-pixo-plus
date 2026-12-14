@@ -23,7 +23,11 @@ home_mask_ext_hook:
     moveq   r0, #0x04000000
     moveq   pc, lr
 #endif
-    /* Phase 35 slot: cmp r12, #0x24 -> mov r0, #0x08000000 (Search, bit 27) */
+#ifdef STOPWATCH_WITH_SEARCH
+    cmp     r12, #0x24                  /* Phase 35: Search (0x6124 -> bit 27) */
+    moveq   r0, #0x08000000
+    moveq   pc, lr
+#endif
     ldr     pc, =FW_A_00068954
     .ltorg
     .size home_mask_ext_hook, .-home_mask_ext_hook
