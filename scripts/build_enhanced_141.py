@@ -304,7 +304,7 @@ def _default_mini1g_input() -> Path:
 
 
 MINI1G_SYMBOL_MAP_SHA256 = (
-    "6dd1e93039e373986d727b88b1a3a192b40650f9ec25d0ed44d2dcab57a053ca"
+    "aefc726be1ad900694baf2964eebf141108c9ff9768bddb49b87641b989d3a51"
 )
 MINI1G_BUILD_DIR = BUILD_DIR / "mini1g"
 
@@ -1291,19 +1291,9 @@ def mutate_hold_menu_resources(composer: PixoResourceComposer) -> dict:
     validate_tcmd_profile(composer.base_osos, new_tcmd, target=composer.target)
     composer.put("TCmd", 0x2380, new_tcmd)
 
-    # Insert Hold Menu (0x610B) inline toggle row into Settings Menu 0x278D
-    rows = pixo_records(composer.get("Menu", 0x278D))
-    anchor_idx = None
-    for anchor_key in (0x61BF, 0x61BE, 0x6150, 0x27A3):
-        matches = [i for i, r in enumerate(rows) if len(r) == 40 and word(r, 24) == anchor_key]
-        if len(matches) == 1:
-            anchor_idx = matches[0]
-            break
-        if len(matches) > 1:
-            raise ValueError(f"Duplicate anchor 0x{anchor_key:04X} in Menu 0x278D")
-    if anchor_idx is None:
-        raise ValueError("Missing anchor in Menu 0x278D for hold_menu")
-    repeat_matches = [r for r in rows if len(r) == 40 and word(r, 24) == 0x27B9]
+    # Prepend Hold Menu (0x610B) inline toggle row at index [0] of Settings -> Main Menu (0x278F)
+    rows_278d = pixo_records(composer.get("Menu", 0x278D))
+    repeat_matches = [r for r in rows_278d if len(r) == 40 and word(r, 24) == 0x27B9]
     if len(repeat_matches) != 1:
         raise ValueError(f"Unexpected Settings Menu 0x278D Repeat count ({len(repeat_matches)})")
     template = repeat_matches[0]
@@ -1317,9 +1307,9 @@ def mutate_hold_menu_resources(composer: PixoResourceComposer) -> dict:
     hm_row = bytearray(template)
     for off, val in ((16, 0), (20, 0x610B), (24, 0x610B), (32, 0x610B)):
         struct.pack_into("<I", hm_row, off, val)
-    insert_at = anchor_idx + 1
-    new_rows = rows[:insert_at] + [bytes(hm_row)] + rows[insert_at:]
-    composer.put("Menu", 0x278D, struct.pack("<I", len(new_rows)) + b"".join(new_rows))
+    rows_278f = pixo_records(composer.get("Menu", 0x278F))
+    new_rows_278f = [bytes(hm_row)] + rows_278f
+    composer.put("Menu", 0x278F, struct.pack("<I", len(new_rows_278f)) + b"".join(new_rows_278f))
 
     for key, txt in ((0x610B, b"Hold Menu\x00"), (0x610C, b"Home\x00"), (0x610D, b"Light\x00")):
         composer.put("Str ", key, txt, require_new=True)
@@ -1327,9 +1317,9 @@ def mutate_hold_menu_resources(composer: PixoResourceComposer) -> dict:
     info = {
         "feature": "hold_menu",
         "tcmd_atom": 1972,
-        "menu": "0x278D",
-        "insert_at": insert_at,
-        "menu_278d_rows": len(new_rows),
+        "menu": "0x278F",
+        "insert_at": 0,
+        "menu_278f_rows": len(new_rows_278f),
         "prop_id": "0x610B",
         "str_ids": ["0x610B", "0x610C", "0x610D"],
     }
@@ -1369,7 +1359,7 @@ def mutate_lyrics_resources(composer: PixoResourceComposer) -> dict:
     # 2. Insert Settings -> Lyrics (0x6169) inline On/Off row into Menu 0x278D
     rows = pixo_records(composer.get("Menu", 0x278D))
     anchor_idx = None
-    for anchor_key in (0x610B, 0x61BF, 0x61BE, 0x6150, 0x27A3):
+    for anchor_key in (0x61BF, 0x61BE, 0x6150, 0x27A3):
         matches = [i for i, r in enumerate(rows) if len(r) == 40 and word(r, 24) == anchor_key]
         if len(matches) == 1:
             anchor_idx = matches[0]
@@ -1480,13 +1470,34 @@ def mutate_lyrics_resources(composer: PixoResourceComposer) -> dict:
         raise ValueError(f"Missing expected TCmd 0x2380 atoms for lyrics: {sorted(patched_atoms)}")
 
     finish = b"\x43\x05"
-    code_open = tcmd_method(0x74, tcmd_sym(lyr_screen), owner=0x8A9) + finish
+    code_open = (
+        tcmd_call(1751, tcmd_int(0x80), tcmd_int(prop_id))
+        + tcmd_method(0x74, tcmd_sym(lyr_screen), owner=0x8A9)
+        + finish
+    )
+    push_inline = (
+        tcmd_call(1751, tcmd_int(0x80), tcmd_int(prop_id))
+        + b"\x6c\x08\xac\x42\x6d\x08\xac\x02"
+        + tcmd_method(0x74, tcmd_sym(lyr_screen), owner=0x8A9)
+        + b"\x6c\x08\xac\x43\x6d\x08\xac\x02"
+    )
     code_screen = (
-        tcmd_call(1744)
-        + tcmd_call(1802)
-        + tcmd_call(1775)
+        tcmd_method(0x63, tcmd_sym(lyr_rating_timeout), owner=0x8A9)
+        + tcmd_method(0x63, tcmd_sym(1895), owner=0x8A9)
+        + tcmd_method(0x63, tcmd_sym(1901), owner=0x8A9)
+        + b"\x6c\x08\xaf" + tcmd_sym(lyr_exit_menu) + b"\x6d\x08\xaf\x02"
+        + b"\x6c\x08\xb0" + tcmd_sym(lyr_exit_np) + b"\x6d\x08\xb0\x02"
+        + b"\x6c\x08\xb1" + tcmd_sym(lyr_wheel) + b"\x6d\x08\xb1\x02"
+        + b"\x6c\x08\xbe" + tcmd_sym(1800) + b"\x6d\x08\xbe\x02"
+        + tcmd_method(0x88, tcmd_int(0x261D), owner=0x8AA)
         + tcmd_call(1718, tcmd_int(view_id))
-        + tcmd_call(1741, tcmd_sym(lyr_wheel))
+        + tcmd_method(0x6B, tcmd_op(0x3C, 9), tcmd_sym(lyr_wheel), owner=0x8A9)
+        + tcmd_method(0x68, tcmd_int(3), tcmd_int(0x10), tcmd_sym(1800), owner=0x8A9)
+        + tcmd_method(0x68, tcmd_int(2), tcmd_int(0x10), tcmd_sym(1979), owner=0x8A9)
+        + tcmd_method(0x68, tcmd_int(3), tcmd_int(0x5A), tcmd_sym(1783), owner=0x8A9)
+        + tcmd_method(0x68, tcmd_int(3), tcmd_int(0x59), tcmd_sym(1784), owner=0x8A9)
+        + tcmd_method(0x68, tcmd_int(2), tcmd_int(0x5A), tcmd_sym(1787), owner=0x8A9)
+        + tcmd_method(0x68, tcmd_int(2), tcmd_int(0x59), tcmd_sym(1788), owner=0x8A9)
         + tcmd_method(0x68, tcmd_int(3), tcmd_int(0x6F), tcmd_sym(lyr_exit_np), owner=0x8A9)
         + tcmd_method(0x68, tcmd_int(3), tcmd_int(0x6E), tcmd_sym(lyr_exit_menu), owner=0x8A9)
         + tcmd_method(0x68, tcmd_int(2), tcmd_int(0x6E), tcmd_sym(1972), owner=0x8A9)
@@ -1505,20 +1516,19 @@ def mutate_lyrics_resources(composer: PixoResourceComposer) -> dict:
         + tcmd_call(1744)
         + finish
     )
-    code_push_instant = tcmd_call(1720, tcmd_sym(lyr_open)) + finish
+    code_push_instant = push_inline + finish
     code_skip_to_np = tcmd_call(1882, b"\x43") + finish
-    te_then = tcmd_call(1720, tcmd_sym(lyr_open))
     te_else = tcmd_call(1882, b"\x43")
-    code_try_enter = (
+    try_enter_body = (
         tcmd_method(0x13F, tcmd_int(0x616B), tcmd_int(0x2780), owner=0x8C6, keep=True)
         + tcmd_int(0x27A1)
         + b"\x12"
-        + tcmd_op(0x07, 3 + len(te_then) + 3)
-        + te_then
+        + tcmd_op(0x07, 3 + len(push_inline) + 3)
+        + push_inline
         + tcmd_op(0x06, 3 + len(te_else))
         + te_else
-        + finish
     )
+    code_try_enter = try_enter_body + finish
     code_exit_np = (
         tcmd_call(1720, tcmd_sym(1712))
         + tcmd_call(1882, b"\x42")
@@ -1538,24 +1548,26 @@ def mutate_lyrics_resources(composer: PixoResourceComposer) -> dict:
     )
     rt_body = tcmd_method(0x63, tcmd_sym(lyr_rating_timeout), owner=0x8A9) + tcmd_method(0x116, owner=0x8B9) + tcmd_call(1882, b"\x43")
     code_rating_timeout = tcmd_method(0x7F, tcmd_sym(1867), owner=0x8A9, keep=True) + tcmd_op(0x07, 3 + len(rt_body)) + rt_body + finish
-    then_b = tcmd_call(1900)
-    else_b = tcmd_call(lyr_try_enter)
-    check_ab = (
+    ab_then = tcmd_call(1900)
+    not_changed_branch = (
         tcmd_method(0x136, owner=0x8B9, keep=True)
-        + tcmd_op(0x07, 3 + len(then_b) + 3)
-        + then_b
-        + tcmd_op(0x06, 3 + len(else_b))
+        + tcmd_op(0x07, 3 + len(ab_then) + 3)
+        + ab_then
+        + tcmd_op(0x06, 3 + len(try_enter_body))
+        + try_enter_body
     )
+    changed_branch = tcmd_call(1882, b"\x43")
     fr_body = (
         tcmd_method(0x63, tcmd_sym(lyr_rating_timeout), owner=0x8A9)
+        + tcmd_method(0x63, tcmd_sym(1895), owner=0x8A9)
         + tcmd_method(0x116, owner=0x8B9, keep=True)
-        + b"\x20"
-        + tcmd_op(0x07, 3 + len(check_ab))
-        + check_ab
-        + else_b
+        + tcmd_op(0x07, 3 + len(changed_branch) + 3)
+        + changed_branch
+        + tcmd_op(0x06, 3 + len(not_changed_branch))
+        + not_changed_branch
     )
     code_from_rating = tcmd_method(0x7F, tcmd_sym(1867), owner=0x8A9, keep=True) + tcmd_op(0x07, 3 + len(fr_body)) + fr_body + finish
-    code_from_speed = tcmd_method(0x63, tcmd_sym(1901), owner=0x8A9) + tcmd_call(lyr_try_enter) + finish
+    code_from_speed = tcmd_method(0x63, tcmd_sym(1901), owner=0x8A9) + try_enter_body + finish
 
     added = [
         (lyr_open, 1, 0, 6, code_open),
@@ -8102,7 +8114,7 @@ def compile_and_link_features(
         + (356 if "stopwatch" in feat_names else 0)
         + (88 if "screen_lock" in feat_names else 0)
         + (4 if "hold_menu" in feat_names else 0)
-        + (7248 if "lyrics" in feat_names else 0)
+        + (7568 if "lyrics" in feat_names else 0)
     )
     if bss_size != expected_bss:
         raise ValueError(f"Unexpected .bss size {bss_size}B (expected {expected_bss}B)")

@@ -215,18 +215,18 @@ def suite_m3_0_static_audit(
     stock_1g = (ROOT / "baselines" / "mini1g" / "stock_mini1g_osos.bin").read_bytes()
     stock_2g = (ROOT / "extracted" / "stock_osos.bin").read_bytes()
 
-    expected_bss = 32652 if full_40 else None
+    expected_bss = 32972 if full_40 else None
     syms, heap_start, heap_size = _audit_mini1g_elf_and_osos(
         elf_path, enhanced_osos, manifest, expected_bss, "Suite M3-0"
     )
 
     if full_40:
-        assert int(manifest["sections"]["text"]) == 121816
-        assert int(manifest["sections"]["rodata"]) == 8152
-        assert int(manifest["sections"]["resource_tail"]) == 123800
+        assert int(manifest["sections"]["text"]) == 123072
+        assert int(manifest["sections"]["rodata"]) == 8176
+        assert int(manifest["sections"]["resource_tail"]) == 124244
         assert int(manifest["new_osos_len"]) == len(enhanced_osos) <= tgt.text_limit
-        assert int(manifest["remaining_tail_bytes"]) > 76 * 1024
-        assert heap_start == 0x10538340, f"Unexpected heap_floor 0x{heap_start:08X}"
+        assert int(manifest["remaining_tail_bytes"]) > 75 * 1024
+        assert heap_start == 0x10538480, f"Unexpected heap_floor 0x{heap_start:08X}"
         assert heap_size > 26 * 1024 * 1024
     assert enhanced_osos[-4:] == b141.END_MARKER and len(enhanced_osos) % 4 == 0
 
@@ -435,7 +435,11 @@ def suite_m3_1_pixo_i18n_and_parity(
         assert got_counts == exp_counts, f"MAIN counts {got_counts} != {exp_counts}"
         m278d_off, m278d_sz = main_e["Menu"][0x278D]
         m278d_rows = b141.pixo_records(enhanced_osos[m278d_off : m278d_off + m278d_sz])
-        assert len(m278d_rows) == 27, f"Menu 0x278D rows={len(m278d_rows)} != 27"
+        assert len(m278d_rows) == 26, f"Menu 0x278D rows={len(m278d_rows)} != 26"
+        assert not any(_word(r, 24) == 0x610B for r in m278d_rows), "Hold Menu 0x610B must not reside in Menu 0x278D"
+        m278f_o0, m278f_s0 = main_e["Menu"][0x278F]
+        m278f_r0 = b141.pixo_records(enhanced_osos[m278f_o0 : m278f_o0 + m278f_s0])
+        assert len(m278f_r0) == 26 and struct.unpack("<10I", m278f_r0[0]) == (0x24, 0x26, 0x1B42, 2007 * 4 + 2, 0, 0x610B, 0x610B, 0x2780, 0x610B, 0)
 
     if "up_next" in feat_set:
         v61f3_o, v61f3_s = main_e["View"][0x61F3]
@@ -491,8 +495,6 @@ def suite_m3_1_pixo_i18n_and_parity(
         m278d_r2 = b141.pixo_records(enhanced_osos[m278d_o2 : m278d_o2 + m278d_s2])
         lyr_m_idxs = [i for i, r in enumerate(m278d_r2) if _word(r, 24) == 0x6169]
         assert len(lyr_m_idxs) == 1 and _word(m278d_r2[lyr_m_idxs[0]], 32) == 0x6169
-        if "hold_menu" in feat_set:
-            assert _word(m278d_r2[lyr_m_idxs[0] - 1], 24) == 0x610B
 
     # 2. Reserved-ID leak & UTF-8 integrity across MAIN Str
     data = json.loads((b141.PATCHES_DIR / "i18n" / "translations.json").read_text(encoding="utf-8"))
@@ -648,7 +650,7 @@ def suite_m3_1_pixo_i18n_and_parity(
                 assert enhanced_osos[o1 : o1 + s1] == enh_2g[o2 : o2 + s2], (
                     f"MAIN {grp} 0x{key:04X} payload mismatch vs Mini 2G"
                 )
-        parity_msg = "100% byte-exact Menu 0x278D (27 rows), BMap, Str, View & TCmd parity vs Mini 2G"
+        parity_msg = "100% byte-exact Menu 0x278D (26 rows) & Menu 0x278F[0]=0x610B (26 rows), BMap, Str, View & TCmd parity vs Mini 2G"
 
     return True, [
         f"PASS [Suite M3-1]: ALBUM_VIEW_SPANS ({len(span_diffs)} diff bytes), MAIN ({len(main_e['Str '])} Str, "
@@ -1182,9 +1184,9 @@ def suite_m3_2_scriptvm(
         assert ly_from_spd == int(ly_entry["tcmd_atoms"][-1]) and len(ly_entry["tcmd_atoms"]) == 13
         vm = _new_vm()
         vm.call(ly_open)
-        assert ("method", (0x8A9, 0x74, (ly_screen,))) in vm.calls
+        assert ("atom", (1751, (0x80, 0x6169))) in vm.calls and ("method", (0x8A9, 0x74, (ly_screen,))) in vm.calls
         vm.calls.clear(); vm.call(ly_screen)
-        assert ("atom", (1718, (0x616A,))) in vm.calls and ("atom", (1741, (ly_wheel,))) in vm.calls
+        assert ("atom", (1718, (0x616A,))) in vm.calls and ("method", (0x8A9, 0x6B, (9, ly_wheel))) in vm.calls and ("method", (0x8A9, 0x63, (ly_r_tmo,))) in vm.calls
         assert ("method", (0x8A9, 0x68, (3, 0x6F, ly_exit_np))) in vm.calls
         assert ("method", (0x8A9, 0x68, (3, 0x6E, ly_exit_menu))) in vm.calls
         assert ("method", (0x8A9, 0x68, (2, 0x6E, 1972))) in vm.calls
@@ -1205,16 +1207,16 @@ def suite_m3_2_scriptvm(
         vm.method_handlers[(0x8B9, 0x136)] = lambda: 0
         vm.method_handlers[(0x8C6, 0x13F)] = lambda p, s: 0x27A1
         vm.calls.clear(); vm.call(ly_from_rat)
-        assert ("atom", (1720, (ly_open,))) in vm.calls
+        assert ("method", (0x8A9, 0x63, (ly_r_tmo,))) in vm.calls and ("atom", (1751, (0x80, 0x6169))) in vm.calls and ("method", (0x8A9, 0x74, (ly_screen,))) in vm.calls
         vm.method_handlers[(0x8C6, 0x13F)] = lambda p, s: 0x27A2
         vm.calls.clear(); vm.call(ly_try_enter)
         assert ("atom", (1882, (1,))) in vm.calls
         vm.method_handlers[(0x8B9, 0x116)] = lambda: 1
         vm.method_handlers[(0x8B9, 0x136)] = lambda: 1
         vm.calls.clear(); vm.call(ly_from_rat)
-        assert ("atom", (1900, ())) not in vm.calls and ("atom", (ly_try_enter, ())) in vm.calls
+        assert ("atom", (1900, ())) not in vm.calls and ("atom", (1882, (1,))) in vm.calls
         vm.calls.clear(); vm.call(ly_from_spd)
-        assert ("method", (0x8A9, 0x63, (1901,))) in vm.calls and ("atom", (ly_try_enter, ())) in vm.calls
+        assert ("method", (0x8A9, 0x63, (1901,))) in vm.calls and ("method", (0x8C6, 0x13F, (0x616B, 0x2780))) in vm.calls and ("atom", (1882, (1,))) in vm.calls
         vm.calls.clear(); vm.call(ly_r_tmo)
         assert ("atom", (1882, (1,))) in vm.calls
         executed_flows.append("lyrics")
@@ -1428,12 +1430,27 @@ def suite_m3_3_settings_prefs_chain(
     assert _sset(0x61FF, 0x27A1) == 0
     assert _sget(0x61FF)[0] == 0
 
-    # (0) hold_menu (0x610B -> prefs[0xB43] bit 1 = 0x02, coexisting with header_battery bit 0)
+    # (0) hold_menu (0x610B -> prefs[0xB43] bit 1 = 0x02, coexisting with header_battery bit 0, Menu 0x278F[0] + 0x0B7D64 preservation)
     em.write8(prefs + 0xB43, 0)
     assert _sget(0x610B) == (1, 0x610C) and _sget(0x610B, 0x53747220) == (1, 0x610C)
     assert _sset(0x610B, 0x9999) == 0
     assert _sset(0x610B, 0x283F) == 1 and _sget(0x610B) == (1, 0x610D)
     assert em.read8(prefs + 0xB43) == 0x02 and em.read32(syms["g_hold_menu_mode"]) == 1
+    em.reset_regs(); em.regs[0] = settings; em.run(_a1g(0x000B8078))
+    assert em.read8(prefs + 0xB43) == 0x02 and em.read32(syms["g_hold_menu_mode"]) == 1
+    tgt_1g = b141.TARGETS["mini1g"]
+    m278f_o1, m278f_s1 = _pixo_main_directory(enhanced_osos, tgt_1g)["Menu"][0x278F]
+    rf_1g = em.alloc(20)
+    em.write32(rf_1g + 0x00, tgt_1g.pixo_root)
+    em.write32(rf_1g + 0x04, 0x26E80)
+    em.write32(rf_1g + 0x08, tgt_1g.pixo_root + _word(enhanced_osos, tgt_1g.pixo_root + 4))
+    em.write32(rf_1g + 0x0C, _word(enhanced_osos, tgt_1g.pixo_root + 8))
+    em.write32(rf_1g + 0x10, tgt_1g.pixo_root + 12)
+    mi_1g = em.alloc(0x28)
+    em.stubs[0x0620B0] = lambda m: setattr(m, "regs", [0] + m.regs[1:])
+    assert _word(enhanced_osos, m278f_o1 + 4 + 24) == 0x610B
+    em.reset_regs(); em.regs[0] = mi_1g; em.regs[1] = rf_1g; em.regs[2] = m278f_o1 + 4; em.run(0x0E9C90)
+    assert em.read32(mi_1g + 16) == m278f_o1 + 4 and em.read8(mi_1g + 4) == 0x24 and em.read32(mi_1g + 20) == rf_1g and em.read32(mi_1g + 24) == rf_1g
     assert _sset(0x610B, 0x610C) == 1 and _sget(0x610B) == (1, 0x610C)
     assert em.read8(prefs + 0xB43) == 0x00 and em.read32(syms["g_hold_menu_mode"]) == 0
     assert _sset(0x610B, 0x610D) == 1 and em.read8(prefs + 0xB43) == 0x02
@@ -3077,8 +3094,8 @@ def suite_m3_6_containers_slices_and_ipepatch(
                     356 if tag == "stopwatch_solo" else
                     88 if tag == "screen_lock_solo" else
                     444 if tag == "stopwatch_screen_lock" else
-                    7248 if tag == "lyrics_solo" else
-                    7336 if tag == "lyrics_screen_lock" else None
+                    7568 if tag == "lyrics_solo" else
+                    7656 if tag == "lyrics_screen_lock" else None
                 )
                 _audit_mini1g_elf_and_osos(
                     elf_s,

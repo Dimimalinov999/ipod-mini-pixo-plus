@@ -198,6 +198,7 @@
 #define FW_A_0008DF4C            0x0008DC18  /* ROM: FW_TITLE_CLASSIFIER_141 */
 #define FW_A_0008E9C8            0x0008E694  /* ROM */
 #define FW_A_0008E9EC            0x0008E6B8  /* ROM */
+#define FW_A_0008EA34            0x0008E700  /* ROM: VFS::get_size_seek */
 #define FW_A_0008EA68            0x0008E734  /* ROM */
 #define FW_A_0008EAD4            0x0008E7A0  /* ROM */
 #define FW_A_0008EB0C            0x0008E7D8  /* ROM: VFS::seek64 (ADS 1.2: r0=fd, r1=off_lo, r2=off_hi) */
@@ -663,6 +664,7 @@
 #define FW_A_0008DF4C            0x0008DF4C  /* ROM: FW_TITLE_CLASSIFIER_141 */
 #define FW_A_0008E9C8            0x0008E9C8  /* ROM */
 #define FW_A_0008E9EC            0x0008E9EC  /* ROM */
+#define FW_A_0008EA34            0x0008EA34  /* ROM: VFS::get_size_seek */
 #define FW_A_0008EA68            0x0008EA68  /* ROM */
 #define FW_A_0008EAD4            0x0008EAD4  /* ROM */
 #define FW_A_0008EB0C            0x0008EB0C  /* ROM: VFS::seek64 (ADS 1.2: r0=fd, r1=off_lo, r2=off_hi) */
