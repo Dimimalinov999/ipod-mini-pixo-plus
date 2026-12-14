@@ -36,7 +36,7 @@ Technical reference for firmware developers and porters. End-user behavior is in
 | raw `osos` | `--osos-output` | for `ipodpatcher -wb` |
 
 - **Directory:** Apple `version 3` firmware directory at partition offset `0x4000`, volume-space prefix `+0x200` (`dir_base 0x4200`, `vol_base 0x200`). `osos` is slot 0 (`devOffset 0x4400`, file offset `0x4600`); `aupd` (`dpua`) slot 1. Never treat the 32 MiB image as flat code at `0x0`.
-- **Repack pipeline:** `normalize_to_stock_osos` (derive the canonical stock `osos`, including undoing an Album View–patched input) → compose resources/payload → extend `osos` → remove `hibe` hole-free (WinPod) → shift `dpua`/`osbk` by collision-driven `0x200`-aligned amounts (`dpua` shift `+287,232` B / `+0x46200` in the canonical build, new `devOffset 0x389600`, `fileOffset 0x389800`) → recompute `osos` 32-bit additive checksum (`0x132499C9` on Mini 2G, `0x1324CF13` on Mini 1G) in the directory.
+- **Repack pipeline:** `normalize_to_stock_osos` (derive the canonical stock `osos`, including undoing an Album View–patched input) → compose resources/payload → extend `osos` → remove `hibe` hole-free (WinPod) → shift `dpua`/`osbk` by collision-driven `0x200`-aligned amounts (`dpua` shift `+289,280` B / `+0x46A00` in the canonical build, new `devOffset 0x389E00`, `fileOffset 0x38A000`) → recompute `osos` 32-bit additive checksum (`0x13284C8E` on Mini 2G, `0x13286D8A` on Mini 1G) in the directory.
 - **`dpua`:** stored RC4-encrypted behind a 512-byte Apple `v3` pre-header; it is moved byte-for-byte (checksum `0x0C13D674` preserved) and the verifier decrypts it to check the ARM vector table. `0x3433FC` is preserved.
 - Negative cases rejected: corrupt `osos`/`dpua` checksum, fixed-partition overflow.
 
@@ -50,12 +50,12 @@ Technical reference for firmware developers and porters. End-user behavior is in
 |---|---|---|
 | Browser patcher | `web/index.html` + `web/glue.py` | Pyodide (CPython in WASM, `lzma` package) bundles both `v1.3.0` `.ipepatch` files and runs `apply_patch.py` unchanged; auto-detects 1G vs 2G locally in the browser. Served by GitHub Pages from `main` at `/web/`. |
 | One-click app | `scripts/pixo_patcher.py` | File dialogs, drag-and-drop or `INPUT [OUTPUT]`; auto-detects 1G vs 2G (unless `--patch` is given); writes a new file, never overwrites. |
-| Flasher app | `scripts/pixo_flasher.py` | Wraps Rockbox `ipodpatcher` (`-r`/`-w`, not bundled): backup → auto-detect 1G/2G & verify stock → patch → type `YES` → write → read-back compare; `--restore BACKUP.bin`; `--self-test` verifies both `mini2g` (`a55888e4…`) and `mini1g` (`f7159be8…`) patches load. Tested against a simulated `ipodpatcher`; not yet exercised on real hardware. |
+| Flasher app | `scripts/pixo_flasher.py` | Wraps Rockbox `ipodpatcher` (`-r`/`-w`, not bundled): backup → auto-detect 1G/2G & verify stock → patch → type `YES` → write → read-back compare; `--restore BACKUP.bin`; `--self-test` verifies both `mini2g` (`28cc0f81…`) and `mini1g` (`cd967602…`) patches load. Tested against a simulated `ipodpatcher`; not yet exercised on real hardware. |
 | CI executables | `.github/workflows/release-binaries.yml` | PyInstaller `--onefile` for linux-x64, windows-x64, macos; both `v1.3.0` `.ipepatch` files are bundled with `--add-data`. Runs on `v*` tag push, release publish, or `workflow_dispatch`, attaching both `.ipepatch` files, `apply_patch.py`, and all 6 binaries. Binaries are not code-signed. |
 
 **Official `.ipsw` inputs.**
-- **Mini 2G:** Apple's `iPod_7.1.4.1.ipsw` (SHA-256 `8811a6c77cd478c1051c1a3de0aef26b2f341abdd76ae040a046c49d6a949ae9`) contains `manifest.plist` and `Firmware-7.2.6.1` (`compact_ata`, `4,508,672` B), patching to `4,795,904` B (`+0x46200`, `osos` `a55888e4…c25465e`; hardware-tested via iTunes/Finder Update/Restore).
-- **Mini 1G (`[Experimental]`):** Apple's `iPod_3.1.4.1.ipsw` (`2fe8d980…5abc2`, `Firmware-3.2.6.1`) and HP's `iPod_6.1.4.1.ipsw` (`1db1cd67…ca25b`, `Firmware-6.2.6.1`) carry bit-identical `4,508,672` B `!ATA` firmware payloads (`6e092b42…`), differing only in `manifest.plist` (`UpdaterFamilyID` `3` vs `6`). Both patch to `4,795,904` B (`f1ddb5c7…41d3f25`, `osos` `f7159be8…acdf0e03`) while preserving the original inner filename and `manifest.plist`.
+- **Mini 2G:** Apple's `iPod_7.1.4.1.ipsw` (SHA-256 `8811a6c77cd478c1051c1a3de0aef26b2f341abdd76ae040a046c49d6a949ae9`) contains `manifest.plist` and `Firmware-7.2.6.1` (`compact_ata`, `4,508,672` B), patching to `4,797,952` B (`+0x46A00`, `osos` `28cc0f81…5f8ee0c`; hardware-tested via iTunes/Finder Update/Restore).
+- **Mini 1G (`[Experimental]`):** Apple's `iPod_3.1.4.1.ipsw` (`2fe8d980…5abc2`, `Firmware-3.2.6.1`) and HP's `iPod_6.1.4.1.ipsw` (`1db1cd67…ca25b`, `Firmware-6.2.6.1`) carry bit-identical `4,508,672` B `!ATA` firmware payloads (`6e092b42…`), differing only in `manifest.plist` (`UpdaterFamilyID` `3` vs `6`). Both patch to `4,797,952` B (`c87e720b…4836912`, `osos` `cd967602…ba5db291`) while preserving the original inner filename and `manifest.plist`.
 
 ## 3. OSOS Memory Map, Linker Contract & Payload Layout
 
@@ -65,25 +65,25 @@ Canonical 46-feature `v1.3.0` builds (`build/build_manifest.json` & `build/mini1
 |---|---|---|
 | SoC / IRAM | `PP5022`, `128 KiB` (`0x40000000..0x40020000`) | `PP5020`, `96 KiB` (`0x40000000..0x40018000`) |
 | Stock `osos` length | `3,402,816` B (`0x33EC40`) | `3,402,984` B (`0x33ECE8`) |
-| New `osos` length (`limit 0x390000`) | `3,689,968` B (`0x384DF0`, `csum 0x132499C9`) | `3,690,112` B (`0x384E80`, `csum 0x1324CF13`) |
-| `.text` / `.rodata` / `.data` | `135,440` B at `0x0033EC3C` / `8,684` B / `0` B | `135,416` B at `0x0033ECE4` / `8,684` B / `0` B |
+| New `osos` length (`limit 0x390000`) | `3,692,044` B (`0x38560C`, `csum 0x13284C8E`) | `3,692,168` B (`0x385688`, `csum 0x13286D8A`) |
+| `.text` / `.rodata` / `.data` | `137,520` B at `0x0033EC3C` / `8,680` B / `0` B | `137,476` B at `0x0033ECE4` / `8,680` B / `0` B |
 | `.bss` (`BSS_BASE`) | `33,948` B at `0x1452E670..0x14536B0C` | `33,948` B at `0x1452E6A8..0x14536B44` |
 | Relocated `weiV` resource tail | `143,028` B | `143,028` B |
-| Added `osos` bytes / remaining tail | `287,152` B / `45,584` B (budget `332,736` B) | `287,128` B / `45,440` B (budget `332,568` B) |
+| Added `osos` bytes / remaining tail | `289,228` B / `43,508` B (budget `332,736` B) | `289,184` B / `43,384` B (budget `332,568` B) |
 
 Frozen canonical SHA-256 (`v1.3.0` builds):
 
 | Target | Artifact | SHA-256 |
 |---|---|---|
-| `mini2g` | `dist/pixo141plus-v1.3.0-mini2g.ipepatch` (`95,264` B) | `79073aec45624daa1922971b3d9a399ac17b794bb7cb0be5b7b0750900022ed8` |
-| `mini2g` | `build/mini2g_141_enhanced_mdfw.bin` (MacPod 32 MiB) | `20a176a8bcc3618c4aab7020c06ead68cf652ce96ecbd361da13b22f63c41510` |
-| `mini2g` | `build/mini2g_141_enhanced_osos.bin` | `a55888e4c43e95731ee19ebab69f09a3b2734a3500b2aeac8cfb29253c25465e` |
-| `mini2g` | `build/enhanced_141.elf` | `422eb5960f1bbd529e80d1dada737ec6d867e04d3185e258db3873464e80015c` |
+| `mini2g` | `dist/pixo141plus-v1.3.0-mini2g.ipepatch` (`96,263` B) | `b0cd0286ab4caec64e26ac01a8bc682af4b327d363ebd694c949ac8d24390b79` |
+| `mini2g` | `build/mini2g_141_enhanced_mdfw.bin` (MacPod 32 MiB) | `3e38bd26dfab031ae8b2104aa2bbb8bdc2cafb0c4de849b95f6aea0999112b68` |
+| `mini2g` | `build/mini2g_141_enhanced_osos.bin` | `28cc0f81bc0a082d27bd2e518d0bd44f4fc382b9d8c639f595110b0205f8ee0c` |
+| `mini2g` | `build/enhanced_141.elf` | `a166e667aba06e13625128cae34758f5d7c7a2ceafb93958394d58fd8a4a269f` |
 | `mini2g` | Stock `1.4.1` `osos` (input) | `346504450c5201a632cafa38312093fc04b402b4ca37c79d7ca4a4167bb8f34d` |
-| `mini1g` | `dist/pixo141plus-v1.3.0-mini1g.ipepatch` (`95,199` B) | `85d1903538747d51c6999b8ef00f932539d5ca0c4c76fa7dcee5dde7540462fb` |
-| `mini1g` | `build/mini1g/mini1g_141_enhanced_fw.bin` (compact `!ATA`) | `f1ddb5c7db4694283729b076cad29d5de92d159352af547c55c5ebfc641d3f25` |
-| `mini1g` | `build/mini1g/mini1g_141_enhanced_osos.bin` | `f7159be8d908f1c0d2d0f5e756b89a3d50c425f4111092a16e745331acdf0e03` |
-| `mini1g` | `build/mini1g/enhanced_141.elf` | `279b00bc7fb639bf1a8c9e1a9832c7f73d7bdb0adcb1a9028fc42fa4c3d56270` |
+| `mini1g` | `dist/pixo141plus-v1.3.0-mini1g.ipepatch` (`96,098` B) | `a6b5dbbdc2d8b719e006aef829665ff748ecfe752395bc005cbc93a619809ce8` |
+| `mini1g` | `build/mini1g/mini1g_141_enhanced_fw.bin` (compact `!ATA`) | `c87e720b175783ceffd2a0cdc1683efee984408d099aea32985ab7fc94836912` |
+| `mini1g` | `build/mini1g/mini1g_141_enhanced_osos.bin` | `cd967602100355c0a23ba5d270c9bfe307d39b130c75b4b842b6b53dba5db291` |
+| `mini1g` | `build/mini1g/enhanced_141.elf` | `1f73873a8546bb6e3f86cf817adf447cffd712e1f4b82c09991cceb4c40dfc27` |
 | `mini1g` | Stock `1.4.1` `osos` (input) | `2f844307acf62702fc247b19a148f35d497ce59d6ef7790b242200b5d64b09df` |
 
 - `osos` is loaded at SDRAM `0x10000000`; file offset ≈ address − `0x1007A754` in the scatter-loaded data region.

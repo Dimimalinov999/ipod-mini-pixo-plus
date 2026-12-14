@@ -7,8 +7,8 @@
 ### Assets
 | Asset | SHA-256 / Notes |
 |---|---|
-| `pixo141plus-v1.3.0-mini2g.ipepatch` (`95,264` B) | `79073aec45624daa1922971b3d9a399ac17b794bb7cb0be5b7b0750900022ed8` |
-| `pixo141plus-v1.3.0-mini1g.ipepatch` (`95,199` B) | `85d1903538747d51c6999b8ef00f932539d5ca0c4c76fa7dcee5dde7540462fb` |
+| `pixo141plus-v1.3.0-mini2g.ipepatch` (`96,263` B) | `b0cd0286ab4caec64e26ac01a8bc682af4b327d363ebd694c949ac8d24390b79` |
+| `pixo141plus-v1.3.0-mini1g.ipepatch` (`96,098` B) | `a6b5dbbdc2d8b719e006aef829665ff748ecfe752395bc005cbc93a619809ce8` |
 | `apply_patch.py` | standalone stdlib-only Python 3.9+ patcher (supports `auto`, directory, or explicit `.ipepatch`) |
 | `pixo141plus-patcher-windows-x64.exe`, `-macos`, `-linux-x64` | one-click apps auto-detecting 1G vs 2G (no Python needed) |
 | `pixo141plus-flasher-windows-x64.exe`, `-macos`, `-linux-x64` | guided "Flash my iPod" app auto-detecting 1G vs 2G (needs Rockbox `ipodpatcher` beside it) |
@@ -22,20 +22,20 @@ Contains no Apple ROM bytes. Bring your own stock firmware.
 **iPod mini 2nd Gen (`PP5022`, `2005` — Hardware-Tested):**
 | Output | SHA-256 |
 |---|---|
-| Patched MacPod `mdfw` (32 MiB, from stock) | `20a176a8bcc3618c4aab7020c06ead68cf652ce96ecbd361da13b22f63c41510` |
-| Patched `osos` (`3,689,968` B), any 2G input | `a55888e4c43e95731ee19ebab69f09a3b2734a3500b2aeac8cfb29253c25465e` |
-| Compiled ELF (`build/enhanced_141.elf`) | `422eb5960f1bbd529e80d1dada737ec6d867e04d3185e258db3873464e80015c` |
+| Patched MacPod `mdfw` (32 MiB, from stock) | `3e38bd26dfab031ae8b2104aa2bbb8bdc2cafb0c4de849b95f6aea0999112b68` |
+| Patched `osos` (`3,692,044` B), any 2G input | `28cc0f81bc0a082d27bd2e518d0bd44f4fc382b9d8c639f595110b0205f8ee0c` |
+| Compiled ELF (`build/enhanced_141.elf`) | `a166e667aba06e13625128cae34758f5d7c7a2ceafb93958394d58fd8a4a269f` |
 
 **iPod mini 1st Gen (`PP5020`, `2004`, Apple `3.1.4.1` / HP `6.1.4.1` — `[Experimental]`):**
 | Output | SHA-256 |
 |---|---|
-| Patched `Firmware-3.2.6.1` / `6.2.6.1` (`4,795,904` B) | `f1ddb5c7db4694283729b076cad29d5de92d159352af547c55c5ebfc641d3f25` |
-| Patched `osos` (`3,690,112` B), any 1G input | `f7159be8d908f1c0d2d0f5e756b89a3d50c425f4111092a16e745331acdf0e03` |
-| Compiled ELF (`build/mini1g/enhanced_141.elf`) | `279b00bc7fb639bf1a8c9e1a9832c7f73d7bdb0adcb1a9028fc42fa4c3d56270` |
+| Patched `Firmware-3.2.6.1` / `6.2.6.1` (`4,797,952` B) | `c87e720b175783ceffd2a0cdc1683efee984408d099aea32985ab7fc94836912` |
+| Patched `osos` (`3,692,168` B), any 1G input | `cd967602100355c0a23ba5d270c9bfe307d39b130c75b4b842b6b53dba5db291` |
+| Compiled ELF (`build/mini1g/enhanced_141.elf`) | `1f73873a8546bb6e3f86cf817adf447cffd712e1f4b82c09991cceb4c40dfc27` |
 
 ### What's New in v1.3.0
 - **Embedded `Lyrics` (`lyrics`, `Settings → Display → Lyrics`):** Zero-spin-up Flash `trch` prefetch + bounded (`<= 8 KiB`) on-demand reader for MP4 (`©lyr`), ID3v2.2/2.3/2.4 (`ULT`/`USLT`/`SYLT`), and LRC (`[offset]`, chorus lines, NFD→NFC normalization) with `2.5 s` Now Playing Stars hold preview and scrollable viewer across Mini 2G & 1G.
-- **Clean-Room `Music → Search` (`search`):** Zero-I/O UTF-16LE `'strc'` incremental search across Artists, Albums, and Songs with NFD/digram folding, word-prefix priority ranking, `138x91` 2bpp Sprout letter ribbon (`View 0x6123`), direct queue playback or Hold-Select *Play Next*, and optional `Settings → Main Menu` pinning.
+- **Clean-Room `Music → Search` (`search`):** Zero-I/O UTF-16LE `'strc'` incremental search across Artists, Albums, and Songs with NFD/digram folding, word-prefix priority ranking, `138x91` 2bpp iPod 5.5G / nano 2G-style character bar (`View 0x6123`), stock `10 px` scrollbar and `Text Speed`-aware selected-row marquee in results, direct queue playback or Hold-Select *Play Next*, and optional `Settings → Main Menu` pinning.
 - **`Extras → Stopwatch` (`stopwatch`) & `Extras → Screen Lock` (`screen_lock`):** `10 ms` precision stopwatch with 64-lap buffer and background timing, plus a 4-digit PIN tumbler padlock with automatic USB Disk Mode unlock (both pinnable to `Main Menu`).
 - **`Settings` Submenus (`settings_submenus`), `Hold Menu` Mode & `Skip When Shuffling`:** Reorganizes `Settings` cleanly into **`Sound`**, **`Display`**, and **`Playback`** submenus; adds `Settings → Main Menu → Hold Menu` (`Home` / `Light`); and honors each track's *Skip when shuffling* flag during shuffled playback (`skip_shuffle`).
 - **`Português` 6th Full UI Language:** Full Portuguese localization (all stock UI & date/time resources plus all `46` custom features, verified `0` missing glyphs across all Pixo bitmap fonts) added as a selectable language alongside `English`, `Español`, `Deutsch`, `Français`, and `Italiano`.
@@ -77,8 +77,8 @@ Supports MacPod, WinPod (`41,094,144` B), compact `!ATA`, Apple/HP `.ipsw` and r
 ### Archivos
 | Archivo | SHA-256 / Notas |
 |---|---|
-| `pixo141plus-v1.3.0-mini2g.ipepatch` (`95.264` B) | `79073aec45624daa1922971b3d9a399ac17b794bb7cb0be5b7b0750900022ed8` |
-| `pixo141plus-v1.3.0-mini1g.ipepatch` (`95.199` B) | `85d1903538747d51c6999b8ef00f932539d5ca0c4c76fa7dcee5dde7540462fb` |
+| `pixo141plus-v1.3.0-mini2g.ipepatch` (`96.263` B) | `b0cd0286ab4caec64e26ac01a8bc682af4b327d363ebd694c949ac8d24390b79` |
+| `pixo141plus-v1.3.0-mini1g.ipepatch` (`96.098` B) | `a6b5dbbdc2d8b719e006aef829665ff748ecfe752395bc005cbc93a619809ce8` |
 | `apply_patch.py` | parcheador autónomo en Python 3.9+ solo stdlib (admite `auto`, carpeta o `.ipepatch` explícito) |
 | `pixo141plus-patcher-windows-x64.exe`, `-macos`, `-linux-x64` | apps de un clic con autodetección 1G/2G (sin Python) |
 | `pixo141plus-flasher-windows-x64.exe`, `-macos`, `-linux-x64` | app guiada «Flash my iPod» con autodetección 1G/2G (requiere `ipodpatcher` de Rockbox al lado) |
@@ -92,20 +92,20 @@ No contiene bytes de ROM de Apple. Usá tu propio firmware original.
 **iPod mini 2.ª gen. (`PP5022`, `2005` — Probado en hardware):**
 | Salida | SHA-256 |
 |---|---|
-| `mdfw` MacPod parcheado (32 MiB, desde original) | `20a176a8bcc3618c4aab7020c06ead68cf652ce96ecbd361da13b22f63c41510` |
-| `osos` parcheado (`3.689.968` B), cualquier entrada 2G | `a55888e4c43e95731ee19ebab69f09a3b2734a3500b2aeac8cfb29253c25465e` |
-| ELF compilado (`build/enhanced_141.elf`) | `422eb5960f1bbd529e80d1dada737ec6d867e04d3185e258db3873464e80015c` |
+| `mdfw` MacPod parcheado (32 MiB, desde original) | `3e38bd26dfab031ae8b2104aa2bbb8bdc2cafb0c4de849b95f6aea0999112b68` |
+| `osos` parcheado (`3.692.044` B), cualquier entrada 2G | `28cc0f81bc0a082d27bd2e518d0bd44f4fc382b9d8c639f595110b0205f8ee0c` |
+| ELF compilado (`build/enhanced_141.elf`) | `a166e667aba06e13625128cae34758f5d7c7a2ceafb93958394d58fd8a4a269f` |
 
 **iPod mini 1.ª gen. (`PP5020`, `2004`, Apple `3.1.4.1` / HP `6.1.4.1` — `[Experimental]`):**
 | Salida | SHA-256 |
 |---|---|
-| `Firmware-3.2.6.1` / `6.2.6.1` parcheado (`4.795.904` B) | `f1ddb5c7db4694283729b076cad29d5de92d159352af547c55c5ebfc641d3f25` |
-| `osos` parcheado (`3.690.112` B), cualquier entrada 1G | `f7159be8d908f1c0d2d0f5e756b89a3d50c425f4111092a16e745331acdf0e03` |
-| ELF compilado (`build/mini1g/enhanced_141.elf`) | `279b00bc7fb639bf1a8c9e1a9832c7f73d7bdb0adcb1a9028fc42fa4c3d56270` |
+| `Firmware-3.2.6.1` / `6.2.6.1` parcheado (`4.797.952` B) | `c87e720b175783ceffd2a0cdc1683efee984408d099aea32985ab7fc94836912` |
+| `osos` parcheado (`3.692.168` B), cualquier entrada 1G | `cd967602100355c0a23ba5d270c9bfe307d39b130c75b4b842b6b53dba5db291` |
+| ELF compilado (`build/mini1g/enhanced_141.elf`) | `1f73873a8546bb6e3f86cf817adf447cffd712e1f4b82c09991cceb4c40dfc27` |
 
 ### Novedades en v1.3.0
 - **Letras incrustadas (`lyrics`, `Ajustes → Pantalla → Letras`):** Precarga en Flash sin encender el disco y lector acotado (`<= 8 KiB`) para MP4 (`©lyr`), ID3v2.2/2.3/2.4 (`ULT`/`USLT`/`SYLT`) y LRC (`[offset]`, estribillos, normalización NFD→NFC), accesible manteniendo el botón central en la vista de estrellas de Ahora suena en Mini 2G y 1G.
-- **Búsqueda limpia `Música → Buscar` (`search`):** Motor incremental UTF-16LE sobre `'strc'` sin E/S de disco para Artistas, Álbumes y Canciones con plegado NFD/dígrafos, prioridad por prefijo de palabra, teclado Sprout de 2 bpp (`Vista 0x6123`), reproducción inmediata o *Reproducir a continuación* con Hold-Select y opción de anclado en `Ajustes → Menú principal`.
+- **Búsqueda limpia `Música → Buscar` (`search`):** Motor incremental UTF-16LE sobre `'strc'` sin E/S de disco para Artistas, Álbumes y Canciones con plegado NFD/dígrafos, prioridad por prefijo de palabra, barra de caracteres de 2 bpp estilo iPod 5.5G / nano 2G (`Vista 0x6123`), barra de desplazamiento nativa de `10 px` y marquesina según `Vel. texto` en resultados, reproducción inmediata o *Reproducir a continuación* con Hold-Select y opción de anclado en `Ajustes → Menú principal`.
 - **`Extras → Cronómetro` (`stopwatch`) y `Extras → Bloqueo pantalla` (`screen_lock`):** Cronómetro de `10 ms` con 64 vueltas y marcha en segundo plano, más candado PIN de 4 dígitos con desbloqueo automático al montar en Disk Mode USB (ambos anclables en `Menú principal`).
 - **Submenús en `Ajustes` (`settings_submenus`), modo de `Mantener Menú` y `Omitir al mezclar` (`skip_shuffle`):** Organiza `Ajustes` en **`Sonido`**, **`Pantalla`** y **`Reproducción`**; agrega `Ajustes → Menú principal → Mantener Menú` (`Inicio` / `Luz`); y respeta la marca de omitir al mezclar durante la reproducción aleatoria.
 - **6.º idioma completo `Português`:** Traducción portuguesa completa (cadenas y fechas/hora nativas de Apple junto con las `46` mejoras, `0` glifos faltantes en todas las fuentes bitmap) seleccionable junto a `English`, `Español`, `Deutsch`, `Français` e `Italiano`.

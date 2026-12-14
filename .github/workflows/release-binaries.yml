@@ -55,8 +55,8 @@ jobs:
           echo "$out" | grep -qi "patch refused"
           selftest=$(./out/pixo141plus-flasher-${{ matrix.name }}${{ matrix.ext }} --self-test)
           echo "$selftest"
-          echo "$selftest" | grep -q "a55888e4"
-          echo "$selftest" | grep -q "f7159be8"
+          echo "$selftest" | grep -q "28cc0f81"
+          echo "$selftest" | grep -q "cd967602"
       - uses: actions/upload-artifact@v4
         with:
           name: pixo141plus-tools-${{ matrix.name }}

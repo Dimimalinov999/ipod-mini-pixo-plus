@@ -37,7 +37,7 @@ No necesitás adivinar al parchear: el **parcheador en el navegador**, **`pixo14
 - `artist_chrono` — orden de álbumes por `Título` / `Año+` / `Año-`.
 - `media_filter` (con `media_actions`) — Música, Podcasts y Audiolibros `.m4b`/`.aa` separados.
 - `quick_scroll` (`letters_scroll`, `scroll_hotpaths`, `artists_comp`) — overlay `#` + `A–Z` con diacríticos europeos; `disc_headings` — separadores `Disco N`.
-- `search` — `Música → Buscar` (anclable en `Menú principal`): búsqueda incremental UTF-16LE sobre `'strc'` sin E/S de disco en Artistas, Álbumes y Canciones con plegado NFD/dígrafos, prioridad por prefijo de palabra, teclado Sprout de 2 bpp (`138x91`), reproducción directa o *Reproducir a continuación* con Hold-Select.
+- `search` — `Música → Buscar` (anclable en `Menú principal`): búsqueda incremental UTF-16LE sobre `'strc'` sin E/S de disco en Artistas, Álbumes y Canciones con plegado NFD/dígrafos, prioridad por prefijo de palabra, barra de caracteres de 2 bpp estilo iPod 5.5G / nano 2G (`138x91`), barra de desplazamiento nativa de `10 px`, marquesina en resultados según `Vel. texto`, reproducción directa o *Reproducir a continuación* con Hold-Select.
 - `np_actions`, `otg_actions`, `sleep_shortcut` — menús de acción con Hold-Select.
 
 ### Experiencia de reproducción y voz hablada
@@ -62,7 +62,7 @@ No necesitás adivinar al parchear: el **parcheador en el navegador**, **`pixo14
 ### Lo más fácil: parchear el IPSW original de Apple o HP (sin volcado ni `ipodpatcher`)
 
 > [!NOTE]
-> Verificado frente a nuestros oráculos de compilación: `iPod_7.1.4.1.ipsw` se parchea al `osos` de Mini 2G (`a55888e4…c25465e`), e `iPod_3.1.4.1.ipsw` / `iPod_6.1.4.1.ipsw` se parchean a `Firmware-3.2.6.1` / `Firmware-6.2.6.1` (`f1ddb5c7…41d3f25`, `osos` `f7159be8…acdf0e03`). Conservá tu `.ipsw` original como vía de recuperación.
+> Verificado frente a nuestros oráculos de compilación: `iPod_7.1.4.1.ipsw` se parchea al `osos` de Mini 2G (`28cc0f81…5f8ee0c`), e `iPod_3.1.4.1.ipsw` / `iPod_6.1.4.1.ipsw` se parchean a `Firmware-3.2.6.1` / `Firmware-6.2.6.1` (`c87e720b…4836912`, `osos` `cd967602…ba5db291`). Conservá tu `.ipsw` original como vía de recuperación.
 
 1. Descargá desde Apple el `.ipsw` oficial `1.4.1` de tu generación:
    - **Mini 2G:** [`iPod_7.1.4.1.ipsw`](https://secure-appldnld.apple.com/iPod/SBML/osx/bundles/061-2690.20060912.PdMin/iPod_7.1.4.1.ipsw) (SHA-256 `8811a6c77cd478c1051c1a3de0aef26b2f341abdd76ae040a046c49d6a949ae9`)
@@ -123,7 +123,7 @@ Las aplicaciones precompiladas no están firmadas: macOS puede pedirte permitirl
    sudo dd if=pixo141plus_mdfw.bin of=/dev/sdX2 bs=1M conv=fsync   # alternativa cruda
    ```
 
-Comprobación: un volcado MacPod 2G original debe producir `20a176a8…c41510`, y un `Firmware-3.2.6.1`/`6.2.6.1` de 1G debe producir `f1ddb5c7…41d3f25` (ver tabla).
+Comprobación: un volcado MacPod 2G original debe producir `3e38bd26…112b68`, y un `Firmware-3.2.6.1`/`6.2.6.1` de 1G debe producir `c87e720b…4836912` (ver tabla).
 
 ## Compilar desde el código fuente
 
@@ -148,16 +148,16 @@ Sumas SHA-256 canónicas congeladas (`v1.3.0`):
 
 | Objetivo | Archivo | SHA-256 |
 |---|---|---|
-| `mini2g` | `dist/pixo141plus-v1.3.0-mini2g.ipepatch` (`95.264` B) | `79073aec45624daa1922971b3d9a399ac17b794bb7cb0be5b7b0750900022ed8` |
-| `mini2g` | `mini2g_141_enhanced_mdfw.bin` (MacPod 32 MiB) | `20a176a8bcc3618c4aab7020c06ead68cf652ce96ecbd361da13b22f63c41510` |
-| `mini2g` | `mini2g_141_enhanced_osos.bin` (`3.689.968` B) | `a55888e4c43e95731ee19ebab69f09a3b2734a3500b2aeac8cfb29253c25465e` |
-| `mini2g` | `build/enhanced_141.elf` (`195.448` B) | `422eb5960f1bbd529e80d1dada737ec6d867e04d3185e258db3873464e80015c` |
-| `mini1g` `[Exp.]` | `dist/pixo141plus-v1.3.0-mini1g.ipepatch` (`95.199` B) | `85d1903538747d51c6999b8ef00f932539d5ca0c4c76fa7dcee5dde7540462fb` |
-| `mini1g` `[Exp.]` | `mini1g_141_enhanced_fw.bin` (`4.795.904` B `!ATA` compacto) | `f1ddb5c7db4694283729b076cad29d5de92d159352af547c55c5ebfc641d3f25` |
-| `mini1g` `[Exp.]` | `mini1g_141_enhanced_osos.bin` (`3.690.112` B) | `f7159be8d908f1c0d2d0f5e756b89a3d50c425f4111092a16e745331acdf0e03` |
-| `mini1g` `[Exp.]` | `build/mini1g/enhanced_141.elf` (`195.592` B) | `279b00bc7fb639bf1a8c9e1a9832c7f73d7bdb0adcb1a9028fc42fa4c3d56270` |
+| `mini2g` | `dist/pixo141plus-v1.3.0-mini2g.ipepatch` (`96.263` B) | `b0cd0286ab4caec64e26ac01a8bc682af4b327d363ebd694c949ac8d24390b79` |
+| `mini2g` | `mini2g_141_enhanced_mdfw.bin` (MacPod 32 MiB) | `3e38bd26dfab031ae8b2104aa2bbb8bdc2cafb0c4de849b95f6aea0999112b68` |
+| `mini2g` | `mini2g_141_enhanced_osos.bin` (`3.692.044` B) | `28cc0f81bc0a082d27bd2e518d0bd44f4fc382b9d8c639f595110b0205f8ee0c` |
+| `mini2g` | `build/enhanced_141.elf` (`198.052` B) | `a166e667aba06e13625128cae34758f5d7c7a2ceafb93958394d58fd8a4a269f` |
+| `mini1g` `[Exp.]` | `dist/pixo141plus-v1.3.0-mini1g.ipepatch` (`96.098` B) | `a6b5dbbdc2d8b719e006aef829665ff748ecfe752395bc005cbc93a619809ce8` |
+| `mini1g` `[Exp.]` | `mini1g_141_enhanced_fw.bin` (`4.797.952` B `!ATA` compacto) | `c87e720b175783ceffd2a0cdc1683efee984408d099aea32985ab7fc94836912` |
+| `mini1g` `[Exp.]` | `mini1g_141_enhanced_osos.bin` (`3.692.168` B) | `cd967602100355c0a23ba5d270c9bfe307d39b130c75b4b842b6b53dba5db291` |
+| `mini1g` `[Exp.]` | `build/mini1g/enhanced_141.elf` (`198.176` B) | `1f73873a8546bb6e3f86cf817adf447cffd712e1f4b82c09991cceb4c40dfc27` |
 
-`osos` de `mini2g` crece de `3.402.816` a `3.689.968` B (`.text` `135.440` B, `.rodata` `8.684` B, quedan `45.584` B libres); `osos` de `mini1g` crece de `3.402.984` a `3.690.112` B (`.text` `135.416` B, `.rodata` `8.684` B, quedan `45.440` B libres).
+`osos` de `mini2g` crece de `3.402.816` a `3.692.044` B (`.text` `137.520` B, `.rodata` `8.680` B, quedan `43.508` B libres); `osos` de `mini1g` crece de `3.402.984` a `3.692.168` B (`.text` `137.476` B, `.rodata` `8.680` B, quedan `43.384` B libres).
 
 ## Estructura del repositorio
 

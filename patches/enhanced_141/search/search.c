@@ -5,7 +5,7 @@
  * - Zero-I/O UTF-16LE 'strc' streaming scanner (NFC + NFD + digram folding)
  * - 2-tier ranking (word-prefix ahead of substring), Artists -> Albums -> Songs
  * - Strict <=256 song narrowing guard + u32 pure-ASCII fast path
- * - Pixel-scrolled GrafPort-clipped Sprout ribbon, 10px stock ScrollBar & marquee
+ * - Pixel-scrolled GrafPort-clipped character ribbon, 10px stock ScrollBar & marquee
  * - Zero .data, zero runtime / or % (__aeabi_*div* banned), zero blx,
  *   <96 B C stack frames inside ScriptVM callbacks (4 KiB stack budget).
  */
@@ -1629,7 +1629,7 @@ static void search_paint_dock(void *view, void *ctx) {
     CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
     search_fill_box(ctx, 51, cx, 63, cx + 1);
 
-    /* 3. 2px White Gap (y = 66..67) + Outlined Sprout Ribbon (local y = 68..88, 132x21 at x = 3..134) */
+    /* 3. 2px White Gap (y = 66..67) + Outlined Character Ribbon (local y = 68..88, 132x21 at x = 3..134) */
     const char *clr_lbl = search_loc_str(SRCH_STR_CLR, "clr");
     const char *done_lbl = search_loc_str(SRCH_STR_DONE, "Done");
     i32 cw = CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, clr_lbl) + 6;

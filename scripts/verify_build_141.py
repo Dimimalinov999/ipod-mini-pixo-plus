@@ -32982,7 +32982,7 @@ def verify_search_rom_strict(
     except (AssertionError, RuntimeError) as exc:
         ok = False; details.append(f"FAIL: SR-ROM-6 ({target_name}): {exc}")
 
-    # 7. SR-ROM-7: Strict 2bpp 138x91 Sprout UI overhaul (white-on-black, 'm'/'w', centered badges, ribbon outline & transparent clr/Done)
+    # 7. SR-ROM-7: Strict 2bpp 138x91 character-bar UI overhaul (white-on-black, 'm'/'w', centered badges, ribbon outline & transparent clr/Done)
     try:
         emu7, st7, env7 = _boot_srch_emu(strict=True)
         fb_ptr, stride = int(env7["fb_ptr"]), int(env7["stride"])
@@ -33035,7 +33035,7 @@ def verify_search_rom_strict(
         emu7.write8(g_search + 0x340, 18)  # 's'
         _call(emu7, syms["search_vm_action"], SRCH_ACT_SELECT)
 
-        # (7a) Exact Sprout MODE_DOCK geometry, margins, borders, left end-cap at 'a', 1px caret & preview chevrons
+        # (7a) Exact Search dock MODE_DOCK geometry, margins, borders, left end-cap at 'a', 1px caret & preview chevrons
         emu7.write8(g_search + 0x340, 0)  # 'a' active -> left end-cap border at x=3, right edge open
         emu7.write16(g_search + 0x348, 0)
         px_a0 = _render_srch_fb()
@@ -33071,7 +33071,7 @@ def verify_search_rom_strict(
         px_sp = _render_srch_fb()
         assert sum(1 for y in range(23, 32) for x in range(129, 134) if px_sp[y][x] == 3) == 0, "Song preview drew chevron!"
 
-        # (7c) White-on-black contrast, Sprout right end-cap beside 'Done', & clipped zero-dead-space camera
+        # (7c) White-on-black contrast, character-bar right end-cap beside 'Done', & clipped zero-dead-space camera
         _set_query(emu7, b"s")
         _call(emu7, syms["search_run_query"])
         clr_bw = max(24, emu7.read8(g_search + 0x346))
@@ -33235,7 +33235,7 @@ def verify_search_rom_strict(
         assert all(px_nosb[19 + y][x] == 3 for y in range(2, 16) for x in (128, 136, 137)), "Row highlight did not span full 138px when <=5 hits!"
 
         details.append(
-            f"PASS: SR-ROM-7 ({target_name}) 2bpp Sprout end-borders ('a' x=3 / 'Done' x=134), clipped zero-gap ribbon, "
+            f"PASS: SR-ROM-7 ({target_name}) 2bpp character-bar end-borders ('a' x=3 / 'Done' x=134), clipped zero-gap ribbon, "
             f"stock 10px ScrollBar 0x1F00 (thumb {thumb_tops} h={exp_th}px) & all 38 slots verified."
         )
     except (AssertionError, RuntimeError) as exc:
@@ -34573,7 +34573,7 @@ def verify_portuguese_locale_rom_strict(
         ok = False
         details.append(f"FAIL: PT-1 ({target_name}): {exc}")
 
-    # PT-2: 0 missing glyphs across all 5/6 fonts (527 fiFI entries + 6 UI locales), <=114px menu/2-col Settings & 122<=132px Sprout dock
+    # PT-2: 0 missing glyphs across all 5/6 fonts (527 fiFI entries + 6 UI locales), <=114px menu/2-col Settings & 122<=132px Search dock
     try:
         fonts = {fname: PixoFont(stock_osos, *fa) for fname, fa in font_specs}
         assert "Pixo6" in fonts
@@ -34641,12 +34641,12 @@ def verify_portuguese_locale_rom_strict(
             w_done = max(24, f10.measure(_loc_str("fiFI", 0x6128))[0] + 6)
             dock_w = 6 * 11 + (1 + w_clr) + (1 + w_done)
             assert w_clr == 30 and w_done == 24 and dock_w <= 132, (
-                f"fiFI Sprout dock w_clr={w_clr} w_done={w_done} dock_w={dock_w} > 132"
+                f"fiFI Search dock w_clr={w_clr} w_done={w_done} dock_w={dock_w} > 132"
             )
 
         details.append(
             f"PASS: PT-2 ({target_name}) 0 missing glyphs across {len(fonts)} fonts ({len(locs['fiFI']['entries'])} fiFI entries + 6 locales), "
-            f"menu <=114px, {two_col_checks} fiFI 2-col Settings <=114px & Sprout dock 122<=132px."
+            f"menu <=114px, {two_col_checks} fiFI 2-col Settings <=114px & Search dock 122<=132px."
         )
     except (AssertionError, RuntimeError) as exc:
         ok = False
@@ -34966,7 +34966,7 @@ def write_report(
         "- **Phase 32A `stopwatch` (`Extras -> Stopwatch` & `Main Menu` Pin Dispatcher, `prefs[0xB34]` bit 25, `356` B `.bss`):** Adds `USEC_TIMER` 10 ms precision Stopwatch (`0x6133..0x613F`, 64-lap buffer, background running, `>= 30 min` wrap fallback), `Settings -> Main Menu` pin toggle, and extensible `0x068840` home-mask dispatcher.",
         "- **Phase 33 `screen_lock` (`Extras -> Screen Lock >` & `Main Menu` Pin Bit `26`, `prefs[0xB22]` bit 7, `prefs[0xB23]`/`0xB29` BCD PIN, `84` B `.bss`):** Adds 4-digit padlock (`BMap 0x25A7`) tumbler (`0x6151..0x615C`), `iPod_Control\\\\Device\\\\_locked` persistence via `264` B `PxPath` with anti-lockout fail-safe, `0x0CC2CC` `ViewManager` NULL guard & UI-timer deferral, `0x0CC988` computer Disk Mode auto-unlock (never on wall charger), `0x0CC330` deep-sleep wake foregrounding, `0x0A9658` lock confinement with hard `'F'` Hold bypass, `lock_leave` `Hold MENU` (`sym(1972)`) restoration, and 5-locale `i18n`.",
         "- **Phase 34B & 34C `lyrics` (`Settings -> Lyrics`, `prefs[0xB22]` bit 6, `View 0x616A` / `BitmapView 0x616C`, `7,248` B `.bss`):** Adds division-free Queue-5 zero-spin-up & paused on-demand MP4 (`©lyr`, QT+8/ISO+12/`size==1`/`size==0`) + ID3v2.2/2.3/2.4 (`ULT`/`USLT`/`SYLT`) + LRC (`[offset]`/chorus/1..3B NFD->NFC) lyrics viewer, `USEC_TIMER` 2.5s preview hold & wrapped `Espy 10B`/`10` reader (`y=18` hairline intact), `FW_UI_CLICKER_TICK` wheel bounds feedback, `Atom 1865` Volume isolation across all 5 exits, `0x1453A000` `.bss` guard, and 5-locale `i18n`.",
-        "- **Phase 35B & 35C `search` (`Music -> Search` & `Main Menu` Pin Bit `27`, `View 0x6123` / `BitmapView 0x6129` `138x91`, `976` B `.bss`):** Adds zero-I/O UTF-16LE `'strc'` streaming scanner (`u32` ASCII fast path, NFD/digram folding, `<=256` progressive song narrowing guard, word-prefix ahead of substring), 2bpp variable-span Sprout Dock + 5-row Results view + division-free `udiv` scrollbar, native Artist/Album/Song ephemeral queue & `play_next` drill-down, Hold-Select release swallow, lock/USB Disk Mode hooks, and 5-locale `i18n` (`0x6124..0x6128`).",
+        "- **Phase 35B, 35C & 35F `search` (`Music -> Search` & `Main Menu` Pin Bit `27`, `View 0x6123` / `BitmapView 0x6129` `138x91`, `976` B `.bss`):** Adds zero-I/O UTF-16LE `'strc'` streaming scanner (`u32` ASCII fast path, NFD/digram folding, `<=256` progressive song narrowing guard, word-prefix ahead of substring), 2bpp GrafPort-clipped character bar + 5-row Results view with stock `10 px` `ScrollBar 0x1F00` & `Text Speed`-aware selected-row marquee, native Artist/Album/Song ephemeral queue & `play_next` drill-down, Hold-Select release swallow, lock/USB Disk Mode hooks, and 6-locale `i18n` (`0x6124..0x6128`).",
         f"- **Freestanding ARMv4T Toolchain Purity:** Zero `libgcc` / `__aeabi_*div*` / `SHN_UNDEF` / `BLX` / Thumb symbols; `.data == 0` B; `.bss` (`{sec.get('bss', 0):,}` B) and `resource_tail` (`{res_tail:,}` B) scale cleanly by active feature flags.",
         "",
         "## 2. ELF Layout, Consolidated Resource Tail & Remaining Headroom",

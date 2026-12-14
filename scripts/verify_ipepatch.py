@@ -131,9 +131,9 @@ def main() -> int:
             meta2.get("version") == "1.3.0"
             and meta2.get("target") == "mini2g"
             and meta2.get("experimental") is False
-            and meta2.get("tail") == [0x33EC3C, 0x384DF0]
-            and meta2.get("dpua_shift_bytes") == 287232
-            and meta2.get("dpua_dev_offset") == "0x389600"
+            and meta2.get("tail") == [0x33EC3C, 0x38560C]
+            and meta2.get("dpua_shift_bytes") == 289280
+            and meta2.get("dpua_dev_offset") == "0x389E00"
             and meta2.get("dst_osos_sha256") == H_OSOS_2G,
         )
         check(
@@ -141,9 +141,9 @@ def main() -> int:
             meta1.get("version") == "1.3.0"
             and meta1.get("target") == "mini1g"
             and meta1.get("experimental") is True
-            and meta1.get("tail") == [0x33ECE4, 0x384E80]
-            and meta1.get("dpua_shift_bytes") == 287232
-            and meta1.get("dpua_dev_offset") == "0x389600"
+            and meta1.get("tail") == [0x33ECE4, 0x385688]
+            and meta1.get("dpua_shift_bytes") == 289280
+            and meta1.get("dpua_dev_offset") == "0x389E00"
             and meta1.get("dst_osos_sha256") == H_OSOS_1G,
         )
 
@@ -221,9 +221,9 @@ def main() -> int:
         # ---- 2. Mini 1G container round-trips ----
         fw1_out, fw1_kind = ap.patch_bytes(meta1, blob1, fw_3261)
         check("1G Firmware-3.2.6.1 -> compact_ata SHA-256",
-              sha(fw1_out) == H_FW_1G and fw1_kind == "compact_ata" and len(fw1_out) == 4_795_904, sha(fw1_out))
+              sha(fw1_out) == H_FW_1G and fw1_kind == "compact_ata" and len(fw1_out) == 4_797_952, sha(fw1_out))
         check("1G Firmware-3.2.6.1 -> osos SHA-256 & trailer",
-              sha(osos_of(fw1_out)) == H_OSOS_1G and fw1_out[0x3895FC:0x389600] == fw_3261[0x3433FC:0x343400])
+              sha(osos_of(fw1_out)) == H_OSOS_1G and fw1_out[0x389DFC:0x389E00] == fw_3261[0x3433FC:0x343400])
 
         for label, ipsw_path, inner_name in (
             ("Apple 3.1.4.1", ipsw_3141, "Firmware-3.2.6.1"),
@@ -254,8 +254,8 @@ def main() -> int:
               mk1s == "macpod_32m" and mk1a == "macpod_32m" and len(mo1s) == ap.MACPOD_32M_SIZE
               and mo1s == mo1a and sha(osos_of(mo1s)) == H_OSOS_1G
               and [e["tag"] for e in slots_m1] == [b"soso", b"dpua"]
-              and slots_m1[1]["dev"] == 0x389600 and mo1s[0x3895FC:0x389600] == fw_3261[0x3433FC:0x343400]
-              and mo1s[0x389800 : 0x389800 + 0x109448] == fw_3261[0x343600 : 0x343600 + 0x109448])
+              and slots_m1[1]["dev"] == 0x389E00 and mo1s[0x389DFC:0x389E00] == fw_3261[0x3433FC:0x343400]
+              and mo1s[0x38A000 : 0x38A000 + 0x109448] == fw_3261[0x343600 : 0x343600 + 0x109448])
 
         for high in (False, True):
             win1 = build_synthetic_1g_winpod(fw_3261, stock_osos_1g, high_dpua=high)
@@ -270,8 +270,8 @@ def main() -> int:
                   and sha(osos_of(wo1)) == H_OSOS_1G
                   and tags_w1 == [b"soso", b"dpua", b"kbso"]
                   and wo1[-512:-496] == b"WINPOD_END_GUARD"
-                  and dpua_w1["dev"] == (0x1000000 if high else 0x389600)
-                  and kbso_w1["dev"] >= 0x492E00)
+                  and dpua_w1["dev"] == (0x1000000 if high else 0x389E00)
+                  and kbso_w1["dev"] >= 0x493600)
 
         # ---- 3. Cross-generation mismatch & negative rejections ----
         mismatch_cases = [
