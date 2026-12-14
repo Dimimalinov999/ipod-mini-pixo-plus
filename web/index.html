@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pixo OS 1.4.1 Plus v1.2.0 — Browser Patcher (iPod mini 1G &amp; 2G)</title>
+<title>Pixo OS 1.4.1 Plus v1.3.0 — Browser Patcher (iPod mini 1G &amp; 2G)</title>
 <style>
   body{font:16px/1.5 system-ui,sans-serif;max-width:48rem;margin:2rem auto;padding:0 1rem;color:#222}
   h1{font-size:1.5rem} code{background:#eee;padding:0 .25em;border-radius:3px}
@@ -18,9 +18,9 @@
 </style>
 </head>
 <body>
-<h1>Pixo OS 1.4.1 Plus v1.2.0 — Browser Patcher</h1>
-<p>Patch <b>your own</b> stock <b>iPod mini 1st Gen or 2nd Gen</b> firmware with <b>40 enhancements</b> across <b>5 full UI languages</b>
-(English, Español, Deutsch, Français, Italiano) without installing anything. Your file is auto-detected (1G vs 2G) and processed
+<h1>Pixo OS 1.4.1 Plus v1.3.0 — Browser Patcher</h1>
+<p>Patch <b>your own</b> stock <b>iPod mini 1st Gen or 2nd Gen</b> firmware with <b>46 enhancements</b> across <b>6 full UI languages</b>
+(English, Español, Deutsch, Français, Italiano, Português) without installing anything. Your file is auto-detected (1G vs 2G) and processed
 <b>locally in this page</b>; nothing is uploaded, and no Apple firmware is hosted here.</p>
 
 <p><b>Easiest input (download straight from Apple, then drop it here):</b></p>
@@ -36,20 +36,20 @@ Accepted formats: 32&nbsp;MiB MacPod dump, WinPod dump (41,094,144&nbsp;B), comp
 Stock 1.4.1 and Album-View pre-patched inputs give a bit-identical result.</p>
 
 <div class="hashes">
-  <b>Expected v1.2.0 SHA-256 readouts:</b><br>
-  <b>Mini 2G (Hardware-Tested — functionally identical to v1.1.0 aside from renaming <code>Settings &rarr; Menu Scroll</code> to <code>Settings &rarr; Text Speed</code>):</b><br>
-  Patch (<code>pixo141plus-v1.2.0-mini2g.ipepatch</code>): <code>2bdaf359426e83a40348ef2ea25857d2c2eaae0ab1dae6cfa502624aa127d0a9</code><br>
-  Expected <code>osos</code> (3,615,164&nbsp;B, any 2G input): <code>f176b1003a7c99b7f8499c54609ed53361a0e3f3a58c97abc8b1c6f61e698c2d</code><br>
-  Expected MacPod <code>mdfw</code> (32&nbsp;MiB, stock 2G input): <code>f84736ab59219c1aa2ac6edc9972a059b2c9dd4f575fefe54f136c00d27ec0ae</code><br><br>
+  <b>Expected v1.3.0 SHA-256 readouts:</b><br>
+  <b>Mini 2G (Hardware-Tested):</b><br>
+  Patch (<code>pixo141plus-v1.3.0-mini2g.ipepatch</code>, 96,263&nbsp;B): <code>b0cd0286ab4caec64e26ac01a8bc682af4b327d363ebd694c949ac8d24390b79</code><br>
+  Expected <code>osos</code> (3,692,044&nbsp;B, any 2G input): <code>28cc0f81bc0a082d27bd2e518d0bd44f4fc382b9d8c639f595110b0205f8ee0c</code><br>
+  Expected MacPod <code>mdfw</code> (32&nbsp;MiB, stock 2G input): <code>3e38bd26dfab031ae8b2104aa2bbb8bdc2cafb0c4de849b95f6aea0999112b68</code><br><br>
   <b>Mini 1G (Apple 3.1.4.1 / HP 6.1.4.1 — [Experimental]):</b><br>
-  Patch (<code>pixo141plus-v1.2.0-mini1g.ipepatch</code>): <code>868374f8e2ab428a3f0b11e55a138be76e22106c7969d727e743fc131f04c84d</code><br>
-  Expected <code>osos</code> (3,615,296&nbsp;B, any 1G input): <code>2b2f443fa3fc9f8e54980a8edd17f38486ded7ef951c35a9dbd4f37fe3fb055d</code><br>
-  Expected compact <code>Firmware-3.2.6.1</code> / <code>6.2.6.1</code> (4,721,152&nbsp;B): <code>8becfcf33b31e84f2123067c146ce4ca6cee5ce61d6b876884b6c6199c93e995</code>
+  Patch (<code>pixo141plus-v1.3.0-mini1g.ipepatch</code>, 96,098&nbsp;B): <code>a6b5dbbdc2d8b719e006aef829665ff748ecfe752395bc005cbc93a619809ce8</code><br>
+  Expected <code>osos</code> (3,692,168&nbsp;B, any 1G input): <code>cd967602100355c0a23ba5d270c9bfe307d39b130c75b4b842b6b53dba5db291</code><br>
+  Expected compact <code>Firmware-3.2.6.1</code> / <code>6.2.6.1</code> (4,797,952&nbsp;B): <code>c87e720b175783ceffd2a0cdc1683efee984408d099aea32985ab7fc94836912</code>
 </div>
 
 <div id="exp-note" class="exp" hidden>
   <b>[Experimental — 1st Gen Hardware Testing]:</b> Your input was detected as <b>iPod mini 1st Gen (PP5020)</b>.
-  All 40 features &amp; 5 UI languages are compiled and verified offline via emulation and static checks, but physical 1G hardware testing is still in progress.
+  All 46 features &amp; 6 UI languages are compiled and verified offline via emulation and static checks, but physical 1G hardware testing is still in progress.
   Keep your stock backup or Apple/HP <code>.ipsw</code> for recovery, and report results via GitHub Issues!
 </div>
 
@@ -61,8 +61,8 @@ Stock 1.4.1 and Album-View pre-patched inputs give a bit-identical result.</p>
 <div id="log">Loading Python runtime (first load ~10 MB)…</div>
 <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
 <script>
-const PATCH_2G_URL = "../dist/pixo141plus-v1.2.0-mini2g.ipepatch";
-const PATCH_1G_URL = "../dist/pixo141plus-v1.2.0-mini1g.ipepatch";
+const PATCH_2G_URL = "../dist/pixo141plus-v1.3.0-mini2g.ipepatch";
+const PATCH_1G_URL = "../dist/pixo141plus-v1.3.0-mini1g.ipepatch";
 const log = m => { document.getElementById("log").textContent = m; };
 let py, chosen = null;
 const drop = document.getElementById("drop"), fileEl = document.getElementById("file");
@@ -83,7 +83,7 @@ async function init() {
   py.FS.writeFile("/p_mini2g.ipepatch", await fetchBytes(PATCH_2G_URL));
   py.FS.writeFile("/p_mini1g.ipepatch", await fetchBytes(PATCH_1G_URL));
   py.runPython("import sys; sys.path.insert(0,'/')");
-  log("Ready (v1.2.0 — auto-detects iPod mini 1G & 2G). Choose your firmware file.");
+  log("Ready (v1.3.0 — auto-detects iPod mini 1G & 2G). Choose your firmware file.");
   go.disabled = !chosen;
 }
 function pick(f) {

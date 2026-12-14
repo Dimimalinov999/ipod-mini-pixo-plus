@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate v1.2.0 dual-target .ipepatch files in dist/ (read-only on baselines/, build/, extracted/).
+"""Generate v1.3.0 dual-target .ipepatch files in dist/ (read-only on baselines/, build/, extracted/).
 
 Patch = op stream rebuilding the final osos:
   ["c", src_off, len]   copy from the USER'S input osos (no Apple bytes stored)
@@ -35,9 +35,9 @@ OUT = ROOT / "dist" / f"pixo141plus-v{PATCH_VERSION}-mini2g.ipepatch"
 
 H_STOCK = "346504450c5201a632cafa38312093fc04b402b4ca37c79d7ca4a4167bb8f34d"
 H_ALBUM = "2370c1305b6bef59882edf228508d7e5a6effd79dd09bbe4657732d13f36b726"
-H_FINAL = "f176b1003a7c99b7f8499c54609ed53361a0e3f3a58c97abc8b1c6f61e698c2d"
-H_MDFW = "f84736ab59219c1aa2ac6edc9972a059b2c9dd4f575fefe54f136c00d27ec0ae"
-TAIL_START, TAIL_END = 0x33EC3C, 0x3729BC
+H_FINAL = "28cc0f81bc0a082d27bd2e518d0bd44f4fc382b9d8c639f595110b0205f8ee0c"
+H_MDFW = "3e38bd26dfab031ae8b2104aa2bbb8bdc2cafb0c4de849b95f6aea0999112b68"
+TAIL_START, TAIL_END = 0x33EC3C, 0x38560C
 
 # Mini 1G (PP5020, hw_ver == 4) [Experimental]
 STOCK_1G = ROOT / "baselines" / "mini1g" / "stock_mini1g_osos.bin"
@@ -47,9 +47,9 @@ OUT_1G = ROOT / "dist" / f"pixo141plus-v{PATCH_VERSION}-mini1g.ipepatch"
 
 H_STOCK_1G = "2f844307acf62702fc247b19a148f35d497ce59d6ef7790b242200b5d64b09df"
 H_ALBUM_1G = "937005e3af309c3cd38640bdb1e4a95ca1066507d74e0839065db48f985b31cd"
-H_FINAL_1G = "2b2f443fa3fc9f8e54980a8edd17f38486ded7ef951c35a9dbd4f37fe3fb055d"
-H_FW_1G = "8becfcf33b31e84f2123067c146ce4ca6cee5ce61d6b876884b6c6199c93e995"
-TAIL_START_1G, TAIL_END_1G = 0x33ECE4, 0x372A40
+H_FINAL_1G = "cd967602100355c0a23ba5d270c9bfe307d39b130c75b4b842b6b53dba5db291"
+H_FW_1G = "c87e720b175783ceffd2a0cdc1683efee984408d099aea32985ab7fc94836912"
+TAIL_START_1G, TAIL_END_1G = 0x33ECE4, 0x385688
 ALBUM_VIEW_SPANS_1G = (
     (0x1AEEBC, 0x1AF1D8),
     (0x1B0AFC, 0x1B0D34),

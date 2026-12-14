@@ -16,6 +16,14 @@
 media_mhit_flags_hook:
     bic     r0, r0, #0x18
     ldr     r1, [sp, #0x428]
+#ifdef MEDIA_FILTER_WITH_SKIP_SHUFFLE
+    bic     r0, r0, #0x02
+    cmp     r1, #0xa8
+    movlo   ip, #0
+    ldrbhs  ip, [sp, #0x4c9]
+    cmp     ip, #0
+    orrne   r0, r0, #0x02
+#endif
     cmp     r1, #0xd4
     blo     .Lmhit_flags_done
     ldrb    ip, [r7, #0x83]

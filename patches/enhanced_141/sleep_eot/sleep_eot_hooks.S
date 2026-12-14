@@ -46,6 +46,13 @@ sleep_eot_do_sleep_hook:
     ldr r12, =g_sleep_eot_armed
     mov r2, #0
     str r2, [r12]
+#if defined(SLEEP_EOT_WITH_UP_NEXT)
+    push {r0-r3, r12, lr}
+#ifdef SLEEP_EOT_WITH_UP_NEXT
+    bl up_next_on_sleep
+#endif
+    pop {r0-r3, r12, lr}
+#endif
     push {r4, lr}
     ldr pc, =FW_A_000CA448
 .size sleep_eot_do_sleep_hook, .-sleep_eot_do_sleep_hook

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Phase 22.5B verification suite (BP-1..BP-7):
+"""Phase 22.5B verification suite (BP-1..BP-8):
 1% PCF50606 curve interpolation, zero-I2C UI reads, 6-poll HDD blanker,
 Q4 EMA & monotonic discharge ratchet, charging safeguards, single-truth sync,
-and coupled ScriptVM + ARMv4TEmu Settings -> About auto-deduplication.
+coupled ScriptVM + ARMv4TEmu Settings -> About auto-deduplication, and
+overnight icon-mode / deep-sleep unplug recovery.
 """
 
 from __future__ import annotations
@@ -1059,6 +1060,85 @@ def run_bp7_about_dedup(
     )
 
 
+def run_bp8_overnight_unplug_icon_mode(
+    enhanced_osos: bytes, elf_path: Path, features: list[str], emu_cls
+) -> str:
+    feat_set = set(features)
+    has_hb = "header_battery" in feat_set
+    emu, env = make_batt_emu(enhanced_osos, elf_path, emu_cls)
+    ui, prefs, st = env["ui"], env["prefs"], env["st"]
+    w334a, w334b = env["w334a"], env["w334b"]
+
+    for label, hw_id, adc_low, adc_75, adc_full, adc_98, unplug_chg in (
+        ("Mini2G", 0x00070000, 289, 400, 466, 470, 3),  # 3%->97% & 75%->98%, unplugged charge_st==3 on 2G
+        ("Mini1G", 0x00040000, 284, 394, 463, 466, 0),  # 3%->96% & 75%->98%, unplugged charge_st==0 on 1G
+    ):
+        st["hw_id"] = hw_id
+        if has_hb:
+            emu.write8(prefs + 0xB43, 0)  # Icon mode (Battery %: Off, en == 0)
+
+        # 1. Overnight View 0x334B ("Charging") without 0x099D4C + 0x0789FC unplug (select -> notify)
+        if has_hb:
+            env["clear_state"]()
+            emu.write8(ui + 0x18A1, 1)
+            st.update(ext=0, charge=unplug_chg, susp=0, hdd=0, adc=adc_low, adc_err=0)
+            env["call_notify"]()
+            assert env["call_select"](w334a) == 4  # empty icon at 3%
+            st.update(ext=1, charge=1, adc=adc_full, adc_reads=0)
+            assert env["call_select"](w334b) == 0  # seeds last_ext=1 on 1st draw
+            assert env["call_select"](w334b) == 0  # steady-state redraw: 0 I2C reads
+            assert st["adc_reads"] == 1 and env["read_state"]()[4] == 1
+            st.update(ext=0, charge=unplug_chg, adc=adc_full)
+            assert env["call_select"](w334a) == 19, f"{label} unplug rendered non-full icon!"
+            seq = env["call_notify"]()
+            assert (ui, TAG_NONE, 0x334A) in seq
+
+        # 2. Blank-LCD 0x0CA2B4 deep-sleep charge (zero calls while ext==1, ui[0x18A1]==1) -> unplug
+        # 2a. 3% -> 97%/96% recovery
+        env["clear_state"]()
+        emu.write8(ui + 0x18A1, 1)
+        st.update(ext=0, charge=unplug_chg, susp=0, hdd=0, adc=adc_low, adc_err=0)
+        env["call_notify"]()
+        assert env["read_state"]()[3] <= 3 and env["read_state"]()[4] == 0
+        st.update(ext=0, charge=unplug_chg, adc=adc_full)
+        seq_wake = env["call_notify"]()
+        assert env["read_state"]()[3] >= 95, f"{label} deep-sleep ratchet trapped at {env['read_state']()[3]}%"
+        if has_hb:
+            assert (ui, TAG_NONE, 0x334A) in seq_wake
+            assert env["call_select"](w334a) == 19
+
+        # 2b. 75% -> 98% top-off recovery
+        env["clear_state"]()
+        emu.write8(ui + 0x18A1, 1)
+        st.update(ext=0, charge=unplug_chg, susp=0, hdd=0, adc=adc_75, adc_err=0)
+        env["call_notify"]()
+        assert 74 <= env["read_state"]()[3] <= 76 and env["read_state"]()[4] == 0
+        st.update(ext=0, charge=unplug_chg, adc=adc_98)
+        seq_topoff = env["call_notify"]()
+        assert env["read_state"]()[3] >= 97, f"{label} deep-sleep top-off ratchet trapped at {env['read_state']()[3]}%"
+        if has_hb:
+            assert (ui, TAG_NONE, 0x334A) in seq_topoff
+            assert env["call_select"](w334a) == 19
+
+        # 3. Disk-mode ui[0x18A1] edge (1 -> 0) with select_before_notify + 0 I2C reads on steady 0 -> 0
+        if has_hb:
+            env["clear_state"]()
+            emu.write8(ui + 0x18A1, 1)
+            st.update(ext=0, charge=unplug_chg, adc=adc_low)
+            env["call_notify"]()
+            emu.write8(ui + 0x18A1, 0)
+            st.update(ext=0, charge=unplug_chg, adc=adc_full, adc_reads=0)
+            assert env["call_select"](w334a) == 19
+            assert st["adc_reads"] == 1
+            assert env["call_select"](w334a) == 19
+            assert st["adc_reads"] == 1, f"{label} continuous ui[0x18A1]==0 leaked extra I2C reads ({st['adc_reads']})"
+            emu.write8(ui + 0x18A1, 1)
+            assert env["call_select"](w334a) == 19
+            assert st["adc_reads"] == 1 and (env["read_state"]()[5] & 0x40) == 0
+
+    return "PASS: BP-8 overnight icon-mode, deep-sleep (3%->97% & 75%->98%), and ui[0x18A1] edge unplug recovery (0 empty-icon regressions on Mini 2G & Mini 1G)."
+
+
 def verify_about_battery(enhanced_osos: bytes, elf_path: Path, features: list[str], *, emu_cls) -> tuple[bool, list[str]]:
     details: list[str] = []
     ok = True
@@ -1073,6 +1153,7 @@ def verify_about_battery(enhanced_osos: bytes, elf_path: Path, features: list[st
             word_fn=None, pixo_loc_fn=None, pixo_root=0,
             check_about=True, check_header=False,
         ),
+        lambda: run_bp8_overnight_unplug_icon_mode(enhanced_osos, elf_path, features, emu_cls),
     ):
         try:
             details.append(fn())
@@ -1120,6 +1201,8 @@ def verify_header_battery(
                 word_fn=word_fn, pixo_dir_fn=pixo_dir_fn, parse_tcmd_fn=parse_tcmd_fn,
             )
         )
+    else:
+        checks.append(lambda: run_bp8_overnight_unplug_icon_mode(enhanced_osos, elf_path, features, emu_cls))
     for fn in checks:
         try:
             details.append(fn())
@@ -1160,6 +1243,7 @@ def main() -> int:
                 word_fn=vb.word, pixo_dir_fn=vb.pixo_directory, parse_tcmd_fn=vb._parse_tcmd_blob,
             )
         )
+    results.append(run_bp8_overnight_unplug_icon_mode(enhanced_osos, elf_path, features, vb.ARMv4TEmu))
     for line in results:
         print(line)
     return 0

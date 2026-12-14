@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Phase M3 complete verifier for iPod Mini 1st Gen (PP5020, board_id == 4, 1.4.1).
 
-Covers all 40 DEFAULT_FEATURES, 5 active UI locales, deep static audit of all 210
+Covers all 42 DEFAULT_FEATURES, 5 active UI locales, deep static audit of all 214
 mapped/active patch sites, ScriptVM DFS & dynamic execution, full 10-module
 Settings/Preferences chain, ARMv4TEmu behavioral verification across every module,
 IPSW/MacPod/WinPod container round-trips, modular slices, and /tmp .ipepatch dry-run.
@@ -22,6 +22,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import zipfile
+import zlib
 
 from elftools.elf.elffile import ELFFile
 
@@ -32,7 +33,19 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 import apply_patch as ap  # noqa: E402
 import build_enhanced_141 as b141  # noqa: E402
 import make_ipepatch as mk  # noqa: E402
-from verify_build_141 import ARMv4TEmu, PixoFont, _load_elf_symbols  # noqa: E402
+from verify_build_141 import (  # noqa: E402
+    ARMv4TEmu,
+    PixoFont,
+    _load_elf_symbols,
+    resolve_pixo_138x91_geometry,
+    verify_lyrics_rom_strict,
+    verify_portuguese_locale_rom_strict,
+    verify_screen_lock_rom_strict,
+    verify_search_rom_strict,
+    verify_settings_submenus_rom_strict,
+    verify_unstubbed_phase32d_rom,
+    verify_unstubbed_sw_rom,
+)
 from verify_mini1g_m1b import (  # noqa: E402
     _check_mul_rd_eq_rm,
     _decode_arm_branch_target,
@@ -205,36 +218,36 @@ def suite_m3_0_static_audit(
     stock_1g = (ROOT / "baselines" / "mini1g" / "stock_mini1g_osos.bin").read_bytes()
     stock_2g = (ROOT / "extracted" / "stock_osos.bin").read_bytes()
 
-    expected_bss = 24824 if full_40 else None
+    expected_bss = 33948 if full_40 else None
     syms, heap_start, heap_size = _audit_mini1g_elf_and_osos(
         elf_path, enhanced_osos, manifest, expected_bss, "Suite M3-0"
     )
 
     if full_40:
-        assert int(manifest["sections"]["text"]) == 88548
-        assert int(manifest["sections"]["rodata"]) == 7472
-        assert int(manifest["sections"]["resource_tail"]) == 116836
+        assert int(manifest["sections"]["text"]) == 137476
+        assert int(manifest["sections"]["rodata"]) == 8680
+        assert int(manifest["sections"]["resource_tail"]) == 143028
         assert int(manifest["new_osos_len"]) == len(enhanced_osos) <= tgt.text_limit
-        assert int(manifest["remaining_tail_bytes"]) > 100 * 1024
-        assert heap_start == 0x105364A0, f"Unexpected heap_floor 0x{heap_start:08X}"
+        assert int(manifest["remaining_tail_bytes"]) > 40 * 1024
+        assert heap_start == 0x10538850, f"Unexpected heap_floor 0x{heap_start:08X}"
         assert heap_size > 26 * 1024 * 1024
     assert enhanced_osos[-4:] == b141.END_MARKER and len(enhanced_osos) % 4 == 0
 
-    # Verify mini1g_symbol_map.json integrity & full 210-site inventory
+    # Verify mini1g_symbol_map.json integrity & full 218-site inventory
     raw_map = tgt.symbol_map_path.read_bytes()
     assert hashlib.sha256(raw_map).hexdigest() == b141.MINI1G_SYMBOL_MAP_SHA256
     sym_map = json.loads(raw_map.decode("utf-8"))
     hook_records = sym_map["hook_records"]
-    assert len(hook_records) == 210, f"Expected 210 hook records, got {len(hook_records)}"
+    assert len(hook_records) == 218, f"Expected 218 hook records, got {len(hook_records)}"
     by_kind: dict[str, list[dict]] = {}
     for rec in hook_records:
         by_kind.setdefault(rec["kind"], []).append(rec)
-    assert len(by_kind["branch_hook"]) == 150
+    assert len(by_kind["branch_hook"]) == 157
     assert len(by_kind["overlay_jump"]) == 4
     assert len(by_kind["inline_block"]) == 3
     assert len(by_kind["insn_edit"]) == 31
     assert len(by_kind["ptr_edit"]) == 12
-    assert len(by_kind["rel_vtable_edit"]) == 10
+    assert len(by_kind["rel_vtable_edit"]) == 11
 
     map_by_1g: dict[tuple[str, int], dict] = {
         (rec["kind"], int(rec["offset_1g"], 16)): rec for rec in hook_records
@@ -360,14 +373,14 @@ def suite_m3_0_static_audit(
         assert tgt.text_base <= tgt_addr < text_end
         assert ("rel_vtable_edit", off) in map_by_1g
 
-    # Verify every 210-map record target validity & exact active counts on full 40-feature
+    # Verify every 217-map record target validity & exact active counts on full 43-feature
     if full_40:
         assert len(applied["inline_blocks"]) == 3
         assert len(applied["insn_edits"]) == 31
         assert len(applied["ptr_edits"]) == 12
-        assert len(applied["rel_vtable_edits"]) == 10
+        assert len(applied["rel_vtable_edits"]) == 11
         assert len(applied["overlay_jumps"]) == 4
-        assert len(applied["branch_hooks"]) == 150
+        assert len(applied["branch_hooks"]) == 157
 
     # Validate ELF sections directly for 0 data, 0 BLX, 0 MUL Rd==Rm, 0 IRAM >= 0x40018000
     assert len(stock_symbols_1g) > 300
@@ -388,7 +401,7 @@ def suite_m3_0_static_audit(
         f"0 collisions & 100% decoded match across {len(applied['branch_hooks'])} BranchHooks, "
         f"{len(applied['overlay_jumps'])} OverlayJumps, {len(applied['inline_blocks'])} InlineBlocks, "
         f"{len(applied['insn_edits'])} InsnEdits, {len(applied['ptr_edits'])} PtrEdits, "
-        f"{len(applied['rel_vtable_edits'])} RelVtableEdits (210-site map SHA verified)."
+        f"{len(applied['rel_vtable_edits'])} RelVtableEdits (218-site map SHA verified)."
     ], syms
 
 
@@ -420,30 +433,132 @@ def suite_m3_1_pixo_i18n_and_parity(
     loc_s = _pixo_locale_directory_1g(stock_1g)
 
     if full_40:
-        exp_counts = {"BMap": 97, "LDTm": 1, "Menu": 37, "Str ": 576, "TCmd": 1, "Type": 116, "View": 356}
+        exp_counts = {"BMap": 97, "LDTm": 1, "Menu": 41, "Str ": 609, "TCmd": 1, "Type": 116, "View": 368}
         got_counts = {k: len(v) for k, v in main_e.items()}
         assert got_counts == exp_counts, f"MAIN counts {got_counts} != {exp_counts}"
         m278d_off, m278d_sz = main_e["Menu"][0x278D]
         m278d_rows = b141.pixo_records(enhanced_osos[m278d_off : m278d_off + m278d_sz])
-        assert len(m278d_rows) == 25, f"Menu 0x278D rows={len(m278d_rows)} != 25"
+        assert len(m278d_rows) == 12, f"Menu 0x278D rows={len(m278d_rows)} != 12"
+        assert [_word(r, 32) for r in m278d_rows] == [
+            0xFFAF, 0xFFAE, 0xFFAD, 0xFFAC, 0x6173, 0x6174, 0x6175, 0xFF9C, 0xFF9B, 0xFFD8, 0xFF9A, 0xFF99
+        ]
+        m6173_r = b141.pixo_records(enhanced_osos[main_e["Menu"][0x6173][0] : main_e["Menu"][0x6173][0] + main_e["Menu"][0x6173][1]])
+        m6174_r = b141.pixo_records(enhanced_osos[main_e["Menu"][0x6174][0] : main_e["Menu"][0x6174][0] + main_e["Menu"][0x6174][1]])
+        m6175_r = b141.pixo_records(enhanced_osos[main_e["Menu"][0x6175][0] : main_e["Menu"][0x6175][0] + main_e["Menu"][0x6175][1]])
+        assert len(m6173_r) == 7 and len(m6174_r) == 8 and len(m6175_r) == 2
+        assert (len(m278d_rows) - 3) + len(m6173_r) + len(m6174_r) + len(m6175_r) == 26
+        assert not any(_word(r, 24) == 0x610B for r in m278d_rows), "Hold Menu 0x610B must not reside in Menu 0x278D"
+        m278f_o0, m278f_s0 = main_e["Menu"][0x278F]
+        m278f_r0 = b141.pixo_records(enhanced_osos[m278f_o0 : m278f_o0 + m278f_s0])
+        assert len(m278f_r0) == 27 and struct.unpack("<10I", m278f_r0[0]) == (0x24, 0x26, 0x1B42, 2007 * 4 + 2, 0, 0x610B, 0x610B, 0x2780, 0x610B, 0)
+
+    if "up_next" in feat_set:
+        v61f3_o, v61f3_s = main_e["View"][0x61F3]
+        assert v61f3_s == 348
+        v61f3_blob = enhanced_osos[v61f3_o : v61f3_o + v61f3_s]
+        assert len(b141.pixo_records(v61f3_blob)) == 4
+        assert resolve_pixo_138x91_geometry(v61f3_blob, ("subtitle", "hairline", "scrollbar", "viewport")) == {
+            "subtitle": [0, 0, 18, 138],
+            "hairline": [18, 0, 19, 138],
+            "scrollbar": [19, 128, 91, 138],
+            "viewport": [19, 0, 91, 128],
+        }
+        m61f9_o, m61f9_s = main_e["Menu"][0x61F9]
+        m61fb_o, m61fb_s = main_e["Menu"][0x61FB]
+        assert len(b141.pixo_records(enhanced_osos[m61f9_o : m61f9_o + m61f9_s])) == 4
+        assert len(b141.pixo_records(enhanced_osos[m61fb_o : m61fb_o + m61fb_s])) == 2
+        s61fe_o, s61fe_s = main_e["Str "][0x61FE]
+        f7b_main = PixoFont(stock_1g, *MINI1G_FONTS["Pixo7B"])
+        s61fe_txt = enhanced_osos[s61fe_o : s61fe_o + s61fe_s].rstrip(b"\x00").decode("utf-8")
+        w7m, miss7m = f7b_main.measure(f"16384 {s61fe_txt} \u00b7 999h 59m")
+        assert not miss7m and w7m <= 126
+
+
+    if "screen_lock" in feat_set:
+        assert 0x615C in main_e["View"] and main_e["View"][0x615C][1] == 96
+        assert 0x6151 in main_e["View"] and 0x615A in main_e["View"]
+        v615a_o, v615a_s = main_e["View"][0x615A]
+        v615a_recs = b141.pixo_records(enhanced_osos[v615a_o : v615a_o + v615a_s])
+        assert len(v615a_recs) == 1 and _word(v615a_recs[0], 12) == 0x615B
+        assert _word(v615a_recs[0], 0x3C) == 91 and _word(v615a_recs[0], 0x48) == 138
+        m6151_o, m6151_s = main_e["Menu"][0x6151]
+        assert m6151_s == 84 and [_word(r, 20) for r in b141.pixo_records(enhanced_osos[m6151_o : m6151_o + m6151_s])] == [0x6152, 0x6153]
+        m25eb_o, m25eb_s = main_e["Menu"][0x25EB]
+        m25eb_r = b141.pixo_records(enhanced_osos[m25eb_o : m25eb_o + m25eb_s])
+        assert any(_word(r, 4) == 0x22 and _word(r, 20) == 0x6151 and _word(r, 24) == 0x278F for r in m25eb_r)
+        m2512_o, m2512_s = main_e["Menu"][0x2512]
+        m278f_o, m278f_s = main_e["Menu"][0x278F]
+        assert any(_word(r, 20) == 0x6151 for r in b141.pixo_records(enhanced_osos[m2512_o : m2512_o + m2512_s]))
+        assert any(_word(r, 24) == 0x6159 and _word(r, 20) == 0x6151 for r in b141.pixo_records(enhanced_osos[m278f_o : m278f_o + m278f_s]))
+
+    if "lyrics" in feat_set:
+        assert 0x616A in main_e["View"]
+        v616a_o, v616a_s = main_e["View"][0x616A]
+        v616a_recs = b141.pixo_records(enhanced_osos[v616a_o : v616a_o + v616a_s])
+        assert len(v616a_recs) == 1 and _word(v616a_recs[0], 4) == 0x1280 and _word(v616a_recs[0], 12) == 0x616C and _word(v616a_recs[0], 16) == 0x2500
+        assert _word(v616a_recs[0], 0x3C) == 91 and _word(v616a_recs[0], 0x48) == 138
+        v250d_o, v250d_s = main_e["View"][0x250D]
+        v250d_r = b141.pixo_records(enhanced_osos[v250d_o : v250d_o + v250d_s])
+        assert any(_word(r, 12) == 0x616A for r in v250d_r)
+        s6169_o, s6169_s = main_e["Str "][0x6169]
+        assert enhanced_osos[s6169_o : s6169_o + s6169_s] == b"Lyrics\x00"
+        lyr_mid = 0x6174 if "settings_submenus" in feat_set else 0x278D
+        m278d_o2, m278d_s2 = main_e["Menu"][lyr_mid]
+        m278d_r2 = b141.pixo_records(enhanced_osos[m278d_o2 : m278d_o2 + m278d_s2])
+        lyr_m_idxs = [i for i, r in enumerate(m278d_r2) if _word(r, 24) == 0x6169]
+        assert len(lyr_m_idxs) == 1 and _word(m278d_r2[lyr_m_idxs[0]], 32) == 0x6169
+
+    if "search" in feat_set:
+        assert 0x6123 in main_e["View"]
+        v6123_o, v6123_s = main_e["View"][0x6123]
+        v6123_recs = b141.pixo_records(enhanced_osos[v6123_o : v6123_o + v6123_s])
+        assert len(v6123_recs) == 1 and _word(v6123_recs[0], 4) == 0x1280 and _word(v6123_recs[0], 12) == 0x6129 and _word(v6123_recs[0], 16) == 0x2500
+        assert _word(v6123_recs[0], 0x3C) == 91 and _word(v6123_recs[0], 0x48) == 138
+        v250d_o2, v250d_s2 = main_e["View"][0x250D]
+        v250d_r2 = b141.pixo_records(enhanced_osos[v250d_o2 : v250d_o2 + v250d_s2])
+        assert any(_word(r, 12) == 0x6123 for r in v250d_r2)
+        for sid, exp_b in ((0x6124, b"Search\x00"), (0x6125, b"Matches\x00"), (0x6126, b"No Matches\x00"), (0x6127, b"clr\x00"), (0x6128, b"Done\x00")):
+            so, ss = main_e["Str "][sid]
+            assert enhanced_osos[so : so + ss] == exp_b
+        m25ee_o, m25ee_s = main_e["Menu"][0x25EE]
+        m25ee_r = b141.pixo_records(enhanced_osos[m25ee_o : m25ee_o + m25ee_s])
+        ab_m = [i for i, r in enumerate(m25ee_r) if len(r) == 40 and _word(r, 12) == 1918 * 4 + 2]
+        assert len(ab_m) == 1 and _word(m25ee_r[ab_m[0] + 1], 20) == 0x6124
+        m2512_r2 = b141.pixo_records(enhanced_osos[main_e["Menu"][0x2512][0] : main_e["Menu"][0x2512][0] + main_e["Menu"][0x2512][1]])
+        m2512_ab = [i for i, r in enumerate(m2512_r2) if len(r) == 40 and (_word(r, 20) & 0xFFFF) == 0x2606]
+        assert len(m2512_ab) == 1 and _word(m2512_r2[m2512_ab[0] + 1], 20) == 0x6124
+        m278f_r2 = b141.pixo_records(enhanced_osos[main_e["Menu"][0x278F][0] : main_e["Menu"][0x278F][0] + main_e["Menu"][0x278F][1]])
+        m278f_ab = [i for i, r in enumerate(m278f_r2) if len(r) == 40 and (_word(r, 24) & 0xFFFF) == 0x2606]
+        assert len(m278f_ab) == 1 and _word(m278f_r2[m278f_ab[0] + 1], 24) == 0x612B and _word(m278f_r2[m278f_ab[0] + 1], 20) == 0x6124
 
     # 2. Reserved-ID leak & UTF-8 integrity across MAIN Str
     data = json.loads((b141.PATCHES_DIR / "i18n" / "translations.json").read_text(encoding="utf-8"))
     ext_main = data["externalized_main"]
+    main_overrides = data.get("main_overrides", {})
     key_owners = {int(k, 16): v for k, v in data["key_owners"].items()}
     auto_rules = {int(k, 16): v for k, v in data["auto_derive_from_locale"].items()}
+    stock_locale_swaps = data.get("stock_locale_swaps", {})
     configured_locales = data["locales"]
 
+    active_main_overrides = {
+        int(k, 16): spec["text"].encode("utf-8") + b"\x00"
+        for k, spec in main_overrides.items()
+        if spec["feature"] in feat_set
+    }
     for sid, (off, sz) in main_s["Str "].items():
-        assert main_e["Str "][sid] == (off, sz)
-        assert enhanced_osos[off : off + sz] == stock_1g[off : off + sz]
+        if sid in active_main_overrides:
+            moff, msz = main_e["Str "][sid]
+            assert enhanced_osos[moff : moff + msz] == active_main_overrides[sid], f"MAIN Str 0x{sid:X} override mismatch"
+        else:
+            assert main_e["Str "][sid] == (off, sz)
+            assert enhanced_osos[off : off + sz] == stock_1g[off : off + sz]
 
     for sid, (off, sz) in main_e["Str "].items():
         raw = enhanced_osos[off : off + sz]
         assert raw.endswith(b"\x00"), f"MAIN Str 0x{sid:X} missing NUL"
         raw[:-1].decode("utf-8")
 
-    # 3. 5-Locale i18n verification + 14 untouched locales isolation
+    # 3. 5-Locale i18n verification + 13 untouched locales isolation
     if "i18n" not in feat_set:
         for sid in (0x6170, 0x6171, 0x6172):
             assert sid not in main_e["Str "]
@@ -461,7 +576,7 @@ def suite_m3_1_pixo_i18n_and_parity(
                 assert sid not in main_e["Str "]
 
         untouched = sorted(c for c in loc_s if c not in configured_locales)
-        assert len(untouched) == 14 and "nlNL" in untouched
+        assert len(untouched) == 13 and "nlNL" in untouched
         for code in untouched:
             sloc = loc_s[code]
             eloc = loc_e[code]
@@ -475,28 +590,63 @@ def suite_m3_1_pixo_i18n_and_parity(
         f9 = PixoFont(stock_1g, *MINI1G_FONTS["Espy9"])
         f12 = PixoFont(stock_1g, *MINI1G_FONTS["Chicago12"])
         f7b = PixoFont(stock_1g, *MINI1G_FONTS["Pixo7B"])
+        f6 = PixoFont(stock_1g, *MINI1G_FONTS["Pixo6"])
 
         banned_chars = ("\u2019", "\u0153", "\u0152", "\u0178")
         non_marquee_114_keys = {
-            0x6103, 0x6104, 0x6120, 0x6130, 0x6132, 0x6144, 0x6145, 0x6166, 0x6167,
-            0x6172, 0x6186, 0x6196, 0x6197, 0x61A3, 0x61A4, 0x61A5, 0x61A9, 0x61AA,
-            0x61C0, 0x61D0, 0x61E5, 0x61F5, 0x61F6, 0x61F7,
+            0x6103, 0x6104, 0x6120, 0x6124, 0x6125, 0x6126, 0x6130, 0x6132,
+            *range(0x6133, 0x613E),
+            0x6144, 0x6145, 0x614B, *range(0x6151, 0x6159), 0x6166, 0x6167,
+            0x6172, *range(0x6173, 0x6177), 0x6186, 0x6196, 0x6197, 0x61A3, 0x61A4, 0x61A5, 0x61A9, 0x61AA,
+            0x61C0, 0x61D0, 0x61E5, 0x61F5, 0x61F6, 0x61F7, 0x61FD,
         }
-        toggle_keys = {0x6147, 0x6148, 0x6149, 0x614A, 0x6150, 0x6168, 0x6183, 0x6184, 0x61B0, 0x61BA, 0x61BB}
+        toggle_keys = {0x6147, 0x6148, 0x6149, 0x614A, 0x6150, 0x6168, 0x6169, 0x6183, 0x6184, 0x61B0, 0x61BA, 0x61BB}
         manifest_locales = manifest.get("applied", {}).get("resources", {}).get("locales", {})
         assert set(manifest_locales) == set(configured_locales)
 
         for code, explicit_map in configured_locales.items():
             sloc = loc_s[code]
             eloc = loc_e[code]
+            swap_spec = stock_locale_swaps.get(code)
+            expected_stock: dict[int, bytes] = {}
+            if swap_spec is not None:
+                reuse_entries = loc_s[swap_spec["reuse_locale"]]["entries"]
+                swap_overrides = {
+                    int(k, 16): v.encode("utf-8") + b"\x00"
+                    for k, v in swap_spec.get("overrides", {}).items()
+                }
+                for sid, (soff, ssz) in sloc["entries"].items():
+                    orig_raw = stock_1g[soff : soff + ssz]
+                    if sid in swap_overrides:
+                        new_raw = swap_overrides[sid]
+                    elif sid in reuse_entries:
+                        roff, rsz = reuse_entries[sid]
+                        new_raw = stock_1g[roff : roff + rsz]
+                    else:
+                        new_raw = orig_raw
+                    expected_stock[sid] = new_raw
+                    assert sid in eloc["entries"], f"{code} dropped stock Str 0x{sid:X}"
+                    eoff, esz = eloc["entries"][sid]
+                    assert enhanced_osos[eoff : eoff + esz] == new_raw, f"{code} swap Str 0x{sid:X} mismatch"
+                    if new_raw == orig_raw:
+                        assert eloc["rel_offs"][sid] == sloc["rel_offs"][sid]
+                    else:
+                        assert eoff % 4 == 0
+            else:
+                for sid, (soff, ssz) in sloc["entries"].items():
+                    orig_raw = stock_1g[soff : soff + ssz]
+                    expected_stock[sid] = orig_raw
+                    assert sid in eloc["entries"] and eloc["rel_offs"][sid] == sloc["rel_offs"][sid]
+                    eoff, esz = eloc["entries"][sid]
+                    assert enhanced_osos[eoff : eoff + esz] == orig_raw
+
             expected_tr: dict[int, str] = {}
             for sid, rule in auto_rules.items():
                 if rule["feature"] not in feat_set:
                     continue
                 src_id = int(rule["source_id"], 16)
-                if src_id in sloc["entries"]:
-                    soff, ssz = sloc["entries"][src_id]
-                    expected_tr[sid] = rule["prefix"] + stock_1g[soff : soff + ssz].rstrip(b"\x00").decode("utf-8")
+                if src_id in expected_stock:
+                    expected_tr[sid] = rule["prefix"] + expected_stock[src_id].rstrip(b"\x00").decode("utf-8")
             for khex, text in explicit_map.items():
                 sid = int(khex, 16)
                 if key_owners[sid] in feat_set:
@@ -504,11 +654,20 @@ def suite_m3_1_pixo_i18n_and_parity(
 
             extra_keys = set(eloc["entries"]) - set(sloc["entries"])
             assert extra_keys == set(expected_tr), f"Locale {code} custom keys mismatch"
+            exp_loc_cnt = (
+                496
+                + (3 if "hold_menu" in feat_set else 0)
+                + (11 if "stopwatch" in feat_set else 0)
+                + (8 if "screen_lock" in feat_set else 0)
+                + (1 if "lyrics" in feat_set else 0)
+                + (5 if "search" in feat_set else 0)
+                + (3 if "settings_submenus" in feat_set else 0)
+            )
             if full_40:
-                assert len(eloc["entries"]) == 493, f"Locale {code} count {len(eloc['entries'])} != 493"
+                assert len(eloc["entries"]) == exp_loc_cnt, f"Locale {code} count {len(eloc['entries'])} != {exp_loc_cnt}"
 
             # Reserved neutral MAIN-only keys must not leak into locales
-            for nid in (*range(0x617A, 0x617E), *range(0x61E7, 0x61EB)):
+            for nid in (*range(0x614C, 0x614F), *range(0x617A, 0x617E), *range(0x61E7, 0x61EB)):
                 assert nid not in eloc["entries"]
 
             for sid in sorted(extra_keys):
@@ -523,31 +682,48 @@ def suite_m3_1_pixo_i18n_and_parity(
             on_off_max = max(f10.measure(_loc_str(0x27A1))[0], f10.measure(_loc_str(0x27A2))[0])
             for sid, text in sorted(expected_tr.items()):
                 assert not any(ch in text for ch in banned_chars), f"{code} 0x{sid:04X} banned char in {text!r}"
-                for fname, fobj in (("Espy10B", f10), ("Espy9B", f9b), ("Espy9", f9), ("Chicago12", f12), ("Pixo7B", f7b)):
+                for fname, fobj in (("Espy10B", f10), ("Espy9B", f9b), ("Espy9", f9), ("Chicago12", f12), ("Pixo7B", f7b), ("Pixo6", f6)):
                     _, miss = fobj.measure(text)
                     assert not miss, f"{code} 0x{sid:04X} missing glyphs in {fname}: {miss}"
                 w10, _ = f10.measure(text)
                 if sid in non_marquee_114_keys:
                     assert w10 <= 114, f"{code} 0x{sid:04X} ({text!r}) width {w10} > 114"
+                if sid == 0x6127:
+                    assert w10 <= 28, f"{code} 0x6127 clr ({text!r}) width {w10} > 28"
+                if sid == 0x6128:
+                    assert w10 <= 33, f"{code} 0x6128 Done ({text!r}) width {w10} > 33"
+                if sid == 0x6133:
+                    assert w10 <= 75, f"{code} 0x6133 ({text!r}) width {w10} > 75"
+                if sid in (0x6173, 0x6174, 0x6175):
+                    assert w10 <= 78, f"{code} 0x{sid:04X} ({text!r}) width {w10} > 78"
                 if sid in toggle_keys:
                     gap = 0 if (code == "esES" and sid == 0x6147) else 6
                     assert w10 + gap + on_off_max <= 114, f"{code} toggle 0x{sid:04X} > 114"
+                if sid == 0x610B:
+                    hm_max = max(f10.measure(expected_tr[vid])[0] for vid in (0x610C, 0x610D))
+                    assert w10 + 6 + hm_max <= 114, f"{code} Hold Menu 0x610B ({text!r}) > 114"
+                if sid == 0x61FE:
+                    w7l, miss7l = f7b.measure(f"16384 {text} \u00b7 999h 59m")
+                    assert not miss7l and w7l <= 126, f"{code} 0x61FE Pixo7B w={w7l}>126 miss={miss7l}"
 
-        # Check all Settings Menu 0x278D row labels <= 114 px across MAIN and all 4 locales
-        m278d_off, m278d_sz = main_e["Menu"][0x278D]
-        for row in b141.pixo_records(enhanced_osos[m278d_off : m278d_off + m278d_sz]):
-            label_id = _word(row, 20)
-            if label_id in main_e["Str "]:
-                lo, ls = main_e["Str "][label_id]
-                txt = enhanced_osos[lo : lo + ls].rstrip(b"\x00").decode("utf-8")
-                w, miss = f10.measure(txt)
-                assert not miss and w <= 114, f"MAIN Settings row 0x{label_id:04X} ({txt!r}) w={w} miss={miss}"
-            for code in configured_locales:
-                ent = loc_e[code]["entries"].get(label_id) or main_e["Str "].get(label_id)
-                if ent is not None:
-                    txt = enhanced_osos[ent[0] : ent[0] + ent[1]].rstrip(b"\x00").decode("utf-8")
+
+        # Check all Settings Menu 0x278D (+ submenus 0x6173..0x6175) row labels <= 114 px across MAIN and all 5 locales
+        sm_menus_chk = [0x278D] + ([m for m in (0x6173, 0x6174, 0x6175) if m in main_e["Menu"]] if "settings_submenus" in feat_set else [])
+        for chk_mid in sm_menus_chk:
+            m_chk_off, m_chk_sz = main_e["Menu"][chk_mid]
+            for row in b141.pixo_records(enhanced_osos[m_chk_off : m_chk_off + m_chk_sz]):
+                label_id = _word(row, 20)
+                if label_id in main_e["Str "]:
+                    lo, ls = main_e["Str "][label_id]
+                    txt = enhanced_osos[lo : lo + ls].rstrip(b"\x00").decode("utf-8")
                     w, miss = f10.measure(txt)
-                    assert not miss and w <= 114, f"{code} Settings row 0x{label_id:04X} ({txt!r}) w={w} miss={miss}"
+                    assert not miss and w <= 114, f"MAIN Settings 0x{chk_mid:04X} row 0x{label_id:04X} ({txt!r}) w={w} miss={miss}"
+                for code in configured_locales:
+                    ent = loc_e[code]["entries"].get(label_id) or main_e["Str "].get(label_id)
+                    if ent is not None:
+                        txt = enhanced_osos[ent[0] : ent[0] + ent[1]].rstrip(b"\x00").decode("utf-8")
+                        w, miss = f10.measure(txt)
+                        assert not miss and w <= 114, f"{code} Settings 0x{chk_mid:04X} row 0x{label_id:04X} ({txt!r}) w={w} miss={miss}"
 
     # 4. Exact structural & payload parity against Mini 2G build (when full 40 & 2G build present)
     mini2g_osos_path = ROOT / "build" / "mini2g_141_enhanced_osos.bin"
@@ -563,12 +739,12 @@ def suite_m3_1_pixo_i18n_and_parity(
                 assert enhanced_osos[o1 : o1 + s1] == enh_2g[o2 : o2 + s2], (
                     f"MAIN {grp} 0x{key:04X} payload mismatch vs Mini 2G"
                 )
-        parity_msg = "100% byte-exact Menu 0x278D (25 rows), BMap, Str, View & TCmd parity vs Mini 2G"
+        parity_msg = "100% byte-exact Menu 0x278D (12 rows) + 0x6173..0x6175 (7+8+2=17 rows) & Menu 0x278F[0]=0x610B (27 rows), BMap, Str, View & TCmd parity vs Mini 2G"
 
     return True, [
         f"PASS [Suite M3-1]: ALBUM_VIEW_SPANS ({len(span_diffs)} diff bytes), MAIN ({len(main_e['Str '])} Str, "
-        f"{len(main_e['Menu'])} Menu, {len(main_e['View'])} View), 4 locales (493 Str each) & 14 untouched "
-        f"locales (399 Str, 0 diffs), 0 glyph gaps across 4 fonts, Settings <=114px, {parity_msg}."
+        f"{len(main_e['Menu'])} Menu, {len(main_e['View'])} View), 5 locales ({len(loc_e['esES']['entries'])} Str each) & 13 untouched "
+        f"locales (399 Str, 0 diffs), 0 glyph gaps across 6 fonts, Settings <=114px, {parity_msg}."
     ]
 
 
@@ -650,15 +826,19 @@ class Mini1GScriptVM:
                 pc += op_len
             elif op == 0x18:  # shl
                 b, a = _as_int(stack.pop()), _as_int(stack.pop())
-                stack.append(_s32((a << b) & 0xFFFFFFFF))
+                stack.append(_s32((a << (b & 31)) & 0xFFFFFFFF))
                 pc += op_len
-            elif op == 0x1C:  # add
+            elif op == 0x1B:  # add
                 b, a = _as_int(stack.pop()), _as_int(stack.pop())
                 stack.append(_s32((a + b) & 0xFFFFFFFF))
                 pc += op_len
-            elif op == 0x1D:  # sub
+            elif op == 0x1C:  # sub
                 b, a = _as_int(stack.pop()), _as_int(stack.pop())
                 stack.append(_s32((a - b) & 0xFFFFFFFF))
+                pc += op_len
+            elif op == 0x1D:  # mul
+                b, a = _as_int(stack.pop()), _as_int(stack.pop())
+                stack.append(_s32((a * b) & 0xFFFFFFFF))
                 pc += op_len
             elif op == 0x20:  # logical not
                 stack.append(1 if _as_int(stack.pop()) == 0 else 0)
@@ -792,7 +972,7 @@ def suite_m3_2_scriptvm(
     # 2. Static DFS over all rewritten/added TCmd atoms using Mini 1G 0x319A18 table
     targets = sorted(
         {aid for aid in (1731, 1867, 1871, 1917, 1930, 1931, 1946, 1972) if aid in funcs}
-        | {aid for aid in (1755, 1825, 1826, 1830, 1831, 1909, 1982) if aid in funcs and funcs[aid] != s_funcs.get(aid)}
+        | {aid for aid in (1708, 1755, 1825, 1826, 1830, 1831, 1868, 1893, 1894, 1900, 1909, 1982) if aid in funcs and funcs[aid] != s_funcs.get(aid)}
         | {aid for aid in explicit_ids if aid >= 2287 and aid in funcs}
     )
     rel_noop = b141.tcmd_method(0x68, b141.tcmd_int(3), b141.tcmd_int(0x6F), b141.tcmd_sym(1740), owner=0x8A9)
@@ -858,8 +1038,13 @@ def suite_m3_2_scriptvm(
         vm.atom_handlers[1730] = lambda *a: 0
         vm.atom_handlers[1732] = lambda *a: 0
         vm.atom_handlers[1733] = lambda *a: 0
+        vm.atom_handlers[1737] = lambda *a: 0
+        vm.atom_handlers[1739] = lambda *a: 0
+        vm.atom_handlers[1741] = lambda *a: 0
         vm.atom_handlers[1744] = lambda *a: 0
         vm.atom_handlers[1751] = lambda *a: 0
+        vm.atom_handlers[1775] = lambda *a: 0
+        vm.atom_handlers[1779] = lambda *a: 0
         vm.atom_handlers[1802] = lambda *a: 0
         vm.atom_handlers[1864] = lambda *a: 0
         vm.atom_handlers[1882] = lambda *a: 0
@@ -871,11 +1056,17 @@ def suite_m3_2_scriptvm(
         return vm
 
     if "hold_menu" in feat_set:
-        for is_main in (1, 0):
+        for mode_val, is_main, exp_bl in (
+            (0x610C, 1, True),
+            (0x610C, 0, False),
+            (0x610D, 0, True),
+            (0x610D, 1, True),
+        ):
             vm = _new_vm()
+            vm.method_handlers[(0x8C6, 0x13F)] = lambda prop, dft, mv=mode_val: mv
             vm.method_handlers[(0x8A9, 0x7F)] = lambda sel, im=is_main: im
             vm.call(1972, 42)
-            if is_main:
+            if exp_bl:
                 assert ("method", (0x8B8, 0xCB, (42,))) in vm.calls
                 assert ("atom", (1720, (1707,))) not in vm.calls
             else:
@@ -985,6 +1176,12 @@ def suite_m3_2_scriptvm(
             vm.method_handlers[(0x8A9, 0x76)] = lambda: 1734
             vm.call(1731)
             assert ("atom", (1730, (0x25F4,))) in vm.calls
+            if "stopwatch" in feat_set:
+                assert ("atom", (1730, (0x6133,))) in vm.calls
+            if "screen_lock" in feat_set:
+                assert ("atom", (1730, (0x6151,))) in vm.calls
+            if "search" in feat_set:
+                assert ("atom", (1730, (0x6124,))) in vm.calls
             vm.calls.clear()
             vm.method_handlers[(0x8C6, 0x13F)] = lambda prop, dft: 0x27A1
             vm.call(1755, 0)
@@ -994,6 +1191,212 @@ def suite_m3_2_scriptvm(
             vm.call(1755, 0)
             assert ("atom", (1718, (0x61B2,))) in vm.calls
         executed_flows.append("clock_shortcuts+pomodoro")
+
+    if "stopwatch" in feat_set:
+        main_1g = _pixo_main_directory(enhanced_osos, tgt)
+        m25eb_off, m25eb_sz = main_1g["Menu"][0x25EB]
+        m2512_off, m2512_sz = main_1g["Menu"][0x2512]
+        m278f_off, m278f_sz = main_1g["Menu"][0x278F]
+        v6133_off, v6133_sz = main_1g["View"][0x6133]
+        m25eb_r = b141.pixo_records(enhanced_osos[m25eb_off : m25eb_off + m25eb_sz])
+        m2512_r = b141.pixo_records(enhanced_osos[m2512_off : m2512_off + m2512_sz])
+        m278f_r = b141.pixo_records(enhanced_osos[m278f_off : m278f_off + m278f_sz])
+        v6133_r = b141.pixo_records(enhanced_osos[v6133_off : v6133_off + v6133_sz])
+        assert len(v6133_r) == 1 and _word(v6133_r[0], 12) == 0x613F and _word(v6133_r[0], 0x3C) == 91 and _word(v6133_r[0], 0x48) == 138
+        sw_open = (_word(m25eb_r[7], 12) - 2) // 4
+        assert (_word(m25eb_r[7], 4), _word(m25eb_r[7], 20), _word(m25eb_r[7], 32)) == (0x22, 0x6133, 0x6133)
+        m2512_sw = [r for r in m2512_r if (_word(r, 20) & 0xFFFF) == 0x6133]
+        m278f_sw = [r for r in m278f_r if (_word(r, 24) & 0xFFFF) == 0x613E]
+        assert len(m2512_sw) == 1 and _word(m2512_sw[0], 12) == sw_open * 4 + 2
+        assert len(m278f_sw) == 1 and (_word(m278f_sw[0], 20), _word(m278f_sw[0], 32)) == (0x6133, 0x6133)
+        vm = _new_vm()
+        vm.call(sw_open, 0)
+        assert ("atom", (1751, (0x80, 0x6133))) in vm.calls
+        assert ("method", (0x8A9, 0x74, (sw_open + 1,))) in vm.calls
+        vm.calls.clear()
+        vm.call(sw_open + 1, 0)
+        assert ("method", (0x8AA, 0x88, (0x261D,))) in vm.calls
+        assert ("atom", (1718, (0x6133,))) in vm.calls
+        assert ("atom", (1741, (sw_open + 7,))) in vm.calls
+        assert ("method", (0x8A9, 0x68, (3, 0x6F, sw_open + 3))) in vm.calls
+        assert ("method", (0x8A9, 0x68, (2, 0x6F, sw_open + 6))) in vm.calls
+        assert ("method", (0x8A9, 0x77, (sw_open + 2,))) in vm.calls
+        assert ("method", (0x8A9, 0x78, (sw_open + 2,))) in vm.calls
+        vm.calls.clear()
+        vm.call(sw_open + 2, 0)
+        for t_k in ((2, 0x6F), (0, 0x57), (0, 0x58)):
+            assert ("method", (0x8A9, 0x69, t_k)) in vm.calls
+        assert ("method", (0x8A9, 0x6D, (9,))) in vm.calls
+        for ra in (1775, 1802, 1779, 1744):
+            assert ("atom", (ra, ())) in vm.calls
+        executed_flows.append("stopwatch")
+
+
+    if "screen_lock" in feat_set:
+        res_dir_sl = manifest["applied"]["resources"]
+        sl_entry = next(x for x in res_dir_sl["mutations"] if x["feature"] == "screen_lock")
+        sl_open, sl_pop = (int(a) for a in sl_entry["tcmd_atoms"])
+        assert sl_pop - sl_open == 12
+        vm = _new_vm()
+        vm.call(sl_open, 0)
+        assert ("atom", (1751, (0x80, 0x6151))) in vm.calls
+        assert ("method", (0x8A9, 0x74, (sl_open + 1,))) in vm.calls
+        assert ("atom", (1802, ())) in vm.calls
+        vm.calls.clear()
+        vm.call(sl_open + 1, 0)
+        assert ("atom", (1718, (0x615C,))) in vm.calls
+        vm.calls.clear()
+        vm.call(sl_open + 4, 0)
+        assert ("method", (0x8A9, 0x74, (sl_open + 5,))) in vm.calls
+        vm.calls.clear()
+        vm.call(sl_open + 5, 0)
+        assert ("atom", (1718, (0x615A,))) in vm.calls and ("atom", (1741, (sl_open + 10,))) in vm.calls
+        assert ("method", (0x8A9, 0x68, (3, 0x6E, sl_open + 9))) in vm.calls
+        assert ("method", (0x8A9, 0x68, (2, 0x6E, sl_open + 11))) in vm.calls
+        assert ("method", (0x8A9, 0x77, (sl_open + 6,))) in vm.calls
+        vm.calls.clear()
+        vm.call(sl_open + 6, 0)
+        assert ("method", (0x8A9, 0x68, (2, 0x6E, 1972))) in vm.calls
+        assert ("method", (0x8A9, 0x69, (2, 0x6E))) not in vm.calls
+        assert ("method", (0x8A9, 0x6D, (9,))) in vm.calls
+        assert all(("atom", (aid, ())) in vm.calls for aid in (1775, 1802, 1779, 1744))
+        vm.calls.clear()
+        vm.call(sl_pop, 0)
+        assert ("atom", (1712, (0,))) in vm.calls
+        executed_flows.append("screen_lock")
+
+    if "lyrics" in feat_set:
+        res_dir_ly = manifest["applied"]["resources"]
+        ly_entry = next(x for x in res_dir_ly["mutations"] if x["feature"] == "lyrics")
+        ly_open = int(ly_entry["tcmd_atoms"][0])
+        (
+            ly_screen, ly_leave, ly_try_enter, ly_push_inst, ly_skip_np,
+            ly_wheel, ly_exit_np, ly_exit_menu, ly_hold_sel,
+            ly_r_tmo, ly_from_rat, ly_from_spd,
+        ) = range(ly_open + 1, ly_open + 13)
+        assert ly_from_spd == int(ly_entry["tcmd_atoms"][-1]) and len(ly_entry["tcmd_atoms"]) == 13
+        vm = _new_vm()
+        vm.call(ly_open)
+        assert ("atom", (1751, (0x80, 0x6169))) in vm.calls and ("method", (0x8A9, 0x74, (ly_screen,))) in vm.calls
+        vm.calls.clear(); vm.call(ly_screen)
+        assert ("atom", (1718, (0x616A,))) in vm.calls and ("method", (0x8A9, 0x6B, (9, ly_wheel))) in vm.calls and ("method", (0x8A9, 0x63, (ly_r_tmo,))) in vm.calls
+        assert ("method", (0x8A9, 0x68, (3, 0x6F, ly_exit_np))) in vm.calls
+        assert ("method", (0x8A9, 0x68, (3, 0x6E, ly_exit_menu))) in vm.calls
+        assert ("method", (0x8A9, 0x68, (2, 0x6E, 1972))) in vm.calls
+        assert ("method", (0x8A9, 0x77, (ly_leave,))) in vm.calls and ("method", (0x8A9, 0x78, (ly_leave,))) in vm.calls
+        vm.calls.clear(); vm.call(ly_leave)
+        assert ("method", (0x8A9, 0x6D, (9,))) in vm.calls and ("method", (0x8A9, 0x68, (2, 0x6E, 1972))) in vm.calls
+        assert all(("atom", (aid, ())) in vm.calls for aid in (1775, 1802, 1779, 1744))
+        vm.calls.clear(); vm.call(ly_exit_np)
+        assert ("atom", (1720, (1712,))) in vm.calls and ("atom", (1882, (0,))) in vm.calls
+        vm.calls.clear(); vm.call(ly_exit_menu)
+        assert ("atom", (1720, (1712,))) in vm.calls and ("atom", (1712, (0,))) in vm.calls
+        vm.atom_handlers[1900] = lambda *a: 0
+        vm.method_handlers[(0x8A9, 0x7F)] = lambda sel: 1
+        vm.method_handlers[(0x8B9, 0x116)] = lambda: 0
+        vm.method_handlers[(0x8B9, 0x136)] = lambda: 1
+        vm.calls.clear(); vm.call(ly_from_rat)
+        assert ("method", (0x8B9, 0x116, ())) in vm.calls and ("atom", (1900, ())) in vm.calls
+        vm.method_handlers[(0x8B9, 0x136)] = lambda: 0
+        vm.method_handlers[(0x8C6, 0x13F)] = lambda p, s: 0x27A1
+        vm.calls.clear(); vm.call(ly_from_rat)
+        assert ("method", (0x8A9, 0x63, (ly_r_tmo,))) in vm.calls and ("atom", (1751, (0x80, 0x6169))) in vm.calls and ("method", (0x8A9, 0x74, (ly_screen,))) in vm.calls
+        vm.method_handlers[(0x8C6, 0x13F)] = lambda p, s: 0x27A2
+        vm.calls.clear(); vm.call(ly_try_enter)
+        assert ("atom", (1882, (1,))) in vm.calls
+        vm.method_handlers[(0x8B9, 0x116)] = lambda: 1
+        vm.method_handlers[(0x8B9, 0x136)] = lambda: 1
+        vm.calls.clear(); vm.call(ly_from_rat)
+        assert ("atom", (1900, ())) not in vm.calls and ("atom", (1882, (1,))) in vm.calls
+        vm.calls.clear(); vm.call(ly_from_spd)
+        assert ("method", (0x8A9, 0x63, (1901,))) in vm.calls and ("method", (0x8C6, 0x13F, (0x616B, 0x2780))) in vm.calls and ("atom", (1882, (1,))) in vm.calls
+        vm.calls.clear(); vm.call(ly_r_tmo)
+        assert ("atom", (1882, (1,))) in vm.calls
+        executed_flows.append("lyrics")
+
+    if "search" in feat_set:
+        res_dir_sr = manifest["applied"]["resources"]
+        sr_entry = next(x for x in res_dir_sr["mutations"] if x["feature"] == "search")
+        sr_atoms = [int(a) for a in sr_entry["tcmd_atoms"]]
+        assert len(sr_atoms) == 12
+        (
+            sr_open, sr_screen, sr_leave, sr_select, sr_hold_select,
+            sr_next, sr_prev, sr_hnext, sr_hprev, sr_menu, sr_wheel, sr_noop,
+        ) = sr_atoms
+        vm = _new_vm()
+        vm.call(sr_open, 0)
+        assert ("method", (0x8C6, 0x13F, (0x612A, 0x2780))) in vm.calls
+        assert ("atom", (1751, (0x80, 0x6124))) in vm.calls
+        assert ("method", (0x8A9, 0x74, (sr_screen,))) in vm.calls
+        vm.calls.clear(); vm.call(sr_screen, 0)
+        enter_pos = vm.calls.index(("method", (0x8C6, 0x13F, (0x6129, 0x2780))))
+        view_pos = vm.calls.index(("atom", (1718, (0x6123,))))
+        assert enter_pos < view_pos, "vm_call(0x6129) must precede atom 1718(0x6123)"
+        for bind in ((0, 0x57, sr_noop), (0, 0x58, sr_noop), (2, 0x6E, 1972), (3, 0x6F, sr_select), (2, 0x6F, sr_hold_select), (3, 0x6E, sr_menu)):
+            assert ("method", (0x8A9, 0x68, bind)) in vm.calls
+        assert ("atom", (1741, (sr_wheel,))) in vm.calls
+        vm.calls.clear(); vm.call(sr_leave, 0)
+        assert ("method", (0x8C6, 0x13F, (0x6126, 0x2780))) in vm.calls
+        for code, exp_c in ((1, ("atom", (1942, ()))), (2, ("atom", (1926, ()))), (3, ("method", (0x8A9, 0x75, (1867, 1)))), (5, ("atom", (1926, ())))):
+            vm.method_handlers[(0x8C6, 0x13F)] = lambda p, d, r=code: r
+            vm.calls.clear(); vm.call(sr_select, 0)
+            assert exp_c in vm.calls
+        if "play_next" in feat_set:
+            vm.method_handlers[(0x8C6, 0x13F)] = lambda p, d: 4
+            vm.calls.clear(); vm.call(sr_hold_select, 0)
+            assert ("method", (0x8A9, 0x68, (3, 0x6F, 1740))) in vm.calls
+        for code, exp_in, fn_a in ((0, False, sr_next), (1, True, sr_next), (0, False, sr_prev), (1, True, sr_prev)):
+            vm.method_handlers[(0x8C6, 0x13F)] = lambda p, d, r=code: r
+            vm.calls.clear(); vm.call(fn_a, 0)
+            has_tr = any(c[0] == "atom" and c[1][0] in (1783, 1784) for c in vm.calls)
+            assert has_tr == exp_in
+        vm.method_handlers[(0x8C6, 0x13F)] = lambda p, d: 1
+        vm.calls.clear(); vm.call(sr_hnext, 0); assert ("atom", (1783, ())) in vm.calls
+        vm.calls.clear(); vm.call(sr_hprev, 0); assert ("atom", (1784, ())) in vm.calls
+        vm.calls.clear(); vm.call(sr_menu, 0); assert ("atom", (1712, (0,))) in vm.calls
+        executed_flows.append("search")
+
+    if "up_next" in feat_set:
+        res_dir = manifest["applied"]["resources"]
+        un_entry = next(x for x in res_dir["mutations"] if x["feature"] == "up_next")
+        un_start, un_end = (int(a) for a in un_entry["tcmd_atoms"])
+        un_atoms = list(range(un_start, un_end + 1))
+        assert len(un_atoms) == 12, f"Expected 12 up_next TCmd atoms, got {len(un_atoms)}"
+        vm = _new_vm()
+        vm.method_handlers[(0x8B9, 0xEE)] = lambda op: 1
+        vm.call(un_atoms[0], 0)  # un_open -> push un_screen
+        assert ("method", (0x8B9, 0xEE, (-9,))) in vm.calls
+        vm.calls.clear()
+        vm.call(un_atoms[1], 0)  # un_screen -> View 0x61F3 & sel_EE(-10)
+        assert ("atom", (1718, (0x61F3,))) in vm.calls and ("method", (0x8B9, 0xEE, (-10,))) in vm.calls
+        vm.calls.clear()
+        vm.call(un_atoms[3], 0)  # un_hold -> ret 1 -> push un_modal3
+        assert ("method", (0x8A9, 0x74, (un_atoms[4],))) in vm.calls
+        vm.calls.clear()
+        vm.call(un_atoms[10], 0)  # un_save_otg -> UN_OP_SAVE_OTG (-83886079 = 0xFB000001)
+        assert ("method", (0x8B9, 0xEE, (-83886079,))) in vm.calls, f"un_save_otg calls={vm.calls}"
+        vm.calls.clear()
+        vm.call(un_atoms[11], 0)  # un_leave -> UN_OP_LEAVE (-83886078 = 0xFB000002)
+        assert ("method", (0x8B9, 0xEE, (-83886078,))) in vm.calls, f"un_leave calls={vm.calls}"
+        executed_flows.append("up_next")
+
+    if "settings_submenus" in feat_set:
+        res_dir_sm = manifest["applied"]["resources"]
+        sm_entry = next(x for x in res_dir_sm["mutations"] if x["feature"] == "settings_submenus")
+        sm_atoms = [int(a) for a in sm_entry["tcmd_atoms"]]
+        assert len(sm_atoms) == 6, f"Expected 6 settings_submenus TCmd atoms, got {len(sm_atoms)}"
+        for idx, (mid, scr_vid) in enumerate(((0x6173, 0x6110), (0x6174, 0x6111), (0x6175, 0x6112))):
+            op_a, sc_a = sm_atoms[2 * idx], sm_atoms[2 * idx + 1]
+            vm = _new_vm()
+            vm.call(op_a, 0)
+            assert ("atom", (1751, (0x80, mid))) in vm.calls
+            assert ("method", (0x8A9, 0x74, (sc_a,))) in vm.calls
+            assert ("atom", (1802, ())) in vm.calls
+            vm.calls.clear()
+            vm.call(sc_a, 0)
+            assert ("method", (0x8AA, 0x88, (0x261D,))) in vm.calls
+            assert ("atom", (1718, (scr_vid,))) in vm.calls
+        executed_flows.append("settings_submenus")
 
     return True, [
         f"PASS [Suite M3-2]: ScriptVM 0x319A18 table == Mini 2G 0x319664 (1,824B), DFS passed all "
@@ -1021,6 +1424,13 @@ def suite_m3_3_settings_prefs_chain(
     em.stubs[_a1g(0x00146440)] = lambda m: None  # wm87xx_set_volume
     em.stubs[_a1g(0x000C6BCC)] = lambda m: None  # AccessoryPowerMgr::recompute_rail
     em.stubs[_a1g(0x001054D8)] = lambda m: None  # hal_set_dock_3v3_mode
+    ss_owner = em.alloc(0x40)
+    em.stubs[_a1g(0x00069604)] = lambda m: setattr_reg0(m, 1000)  # get_ticks_ms
+    em.stubs[_a1g(0x000623FC)] = lambda m: setattr_reg0(m, ss_owner)  # renderer
+    em.stubs[_a1g(0x00087184)] = lambda m: m.write32(m.regs[1] + 32, m.regs[0])
+    em.stubs[_a1g(0x000C6DB4)] = lambda m: None
+    em.stubs[_a1g(0x000CBA30)] = lambda m: None
+    em.stubs[_a1g(0x000CC7F4)] = lambda m: None
 
     # Stub 0x0C4358 (alarm_light setter helper): bridge[0] = prefs; writes prefs[0xB34]
     def _stub_alarm_store(m: ARMv4TEmu) -> None:
@@ -1084,22 +1494,23 @@ def suite_m3_3_settings_prefs_chain(
     em.write32(settings + 0x00, vt)
     em.write32(settings + 0x58, bridge)
 
-    # Seed stock neighbor canaries
+    # Seed stock neighbor canaries (0xB23/0xB29 owned by screen_lock BCD PIN)
     em.write8(prefs + 0xB21, 0xA1)
-    em.write8(prefs + 0xB23, 0xA3)
     em.write8(prefs + 0xB38, 0xA8)
     em.write8(prefs + 0xB40, 0xAA)
-    em.write32(prefs + 0xB34, 0x5A00C381)
+    em.write32(prefs + 0xB34, 0x5800C381)
 
     def _assert_canaries() -> None:
         assert em.read8(prefs + 0xB21) == 0xA1
-        assert em.read8(prefs + 0xB23) == 0xA3
         assert em.read8(prefs + 0xB38) == 0xA8
         assert em.read8(prefs + 0xB40) == 0xAA
-        assert (em.read32(prefs + 0xB34) & ~0x01000000) == 0x5A00C381
+        assert (em.read32(prefs + 0xB34) & ~0x07000000) == 0x5800C381
 
     # 1. Chained Preferences::load (0x0AEF14)
-    em.write8(prefs + 0xB22, 0xFF)  # invalid mode -> sanitizes to 1 (bits 1..3 cleared)
+    em.write8(prefs + 0xB22, 0xFF)  # invalid mode -> sanitizes to 0xF1 (preserves bits 4..7, clears bits 1..3)
+    em.write8(prefs + 0xB23, 0x42)  # valid BCD PIN d0=4, d1=2 -> preserves bit 7
+    em.write8(prefs + 0xB29, 0x19)  # valid BCD PIN d2=1, d3=9
+    em.write8(prefs + 0xB43, 0xFB)  # bit 1=1 (Light), bit 0 + other bits preserved
     em.write8(prefs + 0xB39, 0xFF)  # bt_accessory sanitizes to 0x03
     em.write8(prefs + 0xB3A, 0xFF)  # iem_audio sanitizes
     em.write8(prefs + 0xB3B, 0xFF)
@@ -1111,14 +1522,19 @@ def suite_m3_3_settings_prefs_chain(
     em.write32(em.regs[13] + 12, ARMv4TEmu.SENTINEL_LR)
     em.run(_a1g(0x000AF228))
     assert em.regs[0] == 1
-    assert em.read8(prefs + 0xB22) == 0x01
-    assert em.read32(syms["g_display_opts"]) == 0x01
+    assert em.read8(prefs + 0xB22) == 0xF1
+    assert em.read8(prefs + 0xB23) == 0x42 and em.read8(prefs + 0xB29) == 0x19
+    assert em.read8(prefs + 0xB43) == 0xFB and em.read32(syms["g_hold_menu_mode"]) == 1
+    assert em.read32(syms["g_display_opts"]) == 0xF1
     assert em.read8(prefs + 0xB39) == 0x03
     assert em.read32(syms["g_iem_prefs_raw"]) == 0x0003  # 0xFF gain clamped >=13 -> 0
     _assert_canaries()
 
     # 2. Chained Preferences::reset_defaults (0x088998, r4 = prefs + 8)
-    em.write8(prefs + 0xB22, 0x05)
+    em.write8(prefs + 0xB22, 0xB5)
+    em.write8(prefs + 0xB23, 0x42)
+    em.write8(prefs + 0xB29, 0x19)
+    em.write8(prefs + 0xB43, 0x03)
     em.write8(prefs + 0xB39, 0x03)
     em.write8(prefs + 0xB3A, 0x11)
     em.write8(prefs + 0xB3B, 0x22)
@@ -1129,8 +1545,9 @@ def suite_m3_3_settings_prefs_chain(
     em.regs[13] -= 16
     em.write32(em.regs[13] + 12, ARMv4TEmu.SENTINEL_LR)
     em.run(_a1g(0x00088CCC))
-    for off in (0xB22, 0xB39, 0xB3A, 0xB3B, 0xB3D, 0xB3E):
+    for off in (0xB22, 0xB23, 0xB29, 0xB39, 0xB3A, 0xB3B, 0xB3D, 0xB3E):
         assert em.read8(prefs + off) == 0, f"reset_defaults missed prefs[0x{off:X}]"
+    assert em.read8(prefs + 0xB43) == 0x01 and em.read32(syms["g_hold_menu_mode"]) == 0
     assert em.read32(syms["g_display_opts"]) == 0
     _assert_canaries()
 
@@ -1166,11 +1583,44 @@ def suite_m3_3_settings_prefs_chain(
     assert _sset(0x61FF, 0x27A1) == 0
     assert _sget(0x61FF)[0] == 0
 
-    # Walk all 10 chained modules head-to-tail:
+    # (0) hold_menu (0x610B -> prefs[0xB43] bit 1 = 0x02, coexisting with header_battery bit 0, Menu 0x278F[0] + 0x0B7D64 preservation)
+    em.write8(prefs + 0xB43, 0)
+    assert _sget(0x610B) == (1, 0x610C) and _sget(0x610B, 0x53747220) == (1, 0x610C)
+    assert _sset(0x610B, 0x9999) == 0
+    assert _sset(0x610B, 0x283F) == 1 and _sget(0x610B) == (1, 0x610D)
+    assert em.read8(prefs + 0xB43) == 0x02 and em.read32(syms["g_hold_menu_mode"]) == 1
+    em.reset_regs(); em.regs[0] = settings; em.run(_a1g(0x000B8078))
+    assert em.read8(prefs + 0xB43) == 0x02 and em.read32(syms["g_hold_menu_mode"]) == 1
+    tgt_1g = b141.TARGETS["mini1g"]
+    m278f_o1, m278f_s1 = _pixo_main_directory(enhanced_osos, tgt_1g)["Menu"][0x278F]
+    rf_1g = em.alloc(20)
+    em.write32(rf_1g + 0x00, tgt_1g.pixo_root)
+    em.write32(rf_1g + 0x04, 0x26E80)
+    em.write32(rf_1g + 0x08, tgt_1g.pixo_root + _word(enhanced_osos, tgt_1g.pixo_root + 4))
+    em.write32(rf_1g + 0x0C, _word(enhanced_osos, tgt_1g.pixo_root + 8))
+    em.write32(rf_1g + 0x10, tgt_1g.pixo_root + 12)
+    mi_1g = em.alloc(0x28)
+    em.stubs[0x0620B0] = lambda m: setattr(m, "regs", [0] + m.regs[1:])
+    assert _word(enhanced_osos, m278f_o1 + 4 + 24) == 0x610B
+    em.reset_regs(); em.regs[0] = mi_1g; em.regs[1] = rf_1g; em.regs[2] = m278f_o1 + 4; em.run(0x0E9C90)
+    assert em.read32(mi_1g + 16) == m278f_o1 + 4 and em.read8(mi_1g + 4) == 0x24 and em.read32(mi_1g + 20) == rf_1g and em.read32(mi_1g + 24) == rf_1g
+    assert _sset(0x610B, 0x610C) == 1 and _sget(0x610B) == (1, 0x610C)
+    assert em.read8(prefs + 0xB43) == 0x00 and em.read32(syms["g_hold_menu_mode"]) == 0
+    assert _sset(0x610B, 0x610D) == 1 and em.read8(prefs + 0xB43) == 0x02
+
+    # (0b) lyrics (0x6169 -> prefs[0xB22] bit 6 = 0x40: 0=On, 1=Off; 0x616B probe preserves 0xB22)
+    assert _sget(0x6169) == (1, 0x27A1)
+    assert _sget(0x616B)[0] == 1 and em.read8(prefs + 0xB22) == 0x00
+    assert _sset(0x6169, 0x283F) == 1 and _sget(0x6169) == (1, 0x27A2) and em.read8(prefs + 0xB22) == 0x40
+    assert _sset(0x6169, 0x27A1) == 1 and _sget(0x6169) == (1, 0x27A1) and em.read8(prefs + 0xB22) == 0x00
+
+    # Walk all chained modules head-to-tail:
     # (1) display_opts (0x61BE / 0x61BF -> 0xB22)
     assert _sset(0x61BE, 0x618D) == 1 and _sget(0x61BE) == (1, 0x618D)
     assert _sset(0x61BF, 0x61C2) == 1 and _sget(0x61BF) == (1, 0x61C2)
     assert em.read8(prefs + 0xB22) == 0x03
+    assert _sset(0x6169, 0x283F) == 1 and em.read8(prefs + 0xB22) == 0x43
+    assert _sset(0x6169, 0x283F) == 1 and em.read8(prefs + 0xB22) == 0x03
 
     # (2) bt_accessory (0x61B9 summary; 0x61BA / 0x61BB settable -> 0xB39)
     assert _sset(0x61BA, 0x27A1) == 1 and _sget(0x61BA) == (1, 0x27A1)
@@ -1201,9 +1651,11 @@ def suite_m3_3_settings_prefs_chain(
     assert _sset(0x61D4, 0x61D6) == 1 and _sget(0x61D4) == (1, 0x61D6) and em.read8(prefs + 0xB3F) == 1
     assert _sset(0x61D4, 0x27A2) == 1 and _sget(0x61D4) == (1, 0x27A2) and em.read8(prefs + 0xB3F) == 2
 
-    # (7) header_battery (0x61B0 / 0x61B1 -> 0xB43)
+    # (7) header_battery (0x61B0 / 0x61B1 -> 0xB43 bit 0, preserving hold_menu bit 1)
     assert _sset(0x61B0, 0x27A1) == 1 and _sget(0x61B0) == (1, 0x27A1)
-    assert em.read8(prefs + 0xB43) == 1
+    assert em.read8(prefs + 0xB43) == 0x03
+    assert _sset(0x610B, 0x283F) == 1 and em.read8(prefs + 0xB43) == 0x01
+    assert _sset(0x610B, 0x610D) == 1 and em.read8(prefs + 0xB43) == 0x03
 
     # (8) skip_guard (0x6178 -> 0xB41, 0x6179 -> 0xB42)
     assert _sset(0x6178, 0x617B) == 1 and _sget(0x6178) == (1, 0x617B) and em.read8(prefs + 0xB41) == 2
@@ -1219,6 +1671,20 @@ def suite_m3_3_settings_prefs_chain(
     assert _sset(0x6150, 0x27A1) == 1 and _sget(0x6150) == (1, 0x27A1)
     assert (em.read32(prefs + 0xB34) & 0x01000000) == 0
 
+    # (11) SW-4 stopwatch Main Menu pin (0x613E / 0x6133 -> prefs[0xB34] bit 25 = 0x02000000 + Reset Main Menu)
+    em.reset_regs(); em.regs[0] = 0x6133; em.run(_a1g(0x00068830)); assert em.regs[0] == 0x02000000
+    em.reset_regs(); em.regs[0] = 0x25F4; em.run(_a1g(0x00068830)); assert em.regs[0] == 0x00004000
+    em.reset_regs(); em.regs[0] = 0x613F; em.run(_a1g(0x00068830)); assert em.regs[0] == 0
+    assert _sget(0x613E) == (1, 0x27A2)
+    assert _sset(0x613E, 0x283F) == 1 and (em.read32(prefs + 0xB34) & 0x02000000) == 0x02000000
+    assert _sget(0x613E) == (1, 0x27A1)
+    assert _sset(0x613E, 0x283F) == 1 and (em.read32(prefs + 0xB34) & 0x02000000) == 0
+    assert _sset(0x613E, 0x27A1) == 1 and (em.read32(prefs + 0xB34) & 0x02000000) == 0x02000000
+    em.write32(prefs + 0xB34, em.read32(prefs + 0xB34) | 0x01000000)
+    em.reset_regs(); em.regs[0] = settings; em.run(_a1g(0x000B8078))
+    assert (em.read32(prefs + 0xB34) & 0x03000000) == 0x01000000
+    em.write32(prefs + 0xB34, 0x5800C381)
+
     _assert_canaries()
     # Re-verify no earlier module clobbered later bytes
     assert em.read8(prefs + 0xB22) == 0x03
@@ -1226,12 +1692,33 @@ def suite_m3_3_settings_prefs_chain(
     assert em.read8(prefs + 0xB3C) == 2
     assert em.read8(prefs + 0xB3F) == 2
     assert em.read8(prefs + 0xB41) == 2 and em.read8(prefs + 0xB42) == 3
-    assert em.read8(prefs + 0xB43) == 1
+    assert em.read8(prefs + 0xB43) == 0x03
+
+    # (13) screen_lock Main Menu pin (0x6151 -> bit 26 = 0x04000000, prop 0x6159) + Reset Main Menu 0x0B8078
+    em.reset_regs(); em.regs[0] = 0x6151; em.run(_a1g(0x00068830)); assert em.regs[0] == 0x04000000
+    assert _sget(0x6159) == (1, 0x27A2)
+    assert _sset(0x6159, 0x283F) == 1 and (em.read32(prefs + 0xB34) & 0x04000000) == 0x04000000
+    assert _sget(0x6159) == (1, 0x27A1)
+    em.write32(prefs + 0xB34, em.read32(prefs + 0xB34) | 0x01000000)
+    em.reset_regs(); em.regs[0] = settings; em.run(_a1g(0x000B8078))
+    assert (em.read32(prefs + 0xB34) & 0x05000000) == 0x01000000
+
+    # (14) search Main Menu pin (0x6124 -> bit 27 = 0x08000000, prop 0x612B) + Reset Main Menu 0x0B8078
+    em.reset_regs(); em.regs[0] = 0x6124; em.run(_a1g(0x00068830)); assert em.regs[0] == 0x08000000
+    assert _sget(0x612B) == (1, 0x27A2)
+    assert _sset(0x612B, 0x283F) == 1 and (em.read32(prefs + 0xB34) & 0x08000000) == 0x08000000
+    assert _sget(0x612B) == (1, 0x27A1)
+    em.write32(prefs + 0xB34, em.read32(prefs + 0xB34) | 0x01000000)
+    em.reset_regs(); em.regs[0] = settings; em.run(_a1g(0x000B8078))
+    assert (em.read32(prefs + 0xB34) & 0x09000000) == 0x01000000
+    em.write32(prefs + 0xB34, 0x5800C381)
+    _assert_canaries()
+    em.assert_no_pp5022_ext_gpio()
 
     return True, [
-        "PASS [Suite M3-3]: Full 10-module Preferences::load (0x0AEF14), reset_defaults (0x088998), "
-        "Settings::get/set_property (0x0706FC/0x0C5D10) chain verified end-to-end (0xB22..0xB43 + "
-        "0xB34 bit 24 + 0x6168; 0 cross-clobbers; 0xB21/0xB23/0xB38/0xB40 canaries intact)."
+        "PASS [Suite M3-3]: Full 15-module Preferences::load (0x0AEF14), reset_defaults (0x088998), "
+        "Settings::get/set_property (0x0706FC/0x0C5D10) chain verified end-to-end (0xB22..0xB43 bit isolation + "
+        "0xB34 bits 24..27 + 0x6168; 0 cross-clobbers; 0xB21/0xB38/0xB40 canaries intact)."
     ]
 
 
@@ -1270,14 +1757,40 @@ def _pl_items(emu: ARMv4TEmu, pl: int) -> list[int]:
 
 def _install_playlist_stubs(emu: ARMv4TEmu, next_item_id: list[int]) -> dict:
     """Install lightweight deterministic ROM playlist/item stubs in ARMv4TEmu."""
-    state = {"created_queues": [], "destroyed": [], "changed": [], "refreshed": 0, "played": [], "removed": []}
+    state = {
+        "created_queues": [],
+        "destroyed": [],
+        "changed": [],
+        "refreshed": 0,
+        "played": [],
+        "removed": [],
+        "app": 0,
+        "clone_fail_after": None,
+        "clone_count": 0,
+    }
+
+    def _ordered_items(m: ARMv4TEmu, pl: int, sort_arg: int, rev_arg: int) -> list[int]:
+        items = _pl_items(m, pl)
+        if sort_arg == 39 and (m.read8(pl + 0xE4) & 1):
+            items = sorted(items, key=lambda it: m.read32(it + 0x24))
+            a8 = m.read32(pl + 0xA8) or 1
+            if rev_arg and a8 in (1, 2):
+                items = list(reversed(items))
+        elif rev_arg:
+            items = list(reversed(items))
+        return items
 
     def _item_at(m: ARMv4TEmu) -> None:
-        pl, idx = m.regs[0], m.regs[3]
-        items = _pl_items(m, pl)
-        m.regs[0] = items[idx] if idx < len(items) else 0
+        pl, sort_arg, rev_arg, idx = m.regs[0], m.regs[1], m.regs[2], m.regs[3]
+        items = _ordered_items(m, pl, sort_arg, rev_arg)
+        m.regs[0] = items[idx] if 0 <= idx < len(items) else 0
 
     def _clone_item(m: ARMv4TEmu) -> None:
+        fail_after = state["clone_fail_after"]
+        if fail_after is not None and int(state["clone_count"]) >= int(fail_after):
+            m.regs[0] = 0
+            return
+        state["clone_count"] = int(state["clone_count"]) + 1
         src_it, dst_pl, pos_spec = m.regs[0], m.regs[1], m.regs[2]
         rt = m.read32(dst_pl + 0x24)
         ni = m.alloc(0x30)
@@ -1362,14 +1875,16 @@ def _install_playlist_stubs(emu: ARMv4TEmu, next_item_id: list[int]) -> dict:
         out_p = m.regs[1]
         nq = m.alloc(0x100)
         _make_pl_root(m, nq, [])
+        if state["app"]:
+            m.write32(nq + 0x08, int(state["app"]))
         m.write32(out_p, nq)
         state["created_queues"].append(nq)
         m.regs[0] = 0
 
     def _item_index(m: ARMv4TEmu) -> None:
-        it = m.regs[0]
+        it, sort_arg, rev_arg = m.regs[0], m.regs[1], m.regs[2]
         pl = m.read32(it + 0x00) if it else 0
-        items = _pl_items(m, pl) if pl else []
+        items = _ordered_items(m, pl, sort_arg, rev_arg) if pl else []
         idx = next((i for i, x in enumerate(items) if x == it), -1)
         m.regs[0] = idx & 0xFFFFFFFF
 
@@ -1429,14 +1944,19 @@ def suite_m3_4_queue_backstack_browse_sort(
     em.write32(ui + 0x1C, query)
     em.write32(ui + 0x10, em.alloc(0x20))  # res_prov
 
+    st["app"] = app
+
     # Create tracks T0..T4 and playlists: pl0 (master), pl_src (user playlist), q (playing queue)
     trks = [em.alloc(0x120) for _ in range(5)]
     for idx, t in enumerate(trks):
         em.write32(t + 0x24, 500 + idx)  # title str id
         em.write32(t + 0x30, 10 if idx in (2, 3) else idx)  # album id (2&3 share album 10)
+        em.write32(t + 0x5C, 180000)
     pl0 = em.alloc(0x100)
     pl_user = em.alloc(0x100)
     pl_otg = em.alloc(0x100)
+    for pp in (pl0, pl_user, pl_otg):
+        em.write32(pp + 0x08, app)
     pl_arr = em.alloc(16)
     em.write32(pl_arr + 0, pl0)
     em.write32(pl_arr + 4, pl_user)
@@ -1519,7 +2039,7 @@ def suite_m3_4_queue_backstack_browse_sort(
     em.write32(lv + 0x00, _a1g(0x00028E24))
     em.write16(lv + 0x1C, 0x61F5)
     em.write32(lv + 0xB0, 1)
-    em.write32(lv + 0xAC, 5)
+    em.write32(lv + 0xAC, 4)
     lv_sel = [0]
     em.stubs[_a1g(0x0006966C)] = lambda m: setattr_reg0(m, vm_obj)
     em.stubs[_a1g(0x0005B224)] = lambda m: setattr_reg0(m, m.regs[0] if m.regs[1] == 0x1700 else 0)
@@ -1531,6 +2051,9 @@ def suite_m3_4_queue_backstack_browse_sort(
     em.stubs[_a1g(0x000C4E74)] = lambda m: m.write_cstr(m.regs[0] + 0x1520, "MockTrack")
     em.stubs[_a1g(0x00069038)] = lambda m: setattr_reg0(m, 1)  # playing
     em.stubs[_a1g(0x000671F0)] = lambda m: setattr_reg0(m, m.regs[1])  # load_bmap returns bmap_id
+    em.stubs[_a1g(0x0006F6A0)] = lambda m: setattr_reg0(m, 0)  # default fallback "left"
+    em.stubs[_a1g(0x000623FC)] = lambda m: setattr_reg0(m, 0)  # skip timer alloc during section 2 smoke
+    em.stubs[_a1g(0x000A2540)] = lambda m: setattr_reg0(m, 0)
     ui_vt = _make_stub_rel_vtable(em, {0x48: 0x17E00020})
     em.stubs[0x17E00020] = lambda m: None
     em.write32(ui + 0x00, ui_vt)
@@ -1615,6 +2138,7 @@ def suite_m3_4_queue_backstack_browse_sort(
     # bb_query_clear_all_trampoline (0x0CC7F0) clears active detour
     em.reset_regs(); em.regs[0] = ui; em.run(syms["bb_capture_before_browse"])
     assert em.read32(syms["g_browse_snap"] + 0x00) == 1
+    em.stubs[_a1g(0x0009D37C)] = lambda m: setattr(m, "regs", [(-1) & 0xFFFFFFFF] + m.regs[1:])
     em.stubs[_a1g(0x000CC98C)] = lambda m: ARMv4TEmu.SENTINEL_LR
     em.reset_regs(); em.run(_a1g(0x000CC988), stop_addrs={_a1g(0x000CC98C)})
     assert em.read32(syms["g_browse_snap"] + 0x00) == 0
@@ -1774,11 +2298,317 @@ def suite_m3_4_queue_backstack_browse_sort(
         em.regs[13] = sp
     assert drawn_texts == ["Disc 1", "Disc 2"], f"discs_draw_row drew {drawn_texts}"
 
+    # 8. Phase 29B/32D up_next UPN-OTG-1..3 & UPN-DUR-1..3 on Mini 1G (incl. 1000ms UI timer + TrackPlay + ping-pong + un_leave)
+    def _mk_un_1g() -> tuple[ARMv4TEmu, dict]:
+        eu = _init_mini1g_emu(enhanced_osos)
+        for off in range(0, 152, 4):
+            eu.write32(syms["g_up_next"] + off, 0)
+        nid = [300]
+        ust = _install_playlist_stubs(eu, nid)
+        u_app = eu.alloc(0xC00)
+        u_aud = eu.alloc(0x2B00)
+        u_q = eu.alloc(0xB00)
+        u_ui = eu.alloc(0x1B00)
+        u_vm = eu.alloc(0x40)
+        u_lv = eu.alloc(0x100)
+        u_own = eu.alloc(0x80)
+        u_tev = eu.alloc(0x20)
+        u_tp_out = eu.alloc(0x280)
+        eu.write32(u_tp_out + 20, 0x74706C79)
+        ust["app"] = u_app
+        notify_log: list[tuple[int, int, int]] = []
+        timer_log: list[tuple] = []
+        live_ms: list[int | None] = [None]
+        timer_ptr_box = [0]
+        eu.write32(_a1g(0x10419D18), u_app)
+        eu.write32(_a1g(0x1041E7B4), u_ui)
+        eu.write32(u_app + 0x04, u_aud)
+        eu.write32(u_q + 0x00, u_app)
+        eu.write32(u_q + 0xA70, eu.alloc(0x40))
+        eu.write32(u_ui + 0x1C, u_q)
+        u_vt = _make_stub_rel_vtable(eu, {0x48: 0x17E00028})
+        eu.stubs[0x17E00028] = lambda m: notify_log.append((m.regs[0], m.regs[1], m.regs[2]))
+        eu.write32(u_ui + 0x00, u_vt)
+        eu.write32(u_vm + 0x24, u_lv)
+        eu.write16(u_lv + 0x1C, 0x61F5)
+        eu.write32(u_lv + 0xB0, 1)
+        eu.write32(u_lv + 0xAC, 4)
+        eu.stubs[_a1g(0x0006966C)] = lambda m: setattr_reg0(m, u_vm)
+        eu.stubs[_a1g(0x000623FC)] = lambda m: setattr_reg0(m, u_own)
+        eu.stubs[_a1g(0x00087184)] = lambda m: (timer_ptr_box.__setitem__(0, m.regs[1]), m.write32(m.regs[1] + 32, m.regs[0]))[1]
+        eu.stubs[_a1g(0x000C6DB4)] = lambda m: timer_log.append(("set", m.regs[0], m.regs[1]))
+        eu.stubs[_a1g(0x000CBA30)] = lambda m: timer_log.append(("start", m.regs[0]))
+        eu.stubs[_a1g(0x000CC7F4)] = lambda m: timer_log.append(("stop", m.regs[0]))
+        eu.stubs[_a1g(0x000A2540)] = lambda m: setattr_reg0(m, (u_tp_out + 20) if (m.read32(u_aud + 0x2768) == 1 and live_ms[0] is not None) else 0)
+        eu.stubs[_a1g(0x000D51C0)] = lambda m: (m.write32(m.regs[1], int(live_ms[0])), setattr_reg0(m, 0))[1]
+        eu.stubs[_a1g(0x000A235C)] = lambda m: setattr_reg0(m, 0)
+        eu.stubs[_a1g(0x0007C954)] = lambda m: setattr_reg0(m, 0)
+        eu.stubs[_a1g(0x0005B224)] = lambda m: setattr_reg0(m, m.regs[0] if (m.regs[1] == 0x1700 and m.regs[0] == u_lv) else 0)
+        eu.stubs[_a1g(0x00092018)] = lambda m: setattr_reg0(m, 0)
+        eu.stubs[_a1g(0x000C9FB0)] = lambda m: None
+        eu.stubs[_a1g(0x0008C2DC)] = lambda m: None
+        eu.stubs[_a1g(0x000A5804)] = lambda m: None
+        eu.stubs[_a1g(0x00069038)] = lambda m: setattr_reg0(m, 1)
+        suf_p = [0]
+        eu.stubs[_a1g(0x0006F6A0)] = lambda m: setattr_reg0(m, suf_p[0] if m.regs[1] == 0x61FE else 0)
+        m_pl = eu.alloc(0x100)
+        o_pl = eu.alloc(0x100)
+        p_arr = eu.alloc(16)
+        eu.write32(p_arr, m_pl)
+        eu.write32(u_q + 0xA7C, p_arr)
+        eu.write32(u_q + 0xA80, 1)
+        eu.write32(u_q + 0x50, m_pl)
+        eu.write32(u_q + 0x44, m_pl)
+        eu.write32(u_q + 0x48, o_pl)
+        eu.write32(u_aud + 0x2A4, m_pl)
+        eu.write32(u_aud + 0x2768, 1)
+        _make_pl_root(eu, m_pl, [])
+        _make_pl_root(eu, o_pl, [])
+        eu.write32(m_pl + 0x08, u_app)
+        eu.write32(o_pl + 0x08, u_app)
+        return eu, {
+            "st": ust, "app": u_app, "aud": u_aud, "q": u_q, "ui": u_ui,
+            "vm": u_vm, "lv": u_lv, "m_pl": m_pl, "o_pl": o_pl,
+            "notify": notify_log, "suf_p": suf_p, "out": eu.alloc(8),
+            "timer_log": timer_log, "live_ms": live_ms, "timer_ptr": timer_ptr_box,
+            "own": u_own, "tev": u_tev,
+        }
+
+    # UPN-OTG-1..3: live order append (seq + shuf), 1000 cap & OOM rollback, OTG self-reject
+    eu, us = _mk_un_1g()
+    t_list = []
+    for k in range(5):
+        tk = eu.alloc(0x100)
+        eu.write32(tk + 0x5C, 120000)
+        t_list.append(tk)
+    q_its = [eu.alloc(0x30) for _ in range(5)]
+    for idx, (it, tk) in enumerate(zip(q_its, t_list)):
+        eu.write32(it + 0x10, 400 + idx)
+        eu.write32(it + 0x20, tk)
+    _make_pl_root(eu, us["m_pl"], q_its)
+    eu.write32(us["aud"] + 0x2A8, q_its[1])
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = 0xFB000001; eu.run(pn_disp)
+    assert eu.regs[0] == 1 and eu.read8(us["app"] + 0xB46) == 1
+    assert [eu.read32(it + 0x20) for it in _pl_items(eu, us["o_pl"])] == t_list[1:]
+
+    # Shuffled queue live-order + 1000 cap + OOM rollback
+    eu, us = _mk_un_1g()
+    filler_t = eu.alloc(0x100)
+    otg_998 = [eu.alloc(0x30) for _ in range(998)]
+    for idx, it in enumerate(otg_998):
+        eu.write32(it + 0x10, 1000 + idx)
+        eu.write32(it + 0x20, filler_t)
+    _make_pl_root(eu, us["o_pl"], otg_998)
+    s_t = [eu.alloc(0x100) for _ in range(3)]
+    s_it = [eu.alloc(0x30) for _ in range(3)]
+    for idx, (it, tk) in enumerate(zip(s_it, s_t)):
+        eu.write32(it + 0x10, 500 + idx)
+        eu.write32(it + 0x20, tk)
+    _make_pl_root(eu, us["m_pl"], s_it)
+    eu.write8(us["m_pl"] + 0xE4, 0x03)
+    for it, key in zip(s_it, (2, 0, 1)):  # order: s_it[1](cur=0), s_it[2](1), s_it[0](2)
+        eu.write32(it + 0x24, key)
+    eu.write32(us["aud"] + 0x2A8, s_it[1])
+    # OTG count=998, rem=3 -> 1001 > 1000 -> fails atomically
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = 0xFB000001; eu.run(pn_disp)
+    assert eu.regs[0] == 0 and eu.read8(us["app"] + 0xB46) == 0
+    assert eu.read16(eu.read32(us["o_pl"] + 0x24) + 0x2E) == 998
+    # Advance cur to s_it[2] -> rem=2 -> 998+2 == 1000 in shuffled order [s_t[2], s_t[0]]
+    eu.write32(us["aud"] + 0x2A8, s_it[2])
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = 0xFB000001; eu.run(pn_disp)
+    assert eu.regs[0] == 1 and eu.read8(us["app"] + 0xB46) == 1
+    assert eu.read16(eu.read32(us["o_pl"] + 0x24) + 0x2E) == 1000
+    assert [eu.read32(it + 0x20) for it in _pl_items(eu, us["o_pl"])[-2:]] == [s_t[2], s_t[0]]
+
+    # Mid-loop OOM rollback + queue == otg self-reject
+    eu, us = _mk_un_1g()
+    t_oom = eu.alloc(0x100)
+    its_oom = [eu.alloc(0x30) for _ in range(3)]
+    for idx, it in enumerate(its_oom):
+        eu.write32(it + 0x10, 600 + idx); eu.write32(it + 0x20, t_oom)
+    _make_pl_root(eu, us["m_pl"], its_oom)
+    eu.write32(us["aud"] + 0x2A8, its_oom[0])
+    us["st"]["clone_fail_after"] = 1
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = 0xFB000001; eu.run(pn_disp)
+    assert eu.regs[0] == 0 and len(_pl_items(eu, us["o_pl"])) == 0 and len(us["st"]["removed"]) == 1 and eu.read8(us["app"] + 0xB46) == 0
+    us["st"]["clone_fail_after"] = None
+    eu.write32(us["q"] + 0x44, us["o_pl"]); eu.write32(us["aud"] + 0x2A4, us["o_pl"])
+    o_it0 = eu.alloc(0x30); eu.write32(o_it0 + 0x20, t_oom)
+    _make_pl_root(eu, us["o_pl"], [o_it0]); eu.write32(us["aud"] + 0x2A8, o_it0)
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = 0xFB000001; eu.run(pn_disp)
+    assert eu.regs[0] == 0
+
+    # UPN-DUR-1..3: start/stop, 1000m folding >2^32ms, 0x0CFA40 stock (unless lyrics enabled) + 1000ms UI timer + TrackPlay + ping-pong + UN_OP_LEAVE
+    if "lyrics_progress_tick_hook" not in syms:
+        assert _word(enhanced_osos, _a1g(0x000CFBD8)) == 0xE92D4038
+    eu, us = _mk_un_1g()
+    td1 = eu.alloc(0x100); eu.write32(td1 + 0x5C, 300000); eu.write32(td1 + 0x60, 60000); eu.write32(td1 + 0x64, 240000)
+    td2 = eu.alloc(0x100); eu.write32(td2 + 0x5C, 240000)
+    di = [eu.alloc(0x30), eu.alloc(0x30)]
+    eu.write32(di[0] + 0x10, 701); eu.write32(di[0] + 0x20, td1)
+    eu.write32(di[1] + 0x10, 702); eu.write32(di[1] + 0x20, td2)
+    _make_pl_root(eu, us["m_pl"], di)
+    eu.write32(us["aud"] + 0x2A8, di[0]); eu.write32(us["aud"] + 0x2778, 120000)
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = (-9) & 0xFFFFFFFF; eu.run(pn_disp); assert eu.regs[0] == 1
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = (-10) & 0xFFFFFFFF; eu.run(pn_disp); assert eu.regs[0] == 1
+    assert ("set", us["timer_ptr"][0], 1000) in us["timer_log"] and ("start", us["timer_ptr"][0]) in us["timer_log"]
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = 0x53747220; eu.regs[2] = 0x61FE; eu.regs[3] = us["out"]
+    eu.run(_a1g(0x00070FA8))
+    ptr_6m = eu.read32(us["out"])
+    assert eu.regs[0] == 1 and _read_cstr(eu, ptr_6m) == "2 left \u00b7 6m"
+
+    # 1000ms timer tick with live TrackPlay::get_elapsed_ms (stale audio+0x2778): 6m -> 5m -> <1m -> 0m + ping-pong ptr swap
+    def _tick_un_1g() -> int:
+        eu.write32(us["tev"] + 4, 0x74696D65); eu.write32(us["tev"] + 8, us["timer_ptr"][0])
+        eu.reset_regs(); eu.regs[0] = us["own"]; eu.regs[1] = us["tev"]; eu.run(syms["up_next_ui_event"])
+        return eu.regs[0]
+
+    us["notify"].clear(); us["timer_log"].clear()
+    eu.write32(us["aud"] + 0x2778, 0)
+    us["live_ms"][0] = 130000  # cur_rem=110s, +240s = 350s -> 5m
+    assert _tick_un_1g() == 1
+    assert us["notify"] == [(us["ui"], 0x53747220, 0x61FE)]
+    assert ("start", us["timer_ptr"][0]) in us["timer_log"]
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = 0x53747220; eu.regs[2] = 0x61FE; eu.regs[3] = us["out"]
+    eu.run(_a1g(0x00070FA8))
+    ptr_5m = eu.read32(us["out"])
+    assert ptr_5m != ptr_6m and abs(ptr_5m - ptr_6m) == 36 and _read_cstr(eu, ptr_5m) == "2 left \u00b7 5m"
+
+    us["notify"].clear(); us["live_ms"][0] = 150000  # rem=330s -> still 5m -> no notify
+    assert _tick_un_1g() == 1 and not us["notify"]
+
+    # Last song < 1m (elapsed=190s on td2? Switch cur to di[1] @ 190s -> rem=50s -> < 1m) + 0m (240s) + pause/resume + UN_OP_LEAVE
+    eu.write32(us["aud"] + 0x2A8, di[1]); us["live_ms"][0] = 190000
+    eu.write8(syms["g_up_next"] + 0x21, 0)
+    assert _tick_un_1g() == 1 and (us["ui"], 0x53747220, 0x61FE) in us["notify"]
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = 0x53747220; eu.regs[2] = 0x61FE; eu.regs[3] = us["out"]
+    eu.run(_a1g(0x00070FA8))
+    assert _read_cstr(eu, eu.read32(us["out"])) == "1 left \u00b7 < 1m"
+    us["notify"].clear(); us["live_ms"][0] = 240000
+    assert _tick_un_1g() == 1 and us["notify"] == [(us["ui"], 0x53747220, 0x61FE)]
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = 0x53747220; eu.regs[2] = 0x61FE; eu.regs[3] = us["out"]
+    eu.run(_a1g(0x00070FA8))
+    assert _read_cstr(eu, eu.read32(us["out"])) == "1 left \u00b7 0m"
+
+    eu.write32(us["aud"] + 0x2768, 2); eu.write32(us["aud"] + 0x2778, 240000); us["timer_log"].clear()
+    assert _tick_un_1g() == 1 and eu.read8(syms["g_up_next"] + 0x95) == 0 and not us["timer_log"]
+    eu.write32(us["aud"] + 0x2768, 1); us["timer_log"].clear()
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.run(syms["up_next_on_playback_active"])
+    assert ("start", us["timer_ptr"][0]) in us["timer_log"]
+    us["timer_log"].clear()
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = 0xFB000002; eu.run(pn_disp)
+    assert eu.regs[0] == 1 and ("stop", us["timer_ptr"][0]) in us["timer_log"] and eu.read8(syms["g_up_next"] + 0x23) == 0
+
+    # 1000-minute fold (>2^32 ms)
+    eu, us = _mk_un_1g()
+    t1000 = eu.alloc(0x100); eu.write32(t1000 + 0x5C, 60000000)
+    i100 = [eu.alloc(0x30) for _ in range(100)]
+    for idx, it in enumerate(i100):
+        eu.write32(it + 0x10, 800 + idx); eu.write32(it + 0x20, t1000)
+    _make_pl_root(eu, us["m_pl"], i100)
+    eu.write32(us["aud"] + 0x2A8, i100[0])
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = (-9) & 0xFFFFFFFF; eu.run(pn_disp); assert eu.regs[0] == 1
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = 0x53747220; eu.regs[2] = 0x61FE; eu.regs[3] = us["out"]
+    eu.run(_a1g(0x00070FA8))
+    assert eu.regs[0] == 1 and _read_cstr(eu, eu.read32(us["out"])) == "100 left \u00b7 1666h 40m"
+
+    # 9. Phase 29B skip_shuffle SKP-SHUF-1..5 on Mini 1G (0x0B0298..0x0B02D8, 0x0A49F4, 0x0A13BC)
+    em_s = _init_mini1g_emu(enhanced_osos)
+    # SKP-SHUF-1: mhit_import @ 0x0B0298..0x0B02D8 (0xA8 guard & truthy byte)
+    for hlen, f2, exp_bit1 in ((0x9C, 1, 0), (0xA7, 0xFF, 0), (0xA8, 0, 0), (0xA8, 1, 2), (0xF4, 2, 2), (0xF4, 0xFF, 2)):
+        em_s.reset_regs()
+        spb = em_s.alloc(0x600); r7s = em_s.alloc(0x100); trks_s = em_s.alloc(0x100)
+        em_s.write8(trks_s + 0xA6, 0x02)
+        em_s.write32(spb + 0x428, hlen)
+        em_s.write8(spb + 0x4C9, f2)
+        em_s.regs[4] = trks_s; em_s.regs[7] = r7s; em_s.regs[13] = spb
+        em_s.run(_a1g(0x000B05EC) - 0x40, stop_addrs={_a1g(0x000B05EC)})
+        assert (em_s.read8(trks_s + 0xA6) & 0x02) == exp_bit1
+
+    # SKP-SHUF-2..3: 0x0A49F4 FW_ITEM_ELIG & 0x0A13BC play_from_list initial pick
+    stock_el_1g = [1]
+    def _1g_a49f8(m: ARMv4TEmu) -> int:
+        sp = m.regs[13]; m.regs[4] = m.read32(sp); r = m.read32(sp + 4); m.regs[13] = sp + 8
+        m.regs[0] = stock_el_1g[0]
+        return r
+
+    fn_ret_1g = [0]
+    fn_calls_1g: list[tuple[int, int, int, int]] = []
+    em_s.stubs[_a1g(0x000A4D2C)] = _1g_a49f8
+    em_s.stubs[_a1g(0x000A2598)] = lambda m: (fn_calls_1g.append((m.regs[0], m.regs[1], m.regs[2], m.regs[3])), setattr_reg0(m, fn_ret_1g[0]))[1]
+    s_app = em_s.alloc(0xC00); s_aud = em_s.alloc(0x2B00); s_q = em_s.alloc(0xB00); s_pl = em_s.alloc(0x3B8)
+    s_tf = em_s.alloc(0x100); em_s.write8(s_tf + 0xA6, 0x02)
+    s_tn = em_s.alloc(0x100)
+    s_if = em_s.alloc(0x30); em_s.write32(s_if, s_pl); em_s.write32(s_if + 0x10, 91); em_s.write32(s_if + 0x20, s_tf)
+    s_io = em_s.alloc(0x30); em_s.write32(s_io, s_pl); em_s.write32(s_io + 0x10, 92); em_s.write32(s_io + 0x20, s_tf); em_s.write8(s_io + 0x1D, 0x80)
+    s_in = em_s.alloc(0x30); em_s.write32(s_in, s_pl); em_s.write32(s_in + 0x10, 93); em_s.write32(s_in + 0x20, s_tn)
+    s_c2 = em_s.alloc(0x30)
+    em_s.write32(s_app + 0x04, s_aud); em_s.write32(s_q, s_app); em_s.write32(s_pl + 0x08, s_app); em_s.write8(s_pl + 0xE4, 0x03)
+
+    for it_t, exp_r in ((s_if, 0), (s_in, 1), (s_io, 1)):
+        em_s.reset_regs(); em_s.regs[0] = it_t; em_s.run(_a1g(0x000A4D28))
+        assert em_s.regs[0] == exp_r
+    em_s.write8(s_app + 0x92, 1)  # Shuffle: Albums -> eligible
+    em_s.reset_regs(); em_s.regs[0] = s_if; em_s.run(_a1g(0x000A4D28)); assert em_s.regs[0] == 1
+    em_s.write8(s_app + 0x92, 0)
+
+    def _pick_1g(cand: int) -> int:
+        em_s.reset_regs(); sp = em_s.regs[13] - 16; em_s.regs[13] = sp; em_s.write32(sp + 8, s_pl)
+        em_s.regs[0] = cand; em_s.regs[4] = s_q
+        assert em_s.run(_a1g(0x000A16F0), stop_addrs={_a1g(0x000A16F4)}) == _a1g(0x000A16F4)
+        return em_s.regs[5]
+
+    fn_calls_1g.clear(); fn_ret_1g[0] = s_c2
+    assert _pick_1g(s_if) == s_c2 and em_s.Z == 0 and fn_calls_1g == [(s_aud, s_pl, 91, 0)]
+    fn_calls_1g.clear(); fn_ret_1g[0] = 0
+    assert _pick_1g(s_if) == s_if and em_s.Z == 0  # 100% flagged fallback
+
+    # SKP-SHUF-4..5 on Mini 1G: Play Next bit-7, detach preserve, up_next OTG & remaining-dur exclusion
+    eu, us = _mk_un_1g()
+    t_c = eu.alloc(0x100); eu.write32(t_c + 0x5C, 120000)
+    t_s = eu.alloc(0x100); eu.write32(t_s + 0x5C, 600000); eu.write8(t_s + 0xA6, 0x02)
+    t_k = eu.alloc(0x100); eu.write32(t_k + 0x5C, 180000)
+    mi = [eu.alloc(0x30) for _ in range(3)]
+    for idx, (it, tk) in enumerate(zip(mi, (t_c, t_s, t_k))):
+        eu.write32(it + 0x10, 900 + idx); eu.write32(it + 0x20, tk)
+    _make_pl_root(eu, us["m_pl"], mi)
+    live_pl = eu.alloc(0x100); _make_pl_root(eu, live_pl, [])
+    eu.write32(live_pl + 0x08, us["app"])
+    li = [eu.alloc(0x30) for _ in range(3)]
+    for idx, (it, tk) in enumerate(zip(li, (t_c, t_s, t_k))):
+        eu.write32(it + 0x10, 910 + idx); eu.write32(it + 0x20, tk)
+    _make_pl_root(eu, live_pl, li)
+    eu.write32(us["q"] + 0x44, live_pl); eu.write32(us["aud"] + 0x2A4, live_pl); eu.write32(us["aud"] + 0x2A8, li[0])
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = (-16 - (1 << 2)) & 0xFFFFFFFF; eu.run(pn_disp)
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = (-2) & 0xFFFFFFFF; eu.run(pn_disp)
+    assert eu.regs[0] == 1
+    l_after = _pl_items(eu, live_pl)
+    assert (eu.read8(l_after[1] + 0x1D) & 0x80) != 0 and (eu.read8(l_after[2] + 0x1D) & 0x80) == 0
+    new_cur_1g = eu.alloc(4)
+    eu.reset_regs(); eu.regs[0] = us["q"]; eu.regs[1] = us["aud"]; eu.regs[2] = live_pl; eu.regs[3] = l_after[0]
+    sp = eu.regs[13] - 4; eu.regs[13] = sp; eu.write32(sp, new_cur_1g)
+    eu.run(syms["play_next_detach_otg_queue"])
+    eu.regs[13] += 4
+    det_1g = eu.regs[0]
+    eu.write32(det_1g + 0x08, us["app"])
+    di_1g = _pl_items(eu, det_1g)
+    for idx, it in enumerate(di_1g):
+        eu.write32(it + 0x24, idx)
+    eu.write8(det_1g + 0xE4, 0x03)
+    assert (eu.read8(di_1g[1] + 0x1D) & 0x80) != 0 and (eu.read8(di_1g[2] + 0x1D) & 0x80) == 0
+    eu.write32(us["q"] + 0x44, det_1g); eu.write32(us["aud"] + 0x2A4, det_1g); eu.write32(us["aud"] + 0x2A8, di_1g[0])
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = (-9) & 0xFFFFFFFF; eu.run(pn_disp); assert eu.regs[0] == 1
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = 0x53747220; eu.regs[2] = 0x61FE; eu.regs[3] = us["out"]
+    eu.run(_a1g(0x00070FA8))
+    assert eu.regs[0] == 1 and _read_cstr(eu, eu.read32(us["out"])) == "3 left \u00b7 15m"
+    eu.reset_regs(); eu.regs[0] = us["ui"]; eu.regs[1] = 0xFB000001; eu.run(pn_disp); assert eu.regs[0] == 1
+    assert [eu.read32(it + 0x20) for it in _pl_items(eu, us["o_pl"])] == [t_c, t_s, t_k]
+
     return True, [
         "PASS [Suite M3-4]: play_next (Play Next/Last, album splice, playlist self-alias detach), "
-        "up_next (VMax/0x61F6/0x61F7/Move Next/Remove/Refresh), browse_backstack (push/detour/restore/clear), "
-        "artist_chrono (Year+/Year-/Title), artists_comp, quick_scroll (letters_wheel/album_index_accept), "
-        "and disc_headings (6 rows, header skip, Disc 1/Disc 2 render) verified on Mini 1G."
+        "up_next (VMax/0x61F6/0x61F7/0x61FE/Move Next/Remove/Refresh/Save-to-OTG/Remaining-Dur/0x0CFA40), "
+        "skip_shuffle (0x0B02D4/0x0A49F4/0x0A13BC/Play-Next bit-7), browse_backstack, "
+        "artist_chrono, artists_comp, quick_scroll, and disc_headings verified on Mini 1G."
     ]
 
 
@@ -2167,11 +2997,97 @@ def suite_m3_5_spoken_display_sleep_clock_perf_scrobble(
     em.reset_regs(); em.regs[0] = audio; em.regs[1] = 0; em.run(syms["smart_scrobble_on_seek"])
     assert em.read8(syms["g_smart_scrobble"] + 0x14) == 0
 
+    # 10. stopwatch (SW-1 & SW-2 on Mini 1G PP5020: USEC_TIMER, 75-min wrap, 64-lap cap, wheel clamp, Hold-Reset)
+    em_sw = _init_mini1g_emu(enhanced_osos)
+    g_sw = syms["g_sw"]
+    g_sw_timer = g_sw + 15 * 4 + 64 * 4
+    for off in range(0, 356, 4):
+        em_sw.write32(g_sw + off, 0)
+    sw_owner = em_sw.alloc(0x80)
+    sw_other = em_sw.alloc(0x40)
+    sw_wheel_ev = em_sw.alloc(0x40)
+    sw_fmt_buf = em_sw.alloc(32)
+    em_sw.write32(sw_wheel_ev + 0, 2)
+    main_1g_s5 = _pixo_main_directory(enhanced_osos, b141.TARGETS["mini1g"])
+    m25eb_o5, m25eb_s5 = main_1g_s5["Menu"][0x25EB]
+    m25eb_r5 = b141.pixo_records(enhanced_osos[m25eb_o5 : m25eb_o5 + m25eb_s5])
+    sw_open_1g = (_word(m25eb_r5[7], 12) - 2) // 4
+    sw_cmd_screen_1g = (sw_open_1g + 1) * 4 + 2
+    sw_cmd_leave_1g = (sw_open_1g + 2) * 4 + 2
+    sw_cmd_select_1g = (sw_open_1g + 3) * 4 + 2
+    sw_cmd_play_1g = (sw_open_1g + 4) * 4 + 2
+    sw_cmd_hold_reset_1g = (sw_open_1g + 6) * 4 + 2
+    sw_cmd_wheel_1g = (sw_open_1g + 7) * 4 + 2
+    sw_st = {"ms": 500, "starts": 0, "stops": 0, "clicks": 0}
+    # FW_UI_CLICKER_TICK on 1G (0x06019C -> 0x05FE50): native Settings-honoring piezo clicker, counted at entry
+    em_sw.stubs[_a1g(0x0006019C)] = lambda m: sw_st.__setitem__("clicks", sw_st["clicks"] + 1)
+    em_sw.stubs[_a1g(0x00069604)] = lambda m: setattr_reg0(m, sw_st["ms"])
+    em_sw.stubs[_a1g(0x000623FC)] = lambda m: setattr_reg0(m, sw_owner)
+    em_sw.stubs[_a1g(0x000397C8)] = lambda m: None
+    em_sw.stubs[_a1g(0x00087184)] = lambda m: (m.write32(m.regs[1] + 32, m.regs[0]), None)[1]
+    em_sw.stubs[_a1g(0x000C6DB4)] = lambda m: None
+    em_sw.stubs[_a1g(0x000CBA30)] = lambda m: sw_st.__setitem__("starts", sw_st["starts"] + 1)
+    em_sw.stubs[_a1g(0x000CC7F4)] = lambda m: sw_st.__setitem__("stops", sw_st["stops"] + 1)
+    em_sw.stubs[syms["pomo_dispatch"]] = lambda m: setattr_reg0(m, 1)
+
+    def _sw_disp(cmd: int, ev: int) -> int:
+        em_sw.reset_regs(); em_sw.regs[0] = cmd; em_sw.regs[1] = ev; em_sw.run(syms["stopwatch_dispatch"])
+        return em_sw.regs[0]
+
+    em_sw.write32(0x60005010, 1_000_000)
+    assert _sw_disp(sw_cmd_screen_1g, sw_other) == 1 and em_sw.read32(g_sw + 4) == 1 and sw_st["starts"] == 0
+    assert _sw_disp(sw_cmd_select_1g, sw_other) == 1 and em_sw.read32(g_sw + 0) == 1 and sw_st["starts"] == 1
+    assert _sw_disp(sw_cmd_leave_1g, sw_other) == 1 and em_sw.read32(g_sw + 4) == 0 and sw_st["stops"] >= 1
+    em_sw.write32(g_sw + 24, 124)
+    sw_st["ms"] += 4_500_000
+    em_sw.write32(0x60005010, (1_000_000 + 4_500_000 * 1000) & 0xFFFFFFFF)
+    assert _sw_disp(sw_cmd_screen_1g, sw_other) == 1 and em_sw.read32(g_sw + 24) == 450124
+    em_sw.reset_regs(); em_sw.regs[0] = 450124; em_sw.regs[1] = sw_fmt_buf; em_sw.run(syms["stopwatch_format_cs"])
+    assert _read_cstr(em_sw, sw_fmt_buf) == "1:15:01.24"
+
+    # SW-2 on 1G: 65th lap capped safely & wheel scroll clamping + Hold-Reset latch
+    for off in range(0, 356, 4):
+        em_sw.write32(g_sw + off, 0)
+    cur_ms_1g, cur_us_1g = 2000, 0
+    sw_st["ms"] = cur_ms_1g
+    em_sw.write32(0x60005010, cur_us_1g)
+    assert _sw_disp(sw_cmd_screen_1g, sw_other) == 1 and _sw_disp(sw_cmd_select_1g, sw_other) == 1
+    for idx_1g in range(65):
+        if idx_1g == 64:
+            em_sw.write32(g_sw_timer, 0x13572468)
+        dcs_1g = 100 + idx_1g * 5
+        cur_ms_1g += dcs_1g * 10
+        cur_us_1g = (cur_us_1g + dcs_1g * 10_000) & 0xFFFFFFFF
+        sw_st["ms"] = cur_ms_1g
+        em_sw.write32(0x60005010, cur_us_1g)
+        assert _sw_disp(sw_cmd_select_1g, sw_other) == 1
+    assert em_sw.read32(g_sw + 40) == 64 and em_sw.read32(g_sw + 44) == 16480 and em_sw.read32(g_sw_timer) == 0x13572468
+    em_sw.write32(sw_wheel_ev + 20, 100)
+    assert _sw_disp(sw_cmd_wheel_1g, sw_wheel_ev) == 1 and em_sw.read32(g_sw + 56) == 65
+    em_sw.write32(sw_wheel_ev + 20, (-100) & 0xFFFFFFFF)
+    assert _sw_disp(sw_cmd_wheel_1g, sw_wheel_ev) == 1 and em_sw.read32(g_sw + 56) == 0
+    assert sw_st["clicks"] == 2
+
+    # SW-2 lap-scroll clicker on 1G: 1 native click per effective row step, 0 at the 0 / max_scroll (65) stops
+    def _sw_wheel_1g(step: int) -> tuple[int, int]:
+        c0 = sw_st["clicks"]
+        em_sw.write32(sw_wheel_ev + 20, step & 0xFFFFFFFF)
+        assert _sw_disp(sw_cmd_wheel_1g, sw_wheel_ev) == 1
+        return em_sw.read32(g_sw + 56), sw_st["clicks"] - c0
+    assert _sw_wheel_1g(-1) == (0, 0)
+    assert [_sw_wheel_1g(+1) for _ in range(3)] == [(1, 1), (2, 1), (3, 1)]
+    assert [_sw_wheel_1g(-1) for _ in range(4)] == [(2, 1), (1, 1), (0, 1), (0, 0)]
+    assert _sw_wheel_1g(+100) == (65, 1) and _sw_wheel_1g(+1) == (65, 0) and _sw_wheel_1g(+4) == (65, 0)
+    assert _sw_wheel_1g(-1) == (64, 1) and _sw_wheel_1g(-100) == (0, 1)
+    assert _sw_disp(sw_cmd_play_1g, sw_other) == 1 and _sw_disp(sw_cmd_hold_reset_1g, sw_other) == 1
+    assert _sw_disp(sw_cmd_select_1g, sw_other) == 1 and em_sw.read32(g_sw + 0) == 0
+
     return True, [
         "PASS [Suite M3-5]: media_filter, skip_guard (-15s/+30s & fallbacks), media_restart, np_spoken_meta "
         "(Podcast date + Ch. 2 of 4 in 3L/2L), display_opts (3L<->2L, 0x0DC274 reload, 5 scroll speeds + Slow step=4), "
-        "sleep_eot, clock_pomodoro (lcd/alarm/pomo/timer_recovery), perf_fixes ('1.4.1 Plus' & globals), "
-        "and smart_scrobble (90s/180s, 240s cap, skip/podcast suppress, seek restart) verified on board_id==4."
+        "sleep_eot, clock_pomodoro (lcd/alarm/pomo/timer_recovery), stopwatch (SW-1/SW-2 USEC_TIMER, 75m wrap, 64 laps, lap-scroll native clicker 1/step & 0 at stops), "
+        "perf_fixes ('1.4.1 Plus' & globals), smart_scrobble (90s/180s, 240s cap, skip/podcast suppress, seek restart) "
+        "verified on board_id==4."
     ]
 
 
@@ -2326,10 +3242,67 @@ def suite_m3_6_containers_slices_and_ipepatch(
                 ("queue", ["np_actions", "play_next", "up_next", "gapless"]),
                 ("spoken", ["media_filter", "np_spoken_meta", "i18n"]),
                 ("clock", ["lcd_serialization", "timer_recovery", "alarm_light", "alarm_pattern", "pomodoro", "clock_shortcuts"]),
+                ("skip_only", ["skip_shuffle"]),
+                ("skip_mf", ["media_filter", "skip_shuffle"]),
+                ("stopwatch_solo", ["stopwatch"]),
+                ("screen_lock_solo", ["screen_lock"]),
+                ("stopwatch_screen_lock", ["stopwatch", "screen_lock"]),
+                ("lyrics_solo", ["lyrics"]),
+                ("lyrics_screen_lock", ["lyrics", "screen_lock"]),
+                ("search_solo", ["search"]),
+                ("search_screen_lock", ["search", "screen_lock"]),
+                ("settings_submenus_solo", ["settings_submenus"]),
             )
             for tag, feats in slices:
                 elf_s, osos_s, man_s = _build_temp_mini1g(tmp_dir, tag, feats)
-                _audit_mini1g_elf_and_osos(elf_s, osos_s, man_s, None, f"slice:{tag}")
+                if tag == "settings_submenus_solo":
+                    assert not elf_s.exists(), "settings_submenus_solo must emit no ELF"
+                    assert int(man_s["sections"]["text"]) == 0
+                    assert int(man_s["sections"]["rodata"]) == 0
+                    assert int(man_s["sections"]["bss"]) == 0
+                    assert int(man_s["sections"]["elf_bytes"]) == 0
+                    assert int(man_s["sections"]["resource_tail"]) == 56972
+                    sm_s_ok, sm_s_det = verify_settings_submenus_rom_strict(
+                        osos_s, elf_s, feats, target_name="mini1g", manifest=man_s
+                    )
+                    assert sm_s_ok, f"settings_submenus_solo SM-ROM failed: {sm_s_det}"
+                    slice_count += 1
+                    continue
+                exp_slice_bss = (
+                    356 if tag == "stopwatch_solo" else
+                    88 if tag == "screen_lock_solo" else
+                    444 if tag == "stopwatch_screen_lock" else
+                    7568 if tag == "lyrics_solo" else
+                    7656 if tag == "lyrics_screen_lock" else
+                    976 if tag == "search_solo" else
+                    1064 if tag == "search_screen_lock" else None
+                )
+                _audit_mini1g_elf_and_osos(
+                    elf_s,
+                    osos_s,
+                    man_s,
+                    exp_slice_bss,
+                    f"slice:{tag}",
+                )
+                if tag == "stopwatch_solo":
+                    assert int(man_s["sections"]["resource_tail"]) == 57876
+                elif tag == "screen_lock_solo":
+                    assert int(man_s["sections"]["resource_tail"]) > 0
+                    assert int(man_s["sections"]["rodata"]) < 512
+                elif tag == "lyrics_solo":
+                    assert int(man_s["sections"]["resource_tail"]) > 0
+                    assert int(man_s["sections"]["rodata"]) < 1024
+                    ly_s_ok, ly_s_det = verify_lyrics_rom_strict(
+                        osos_s, elf_s, feats, target_name="mini1g", manifest=man_s
+                    )
+                    assert ly_s_ok, f"lyrics_solo LY-ROM failed: {ly_s_det}"
+                elif tag == "search_solo":
+                    assert int(man_s["sections"]["resource_tail"]) == 58864
+                    assert int(man_s["sections"]["rodata"]) <= 512
+                    sr_s_ok, sr_s_det = verify_search_rom_strict(
+                        osos_s, elf_s, feats, target_name="mini1g", manifest=man_s
+                    )
+                    assert sr_s_ok, f"search_solo SR-ROM failed: {sr_s_det}"
                 slice_count += 1
 
         # 3. /tmp .ipepatch Zero-ROM-Leak Dry-Run
@@ -2428,7 +3401,7 @@ def run_verification(
     # Full 10-module Settings chain + M3-4 + M3-5 runtime emulation require the full feature graph
     m3_3_req = {
         "album_view", "menu_scroll", "bt_accessory", "iem_audio", "artist_chrono",
-        "hw_tone", "jack_resume", "header_battery", "skip_guard", "media_actions", "alarm_light",
+        "hw_tone", "jack_resume", "header_battery", "skip_guard", "media_actions", "alarm_light", "stopwatch",
     }
     if m3_3_req <= feat_set:
         ok, det = suite_m3_3_settings_prefs_chain(enhanced_osos, syms)
@@ -2439,7 +3412,7 @@ def run_verification(
 
     m3_4_req = {
         "play_next", "queue_actions", "browse_actions", "playlist_actions",
-        "up_next", "browse_backstack", "artist_chrono", "artists_comp",
+        "up_next", "skip_shuffle", "browse_backstack", "artist_chrono", "artists_comp",
         "letters_scroll", "scroll_hotpaths", "disc_headings", "media_filter",
     }
     if m3_4_req <= feat_set:
@@ -2453,7 +3426,7 @@ def run_verification(
         "media_filter", "skip_guard", "media_restart", "np_spoken_meta",
         "album_view", "menu_scroll", "sleep_eot", "gapless",
         "lcd_serialization", "timer_recovery", "alarm_light", "alarm_pattern",
-        "pomodoro", "clock_shortcuts", "perf_fixes", "smart_scrobble",
+        "pomodoro", "clock_shortcuts", "perf_fixes", "smart_scrobble", "stopwatch",
     }
     if m3_5_req <= feat_set:
         ok, det = suite_m3_5_spoken_display_sleep_clock_perf_scrobble(enhanced_osos, syms)
@@ -2461,6 +3434,69 @@ def run_verification(
         details.extend(det)
     else:
         details.append("SKIP [Suite M3-5]: Partial feature slice omits full M3-5 spoken/clock/scrobble set.")
+
+    if ('stopwatch' in feat_set):
+        ok, det = verify_unstubbed_sw_rom(
+            enhanced_osos, elf_path, list(manifest["features"]), target_name="mini1g", manifest=manifest
+        )
+        all_ok = all_ok and ok
+        details.extend(det)
+    else:
+        details.append("SKIP [SW-ROM]: Partial feature slice omits stopwatch.")
+
+    if feat_set & {"up_next", "skip_shuffle"}:
+        ok, det = verify_unstubbed_phase32d_rom(
+            enhanced_osos, elf_path, list(manifest["features"]), target_name="mini1g"
+        )
+        all_ok = all_ok and ok
+        details.extend(det)
+    else:
+        details.append("SKIP [Phase 32D ROM]: Partial feature slice omits up_next/skip_shuffle.")
+
+    if "screen_lock" in feat_set:
+        ok, det = verify_screen_lock_rom_strict(
+            enhanced_osos, elf_path, list(manifest["features"]), target_name="mini1g", manifest=manifest
+        )
+        all_ok = all_ok and ok
+        details.extend(det)
+    else:
+        details.append("SKIP [SL-ROM]: Partial feature slice omits screen_lock.")
+
+    if "lyrics" in feat_set:
+        ok, det = verify_lyrics_rom_strict(
+            enhanced_osos, elf_path, list(manifest["features"]), target_name="mini1g", manifest=manifest
+        )
+        all_ok = all_ok and ok
+        details.extend(det)
+    else:
+        details.append("SKIP [LY-ROM]: Partial feature slice omits lyrics.")
+
+    if "search" in feat_set:
+        ok, det = verify_search_rom_strict(
+            enhanced_osos, elf_path, list(manifest["features"]), target_name="mini1g", manifest=manifest
+        )
+        all_ok = all_ok and ok
+        details.extend(det)
+    else:
+        details.append("SKIP [SR-ROM]: Partial feature slice omits search.")
+
+    if "settings_submenus" in feat_set:
+        ok, det = verify_settings_submenus_rom_strict(
+            enhanced_osos, elf_path, list(manifest["features"]), target_name="mini1g", manifest=manifest
+        )
+        all_ok = all_ok and ok
+        details.extend(det)
+    else:
+        details.append("SKIP [SM-ROM]: Partial feature slice omits settings_submenus.")
+
+    if "i18n" in feat_set:
+        ok, det = verify_portuguese_locale_rom_strict(
+            enhanced_osos, elf_path, list(manifest["features"]), target_name="mini1g", manifest=manifest
+        )
+        all_ok = all_ok and ok
+        details.extend(det)
+    else:
+        details.append("SKIP [PT-ROM]: Partial feature slice omits i18n.")
 
     ok, det = suite_m3_6_containers_slices_and_ipepatch(
         enhanced_osos, manifest, run_modular_slices=full_40

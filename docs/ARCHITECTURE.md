@@ -36,59 +36,59 @@ Technical reference for firmware developers and porters. End-user behavior is in
 | raw `osos` | `--osos-output` | for `ipodpatcher -wb` |
 
 - **Directory:** Apple `version 3` firmware directory at partition offset `0x4000`, volume-space prefix `+0x200` (`dir_base 0x4200`, `vol_base 0x200`). `osos` is slot 0 (`devOffset 0x4400`, file offset `0x4600`); `aupd` (`dpua`) slot 1. Never treat the 32 MiB image as flat code at `0x0`.
-- **Repack pipeline:** `normalize_to_stock_osos` (derive the canonical stock `osos`, including undoing an Album View–patched input) → compose resources/payload → extend `osos` → remove `hibe` hole-free (WinPod) → shift `dpua`/`osbk` by collision-driven `0x200`-aligned amounts (`dpua` shift `+212,480` B / `+0x33E00` in the canonical build, new `devOffset 0x377200`, `fileOffset 0x377400`) → recompute `osos` 32-bit additive checksum (`0x12BACAC6`) in the directory.
+- **Repack pipeline:** `normalize_to_stock_osos` (derive the canonical stock `osos`, including undoing an Album View–patched input) → compose resources/payload → extend `osos` → remove `hibe` hole-free (WinPod) → shift `dpua`/`osbk` by collision-driven `0x200`-aligned amounts (`dpua` shift `+289,280` B / `+0x46A00` in the canonical build, new `devOffset 0x389E00`, `fileOffset 0x38A000`) → recompute `osos` 32-bit additive checksum (`0x13284C8E` on Mini 2G, `0x13286D8A` on Mini 1G) in the directory.
 - **`dpua`:** stored RC4-encrypted behind a 512-byte Apple `v3` pre-header; it is moved byte-for-byte (checksum `0x0C13D674` preserved) and the verifier decrypts it to check the ARM vector table. `0x3433FC` is preserved.
 - Negative cases rejected: corrupt `osos`/`dpua` checksum, fixed-partition overflow.
 
 ### 2.1 Redistributable `.ipepatch` & stand-alone repacker
 
-`dist/pixo141plus-v1.2.0-mini2g.ipepatch` and `dist/pixo141plus-v1.2.0-mini1g.ipepatch` (built by `scripts/make_ipepatch.py`, applied by the stdlib-only `scripts/apply_patch.py`, verified by `scripts/verify_ipepatch.py`) rebuild the final `osos` from the user's own firmware as an op stream: `["c", src, len]` copies from the user's input and `["d", off, len]` takes literal bytes from our `lzma` payload (hook/edit records and the `TEXT_BASE..TAIL_END` code/resource tail, including all 4 relocated locale `Str ` tables). The 32 Album View byte positions are always literal, so stock `1.4.1` and Album-View pre-patched inputs normalize to a bit-identical `osos`. Stock Apple bytes are never stored (cross-ROM audit: `0` spans `>= 64` B of either 2G `stock[0:0x33EC3C]` or 1G `stock[0:0x33ECE4]` in either payload). `apply_patch.py` embeds the same `!ATA` repack logic as the builder for both `mini2g` (`0x33EC40`) and `mini1g` (`0x33ECE8`), auto-detects generation when given `auto`/both patches, and fails closed with an explicit generation-mismatch error naming the right `.ipepatch` when a single wrong `.ipepatch` is passed manually.
+`dist/pixo141plus-v1.3.0-mini2g.ipepatch` and `dist/pixo141plus-v1.3.0-mini1g.ipepatch` (built by `scripts/make_ipepatch.py`, applied by the stdlib-only `scripts/apply_patch.py`, verified by `scripts/verify_ipepatch.py`) rebuild the final `osos` from the user's own firmware as an op stream: `["c", src, len]` copies from the user's input and `["d", off, len]` takes literal bytes from our `lzma` payload (hook/edit records and the `TEXT_BASE..TAIL_END` code/resource tail, including all 5 relocated locale `Str ` tables — with `fiFI` swapped in-place to `Português`). The 32 Album View byte positions are always literal, so stock `1.4.1` and Album-View pre-patched inputs normalize to a bit-identical `osos`. Stock Apple bytes are never stored (cross-ROM audit: `0` spans `>= 64` B of either 2G `stock[0:0x33EC3C]` or 1G `stock[0:0x33ECE4]` in either payload). `apply_patch.py` embeds the same `!ATA` repack logic as the builder for both `mini2g` (`0x33EC40`) and `mini1g` (`0x33ECE8`), auto-detects generation when given `auto`/both patches, and fails closed with an explicit generation-mismatch error naming the right `.ipepatch` when a single wrong `.ipepatch` is passed manually.
 
 ### 2.2 Distribution channels (all share `scripts/apply_patch.py`)
 
 | Channel | Source | Notes |
 |---|---|---|
-| Browser patcher | `web/index.html` + `web/glue.py` | Pyodide (CPython in WASM, `lzma` package) bundles both `v1.2.0` `.ipepatch` files and runs `apply_patch.py` unchanged; auto-detects 1G vs 2G locally in the browser. Served by GitHub Pages from `main` at `/web/`. |
+| Browser patcher | `web/index.html` + `web/glue.py` | Pyodide (CPython in WASM, `lzma` package) bundles both `v1.3.0` `.ipepatch` files and runs `apply_patch.py` unchanged; auto-detects 1G vs 2G locally in the browser. Served by GitHub Pages from `main` at `/web/`. |
 | One-click app | `scripts/pixo_patcher.py` | File dialogs, drag-and-drop or `INPUT [OUTPUT]`; auto-detects 1G vs 2G (unless `--patch` is given); writes a new file, never overwrites. |
-| Flasher app | `scripts/pixo_flasher.py` | Wraps Rockbox `ipodpatcher` (`-r`/`-w`, not bundled): backup → auto-detect 1G/2G & verify stock → patch → type `YES` → write → read-back compare; `--restore BACKUP.bin`; `--self-test` verifies both `mini2g` (`f176b100…`) and `mini1g` (`2b2f443f…`) patches load. Tested against a simulated `ipodpatcher`; not yet exercised on real hardware. |
-| CI executables | `.github/workflows/release-binaries.yml` | PyInstaller `--onefile` for linux-x64, windows-x64, macos; both `v1.2.0` `.ipepatch` files are bundled with `--add-data`. Runs on `v*` tag push, release publish, or `workflow_dispatch`, attaching both `.ipepatch` files, `apply_patch.py`, and all 6 binaries. Binaries are not code-signed. |
+| Flasher app | `scripts/pixo_flasher.py` | Wraps Rockbox `ipodpatcher` (`-r`/`-w`, not bundled): backup → auto-detect 1G/2G & verify stock → patch → type `YES` → write → read-back compare; `--restore BACKUP.bin`; `--self-test` verifies both `mini2g` (`28cc0f81…`) and `mini1g` (`cd967602…`) patches load. Tested against a simulated `ipodpatcher`; not yet exercised on real hardware. |
+| CI executables | `.github/workflows/release-binaries.yml` | PyInstaller `--onefile` for linux-x64, windows-x64, macos; both `v1.3.0` `.ipepatch` files are bundled with `--add-data`. Runs on `v*` tag push, release publish, or `workflow_dispatch`, attaching both `.ipepatch` files, `apply_patch.py`, and all 6 binaries. Binaries are not code-signed. |
 
 **Official `.ipsw` inputs.**
-- **Mini 2G:** Apple's `iPod_7.1.4.1.ipsw` (SHA-256 `8811a6c77cd478c1051c1a3de0aef26b2f341abdd76ae040a046c49d6a949ae9`) contains `manifest.plist` and `Firmware-7.2.6.1` (`compact_ata`, `4,508,672` B), patching to `4,721,152` B (`+0x33E00`, `osos` `f176b100…698c2d`; hardware-confirmed via iTunes/Finder Update/Restore).
-- **Mini 1G (`[Experimental]`):** Apple's `iPod_3.1.4.1.ipsw` (`2fe8d980…5abc2`, `Firmware-3.2.6.1`) and HP's `iPod_6.1.4.1.ipsw` (`1db1cd67…ca25b`, `Firmware-6.2.6.1`) carry bit-identical `4,508,672` B `!ATA` firmware payloads (`6e092b42…`), differing only in `manifest.plist` (`UpdaterFamilyID` `3` vs `6`). Both patch to `4,721,152` B (`8becfcf3…93e995`, `osos` `2b2f443f…3fb055d`) while preserving the original inner filename and `manifest.plist`.
+- **Mini 2G:** Apple's `iPod_7.1.4.1.ipsw` (SHA-256 `8811a6c77cd478c1051c1a3de0aef26b2f341abdd76ae040a046c49d6a949ae9`) contains `manifest.plist` and `Firmware-7.2.6.1` (`compact_ata`, `4,508,672` B), patching to `4,797,952` B (`+0x46A00`, `osos` `28cc0f81…5f8ee0c`; hardware-tested via iTunes/Finder Update/Restore).
+- **Mini 1G (`[Experimental]`):** Apple's `iPod_3.1.4.1.ipsw` (`2fe8d980…5abc2`, `Firmware-3.2.6.1`) and HP's `iPod_6.1.4.1.ipsw` (`1db1cd67…ca25b`, `Firmware-6.2.6.1`) carry bit-identical `4,508,672` B `!ATA` firmware payloads (`6e092b42…`), differing only in `manifest.plist` (`UpdaterFamilyID` `3` vs `6`). Both patch to `4,797,952` B (`c87e720b…4836912`, `osos` `cd967602…ba5db291`) while preserving the original inner filename and `manifest.plist`.
 
 ## 3. OSOS Memory Map, Linker Contract & Payload Layout
 
-Canonical 40-feature `v1.2.0` builds (`build/build_manifest.json` & `build/mini1g/build_manifest.json`):
+Canonical 46-feature `v1.3.0` builds (`build/build_manifest.json` & `build/mini1g/build_manifest.json`):
 
 | Item | Mini 2G (`mini2g`, `hw_ver == 7`) | Mini 1G (`mini1g`, `hw_ver == 4`) |
 |---|---|---|
 | SoC / IRAM | `PP5022`, `128 KiB` (`0x40000000..0x40020000`) | `PP5020`, `96 KiB` (`0x40000000..0x40018000`) |
 | Stock `osos` length | `3,402,816` B (`0x33EC40`) | `3,402,984` B (`0x33ECE8`) |
-| New `osos` length (`limit 0x390000`) | `3,615,164` B (`0x3729BC`, `csum 0x12BACAC6`) | `3,615,296` B (`0x372A40`, `csum 0x12BB22A0`) |
-| `.text` / `.rodata` / `.data` | `88,040` B at `0x0033EC3C` / `7,472` B / `0` B | `88,004` B at `0x0033ECE4` / `7,472` B / `0` B |
-| `.bss` (`BSS_BASE`) | `24,824` B at `0x1452E670..0x14534768` | `24,824` B at `0x1452E6A8..0x145347A0` |
-| Relocated `weiV` resource tail | `116,836` B | `116,836` B |
-| Added `osos` bytes / remaining tail | `212,348` B / `120,388` B (budget `332,736` B) | `212,312` B / `120,256` B (budget `332,568` B) |
+| New `osos` length (`limit 0x390000`) | `3,692,044` B (`0x38560C`, `csum 0x13284C8E`) | `3,692,168` B (`0x385688`, `csum 0x13286D8A`) |
+| `.text` / `.rodata` / `.data` | `137,520` B at `0x0033EC3C` / `8,680` B / `0` B | `137,476` B at `0x0033ECE4` / `8,680` B / `0` B |
+| `.bss` (`BSS_BASE`) | `33,948` B at `0x1452E670..0x14536B0C` | `33,948` B at `0x1452E6A8..0x14536B44` |
+| Relocated `weiV` resource tail | `143,028` B | `143,028` B |
+| Added `osos` bytes / remaining tail | `289,228` B / `43,508` B (budget `332,736` B) | `289,184` B / `43,384` B (budget `332,568` B) |
 
-Frozen canonical SHA-256 (`v1.2.0` builds — Mini 2G is functionally identical to `v1.1.0` aside from renaming `Settings -> Menu Scroll` to `Settings -> Text Speed`):
+Frozen canonical SHA-256 (`v1.3.0` builds):
 
 | Target | Artifact | SHA-256 |
 |---|---|---|
-| `mini2g` | `dist/pixo141plus-v1.2.0-mini2g.ipepatch` (`65,522` B) | `2bdaf359426e83a40348ef2ea25857d2c2eaae0ab1dae6cfa502624aa127d0a9` |
-| `mini2g` | `build/mini2g_141_enhanced_mdfw.bin` (MacPod 32 MiB) | `f84736ab59219c1aa2ac6edc9972a059b2c9dd4f575fefe54f136c00d27ec0ae` |
-| `mini2g` | `build/mini2g_141_enhanced_osos.bin` | `f176b1003a7c99b7f8499c54609ed53361a0e3f3a58c97abc8b1c6f61e698c2d` |
-| `mini2g` | `build/enhanced_141.elf` | `2608c6a37b4d01f0d421d2046deb037c4912092056f4d9d9cc5dc58749482c9b` |
+| `mini2g` | `dist/pixo141plus-v1.3.0-mini2g.ipepatch` (`96,263` B) | `b0cd0286ab4caec64e26ac01a8bc682af4b327d363ebd694c949ac8d24390b79` |
+| `mini2g` | `build/mini2g_141_enhanced_mdfw.bin` (MacPod 32 MiB) | `3e38bd26dfab031ae8b2104aa2bbb8bdc2cafb0c4de849b95f6aea0999112b68` |
+| `mini2g` | `build/mini2g_141_enhanced_osos.bin` | `28cc0f81bc0a082d27bd2e518d0bd44f4fc382b9d8c639f595110b0205f8ee0c` |
+| `mini2g` | `build/enhanced_141.elf` | `a166e667aba06e13625128cae34758f5d7c7a2ceafb93958394d58fd8a4a269f` |
 | `mini2g` | Stock `1.4.1` `osos` (input) | `346504450c5201a632cafa38312093fc04b402b4ca37c79d7ca4a4167bb8f34d` |
-| `mini1g` | `dist/pixo141plus-v1.2.0-mini1g.ipepatch` (`65,589` B) | `868374f8e2ab428a3f0b11e55a138be76e22106c7969d727e743fc131f04c84d` |
-| `mini1g` | `build/mini1g/mini1g_141_enhanced_fw.bin` (compact `!ATA`) | `8becfcf33b31e84f2123067c146ce4ca6cee5ce61d6b876884b6c6199c93e995` |
-| `mini1g` | `build/mini1g/mini1g_141_enhanced_osos.bin` | `2b2f443fa3fc9f8e54980a8edd17f38486ded7ef951c35a9dbd4f37fe3fb055d` |
-| `mini1g` | `build/mini1g/enhanced_141.elf` | `2940e62ef07d26feedb2a0f07b2aa958edd21aab3332beaec8a0a0ca626d5c62` |
+| `mini1g` | `dist/pixo141plus-v1.3.0-mini1g.ipepatch` (`96,098` B) | `a6b5dbbdc2d8b719e006aef829665ff748ecfe752395bc005cbc93a619809ce8` |
+| `mini1g` | `build/mini1g/mini1g_141_enhanced_fw.bin` (compact `!ATA`) | `c87e720b175783ceffd2a0cdc1683efee984408d099aea32985ab7fc94836912` |
+| `mini1g` | `build/mini1g/mini1g_141_enhanced_osos.bin` | `cd967602100355c0a23ba5d270c9bfe307d39b130c75b4b842b6b53dba5db291` |
+| `mini1g` | `build/mini1g/enhanced_141.elf` | `1f73873a8546bb6e3f86cf817adf447cffd712e1f4b82c09991cceb4c40dfc27` |
 | `mini1g` | Stock `1.4.1` `osos` (input) | `2f844307acf62702fc247b19a148f35d497ce59d6ef7790b242200b5d64b09df` |
 
 - `osos` is loaded at SDRAM `0x10000000`; file offset ≈ address − `0x1007A754` in the scatter-loaded data region.
 - **`.data == 0` invariant:** Apple's scatterload copies only its own region list; a patch `.data` section would never be initialised. All state is `.bss`, zeroed by patching the scatter BSS length (`STARTUP_PATCHES`: total length, boot end marker, memmap end marker, `0xC8104` bss-zero length at `0x207A8` [2G] / `0x20328` [1G], startup bss end `BSS_BASE`).
-- `.bss` must end below the heap floor (`0x145365B0`); both canonical builds fit comfortably (`0x14534768` on 2G, `0x145347A0` on 1G with dynamic boot `heap_floor = 0x105364A0`).
+- `.bss` must end below the heap floor (`0x1453A000` guard since Phase 34B); both canonical builds fit comfortably (`0x14536B0C` on 2G, `0x14536B44` on 1G with dynamic boot `heap_start = 0x10538850`).
 - Linker script: `patches/enhanced_141/linker.ld` (preprocessed with `FW_TEXT_BASE` / `FW_BSS_BASE`).
 
 ### 3.1 Multi-Target Architecture (`mini2g` PP5022 vs `mini1g` PP5020)
@@ -118,8 +118,8 @@ Before any hook is added, check it against the Album View bytes (`ALBUM_VIEW_SPA
 
 ## 5. Pixo UI Resource Composer, `ScriptVM`, i18n & Preferences
 
-- **`PixoResourceComposer`** parses the `weiV` resource database (`BMap`/`View`/`Menu`/`Str `/`TCmd`), applies per-feature mutators and re-emits it as a consolidated tail (`116,836` B). Directory tables and payloads stay 4-byte aligned. Canonical counts: `BMap` `97` (`+3`: `0x61B6..0x61B8`), `View` `356`, `Menu` `37` (`Settings 0x278D`: `25` rows), `MAIN Str` `576`, `TCmd` `1` (atoms up to `2341`). `album_view` keeps its **in-place overrides** on `View 0x3313` plus a `TCmd Atom 1867 -> 0x3312` rewrite (`-28` B net tail) while `display_opts` switches `3-Line` / `2-Line` live in SDRAM.
-- **Language roots:** `19` (`MAIN` English + `4` localized bundles `deDE`, `esES`, `frFR`, `itIT`, each `399 → 493` with `94` localized UI keys / `376` translated strings, plus `14` English-fallback stock bundles). `i18n` reads from `patches/enhanced_141/i18n/translations.json`.
+- **`PixoResourceComposer`** parses the `weiV` resource database (`BMap`/`View`/`Menu`/`Str `/`TCmd`), applies per-feature mutators and re-emits it as a consolidated tail (`143,028` B). Directory tables and payloads stay 4-byte aligned. Canonical counts: `BMap` `97` (`+3`: `0x61B6..0x61B8`), `View` `364`, `Menu` `42` (`Settings 0x278D`: `12` root rows + submenus `Sound 0x6173`, `Display 0x6174`, `Playback 0x6175`), `MAIN Str` `613`, `TCmd` `1`. `album_view` keeps its **in-place overrides** on `View 0x3313` plus a `TCmd Atom 1867 -> 0x3312` rewrite (`-28` B net tail) while `display_opts` switches `3-Line` / `2-Line` live in SDRAM.
+- **Language roots:** `19` (`MAIN` English + `5` localized bundles `deDE`, `esES`, `frFR`, `itIT`, and slot `[4]` `fiFI` swapped in-place to `Português` using Apple `[14] ptBR`'s `LDTm 0x80` and `59` matching Portuguese strings, each `399 → 527` entries with `527` active Portuguese strings, plus `13` English-fallback stock bundles). `i18n` reads from `patches/enhanced_141/i18n/translations.json`.
 - **`View` geometry:** new rows are anchored relative to a sibling (`prev.bottom`) so they follow Apple's layout.
 - **`TCmd` / `ScriptVM`:** Apple's menu scripting bytecode; the builder has serializers (`tcmd_call`, `tcmd_method`, …) and `validate_tcmd_profile`. Menu actions are new `TCmd` atoms calling native handlers.
 - **Custom resource IDs:** reserved range `0x6100..0x61FF`; per-module ranges are in §7. Spare IDs stay unused (e.g. `0x61C3..0x61C7`, `0x61D7..0x61DF`, `0x61FD..0x61FF`).
@@ -136,7 +136,7 @@ Before any hook is added, check it against the Album View bytes (`ALBUM_VIEW_SPA
 ### 6.2 Live session queue, back-stack, jack reliability & gapless (`play_next`, `playlist_actions`, `queue_actions`, `up_next`, `browse_backstack`, `hold_menu`, `jack_resume`, `gapless`)
 - The live `Playlist` array (`WORD(query, 0x44)`) is spliced in place; shared playlists are **cloned on write** (detached) before editing.
 - `playlist_actions` rewrites `TCmd` atom `1909` to dispatch atom `2339` on `Music -> Playlists`, presenting `Menu 0x6192` (`Play Next`, `Play Last`, `Add to On-The-Go`) or `Menu 0x619B` (`Play Next`, `Play Last`) for a populated active `On-The-Go` playlist via `play_next_dispatch`, safely ignoring empty playlists and evaluating Smart Playlists live.
-- `hold_menu` (`TCmd` atom `1972`) jumps straight to the Main Menu from deeper screens (clearing any active `Browse` detour) and toggles the LCD backlight `On`/`Off` when invoked from the Main Menu.
+- `hold_menu` (`TCmd` atom `1972`) defaults to jumping straight to the Main Menu from deeper screens (clearing any active `Browse` detour) and toggling the LCD backlight `On`/`Off` when invoked from the Main Menu, or toggling the backlight anywhere when `Settings → Main Menu → Hold Menu` (`0x610B`) is set to `Light`.
 - `jack_resume` runs an asymmetric debounce (`60 ms` unplug / `280 ms` plug-in) at `0x14FD94`, post-sensor handling at `0x14FDE0`, active diamond scrub commit via `0x0002DDB8` on unplug at `0x07AA6C`, and self-healing GPIO state reconciliation (`jr_sync_gpio_obj`) at `0x07D0D4`.
 - `up_next` centres the `ListView` across multi-hop jumps and supports in-place row jump.
 - `browse_backstack` stores a detour state restored across the full browse hierarchy (including tagged `((atom << 2) | 2)` ScriptVM `HistNode+0x08` normalization via `bb_atom_id`, raw parent-atom unwind, in-place same-view activation at `0x0D59B0` skipping `ViewTransition::start` (`0x0CBAE0`) while rejoining `0x0D59E8..0x0D5AA8` to preserve `vm[0x24]` and `EventDispatcher[0x28]`, staged `Stage 0..3` `Playlist` `query[0x40]`/`query[0x44]` & ancestor index rebuilding, and post-pop `VMax`/viewport sync on `MENU`); Hold-MENU clears it.
@@ -145,14 +145,14 @@ Before any hook is added, check it against the Album View bytes (`ALBUM_VIEW_SPA
 
 ### 6.3 Smart Scrobble & 1% battery engine
 - `smart_scrobble`: scrub-proof delta timer; credit persists across pause/jack/sleep/Repeat One; play counts in the `mhdp` record (`20`-byte record).
-- `common/battery_pct.c`: `Q4` EMA of the ADC, 7-step piecewise-linear `batt_div_pct` over Apple's curve, 6-poll Microdrive blanker, Mini 2G (`hw_ver == 7`) power/charging truth table (`ext_or_chg = (ext_raw != 0) || (charge_st == 1)` plus seeded `< 88%` USB attach transient downgrade `charge_st 3 -> 1`), `99%` CV-taper cap while charging, and ratchet against load dips. UI reads return cached state with **zero I²C**; only the `0x099D4C` poll samples the ADC. `header_battery` hooks `0x03BEB4` + `0x0DA800` for per-widget selection (`View 0x334A` widened to `33x10` with right-aligned `[21..23]` `BMap`/`View 0x61B6..0x61B8` `XX% [Icon]`, leaving `View 0x334B` `[0..2]` intact) and cleanly de-duplicates `Settings -> About` (matching tagged `0x1B6E` atom `1755`: `Battery %: On` -> `0x61B2`/`0x61B5` hidden across all power states, `Battery %: Off` -> `0x2630`/`0x2633` shown).
+- `common/battery_pct.c`: `Q4` EMA of the ADC, 7-step piecewise-linear `batt_div_pct` over Apple's curve, 6-poll Microdrive blanker, Mini 2G (`hw_ver == 7`) power/charging truth table (`ext_or_chg = (ext_raw != 0) || (charge_st == 1)` plus seeded `< 88%` USB attach transient downgrade `charge_st 3 -> 1`), `99%` CV-taper cap while charging, ratchet against load dips (with deep-sleep unpolled-charge release `unpolled_chg`), and active-high edge-triggered `ui[0x18A1]` transition handling (`BATT_FLAG_18A1_ZERO`). UI reads return cached state with **zero I²C**; only the `0x099D4C` poll samples the ADC (plus 1 plug-edge read in `header_battery_select` across both icon mode and `View 0x334B`). `header_battery` hooks `0x03BEB4` + `0x0DA800` for per-widget selection (`View 0x334A` widened to `33x10` with right-aligned `[21..23]` `BMap`/`View 0x61B6..0x61B8` `XX% [Icon]`, leaving `View 0x334B` `[0..2]` intact) and cleanly de-duplicates `Settings -> About` (matching tagged `0x1B6E` atom `1755`: `Battery %: On` -> `0x61B2`/`0x61B5` hidden across all power states, `Battery %: Off` -> `0x2630`/`0x2633` shown).
 
 ### 6.4 Display & marquee options (`display_opts`)
 - `patches/enhanced_141/display_opts/` (`4` B `.bss` `g_display_opts` at `0x14534764`, persisted in `prefs[0xB22]`): backs both inline `Menu 0x278D` cycle rows (`Settings -> Now Playing` `0x61BE` and `Settings -> Text Speed` `0x61BF`), sitting at the chain head of `0x0AF228`, `0x088CCC`, `0x070A30`, and `0x0C5EA8`.
 - **Live `Now Playing` layout (`album_view`):** hooks `ViewMgr::init_views` (`0x0492D8`, `np_layout_init_hook`) and `ViewMgr::reload_views` (`0x0DC3D4`, `np_layout_reload_hook`), keeping `ALBUM_VIEW_SPANS` (`0x2634..0x3312`), `View 0x3313` (`B=13`), and `BMap 0x2624`'s `(0x80000002, +4)` parent anchor untouched on disk. `np_layout_apply` switches between `3 Lines` (`bit 0 == 0`) and stock `2 Lines` (`bit 0 == 1`) live in SDRAM; on `2-Line -> 3-Line` transitions it sets `v3322[0xD4] = 1` and relayouts via `0x0C4650` so `TextView` re-fetches Album / Podcast Date mid-track while preserving header `Ch. X of Y` badges in both layouts.
 - **5-speed `Text Speed` (`menu_scroll`):** hooks `ScrollingTextView::draw` (`0x05948C`, `menu_scroll_draw_hook`) and `ScrollingTextView::schedule_timer` (`0x0CB914`, `menu_scroll_sched_hook`, replacing superseded `0x0CB938`), filtering strictly on `dwell == 1250` so Now Playing (`dwell == 5000`) stays untouched. Five modes in `bits 1..3`: `Normal` (`140/1250/840 ms`, `8 px`), `Slow` (`140/1250/600 ms`, `4 px`, matching stock Now Playing), `Fast` (`100/750/400 ms`, `8 px`), `Faster` (`70/450/210 ms`, `8 px`), and `Off` (`0x0CC7F4` timer stop + `0x059798` static `...` bypass).
 
-## 7. Complete 40-Module Reference Table
+## 7. Complete 46-Module Reference Table
 
 Order is the default `--features` order. "Hook sites" lists up to 5 offsets; the manifest has the complete set.
 
@@ -162,7 +162,7 @@ Order is the default `--features` order. "Hook sites" lists up to 5 offsets; the
 | 2 | `gapless` | Ported from ipod-enhanced (4G) | `gapless` | `0x04DB04`, `0x085330`, `0x0872C0`, `0x0A2074`, `0x0A20F8` (+48 more) | — | — |
 | 3 | `menu_scroll` | Ported from ipod-enhanced (4G) | `display_opts` | `0x05948C`, `0x0CB914`, `0x070A30`, `0x0C5EA8`, `0x0AF228` (+`0x088CCC`) | `0x61BF`, `0x61C1..0x61C2`, `0x618E..0x618F` | `0xB22` (`bits 1..3`) |
 | 4 | `artists_comp` | Ported from ipod-enhanced (4G) | `artists_comp` | `0x048E38`, `0x0BEB30` | — | — |
-| 5 | `hold_menu` | Ported from ipod-enhanced (4G) | `builder resource mutator only` | TCmd/View edits | — | — |
+| 5 | `hold_menu` | Ported from ipod-enhanced (4G) | `hold_menu` + `builder resource mutator` | `0x0AF228`, `0x088CCC`, `0x070A30`, `0x0C5EA8` | `0x610B..0x610D`, TCmd `1972` | `0xB43` (`bit 1`) |
 | 6 | `volume_limit` | Ported from ipod-enhanced (4G) | `volume_limit` | `0x088D68`, `0x146440`, `0x1C7DC8` | `0x6120..0x6122` | `VolumeLimit0/1` (separate) |
 | 7 | `perf_fixes` | Ported from ipod-enhanced (4G) | `perf_fixes` | `0x0511B4`, `0x072C60`, `0x072C88`, `0x08A8C8`, `0x08FB28` (+1 more) | — | — |
 | 8 | `np_actions` | Ported from ipod-enhanced (4G) | `np_actions` | `0x1C7EBC`, `0x1C7EC4` | `0x6100..0x6106` | — |
@@ -197,21 +197,27 @@ Order is the default `--features` order. "Hook sites" lists up to 5 offsets; the
 | 37 | `iem_audio` | Original (1.4.1 Plus) | `iem_audio` | `0x070A30`, `0x088CCC`, `0x0AF228`, `0x0C5EA8`, `0x146440` (+3 more) | `0x6182..0x618B` | `0xB32`, `0xB33`, `0xB3A`, `0xB3B` |
 | 38 | `playlist_actions` | Original (1.4.1 Plus) | `builder mutator + `play_next/play_next.c`` | via `play_next` hooks (`TCmd 1909, 2339`) | `0x619B..0x619C` | — |
 | 39 | `bt_accessory` | Original (1.4.1 Plus) `[Experimental]` | `bt_accessory` | `0x070A30`, `0x088CCC`, `0x0AF228`, `0x0C5EA8`, `0x0CA2B4` (+6 more) | `0x61B9..0x61BD` | `0xB39` |
-| 40 | `i18n` | Original (1.4.1 Plus) | ``i18n/translations.json` (builder `mutate_i18n_resources`)` | resource only (`deDE`/`esES`/`frFR`/`itIT`: `94` keys / `376` strings, `493` `Str ` each) | — | — |
+| 40 | `i18n` | Original (1.4.1 Plus) | `i18n/translations.json` (builder `mutate_i18n_resources`) | resource only (`deDE`/`esES`/`frFR`/`itIT`/`fiFI`→`Português`, `527` `Str ` each) | `0x27C6`, `0x61xx` | — |
+| 41 | `skip_shuffle` | Original (1.4.1 Plus) | `skip_shuffle` | `0x0A4D28`, `0x0A16F0`, `0x0B05E8` | — | — |
+| 42 | `stopwatch` | Ported/clean-room (`USEC_TIMER`) | `stopwatch` | `0x068840`, `0x08C678`, `0x070A30`, `0x0C5EA8`, `0x0257D0` (+`0x0212C4`) | `0x6133..0x613F` | `0xB34` (`bit 25`) |
+| 43 | `screen_lock` | Original (1.4.1 Plus) | `screen_lock` | `0x0AF228`, `0x088CCC`, `0x070A30`, `0x0C5EA8`, `0x0A9658` (+8 more) | `0x6151..0x615C` | `0xB22` (`bit 7`), `0xB23`/`0xB29` |
+| 44 | `lyrics` | Clean-room MP4/ID3/LRC reader | `lyrics` | `0x070A30`, `0x0C5EA8`, `0x08C678`, `0x0CFBD8`, `0x0212C4` (+`0x0257D0`) | `0x6169..0x616C`, TCmd `2365..2377` | `0xB22` (`bit 6`) |
+| 45 | `search` | Clean-room UTF-16LE `'strc'` engine | `search` | `0x070A30`, `0x0C5EA8`, `0x08C678`, `0x068840`, `0x0CC988` (+`0x0212C4`, `0x0257D0`) | `0x6123..0x612B`, TCmd `2378..2389` | `0xB34` (`bit 27`) |
+| 46 | `settings_submenus` | Original (1.4.1 Plus) | `builder mutator only` | resource only (`Menu 0x278D` 26→12 rows + `Menu/View 0x6173..0x6175`) | `0x6110..0x6112`, `0x6173..0x6175` | — |
 
 Dependencies (`FEATURE_DEPENDENCIES`): `sleep_shortcut`, `otg_actions`, `browse_backstack`→`np_actions`; `disc_headings`, `scroll_hotpaths`→`letters_scroll`; `timer_recovery`, `clock_shortcuts`→`pomodoro`; `alarm_pattern`→`alarm_light`; `media_actions`→`np_actions`+`media_filter`; `skip_guard`, `np_spoken_meta`→`media_filter`; `queue_actions`→`play_next`; `browse_actions`, `playlist_actions`→`queue_actions`; `media_restart`→`media_actions`; `up_next`→`np_actions`+`play_next`.
 
-### Adding feature #41
+### Adding feature #47
 1. Create `patches/enhanced_141/<name>/` with C (`-Werror`, freestanding, **no division**) and ASM hook files.
 2. Add `build_<name>_feature()` returning a `FeatureSpec` (hooks with `expected` words, ptr/vtable edits, defines) and register it in `FEATURE_REGISTRY`; add to `DEFAULT_FEATURES` and `FEATURE_DEPENDENCIES` if needed.
 3. If shared hook sites are touched, extend the existing dispatcher via a define rather than adding a second branch.
 4. Add a resource mutator if UI is needed; allocate IDs from unused `0x61xx` values and prefs offsets after `0xB4B`.
-5. Keep `.data == 0`, `.bss` below `0x145365B0`, and Album View bytes untouched.
+5. Keep `.data == 0`, `.bss` below `0x1453A000`, and Album View bytes untouched.
 6. Add checks to `scripts/verify_build_141.py` (or a companion verifier) and run it for the default set and for your feature alone.
 
 ## 8. Offline Verification Suite
 
-- `python3 scripts/verify_build_141.py` audits Mini 2G `build/` artifacts without rebuilding (static ELF/bounds/Album View/Pixo, `ARMv4TEmu`, `ScriptVM`, importing `verify_mini2g_audio.py` and `verify_containers_and_album_view.py`).
-- `python3 scripts/verify_battery_precision.py` checks `BP-1..BP-7` for the `1%` battery engine.
-- `python3 scripts/verify_mini1g_m1b.py`, `verify_mini1g_m2.py`, and `verify_mini1g_m3.py` audit Mini 1G (`PP5020`, `board_id == 4`) IRAM/boot/gapless, HAL/`jack_resume`/`bt_accessory`, and the full 40-feature / 5-locale `ScriptVM` / `ARMv4TEmu` / container stack (`M3-0..M3-6`).
-- `python3 scripts/verify_ipepatch.py` verifies both `v1.2.0` `.ipepatch` packages across Mini 2G & Mini 1G containers (MacPod, WinPod, compact `!ATA`, Apple `7.1.4.1` & `3.1.4.1` + HP `6.1.4.1` `.ipsw`, raw `osos`), cross-generation mismatch rejections, `web/glue.py` & `pixo_patcher.py` auto-detect, and the cross-ROM `0` stock-Apple-bytes audit.
+- `python3 scripts/verify_build_141.py` audits Mini 2G `build/` artifacts without rebuilding (static ELF/bounds/Album View/Pixo, `ARMv4TEmu`, `StrictARMv4TEmu`, `ScriptVM`, `SW-ROM`/`SL-ROM`/`LY-ROM`/`SR-ROM`/`SM-ROM`/`PT-1..4`, importing `verify_mini2g_audio.py` and `verify_containers_and_album_view.py`).
+- `python3 scripts/verify_battery_precision.py` checks `BP-1..BP-8` for the `1%` battery engine (incl. overnight-unplug icon mode, deep-sleep `3%->97%` & `75%->98%`, and `ui[0x18A1]` Disk Mode transitions across `Mini2G` & `Mini1G`).
+- `python3 scripts/verify_mini1g_m1b.py`, `verify_mini1g_m2.py`, and `verify_mini1g_m3.py` audit Mini 1G (`PP5020`, `board_id == 4`) IRAM/boot/gapless, HAL/`jack_resume`/`bt_accessory`, and the full 46-feature / 6-locale `ScriptVM` / `StrictARMv4TEmu` / `PT-1..4` / container / modular-slice stack (`M3-0..M3-6`).
+- `python3 scripts/verify_ipepatch.py` verifies both `v1.3.0` `.ipepatch` packages across Mini 2G & Mini 1G containers (MacPod, WinPod, compact `!ATA`, Apple `7.1.4.1` & `3.1.4.1` + HP `6.1.4.1` `.ipsw`, raw `osos`), cross-generation mismatch rejections, `web/glue.py` & `pixo_patcher.py` auto-detect, and the cross-ROM `0` stock-Apple-bytes audit.
