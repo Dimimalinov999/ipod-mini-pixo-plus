@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate v1.3.0 dual-target .ipepatch files in dist/ (read-only on baselines/, build/, extracted/).
+"""Generate v1.3.1 dual-target .ipepatch files in dist/ (read-only on baselines/, build/, extracted/).
 
 Patch = op stream rebuilding the final osos:
   ["c", src_off, len]   copy from the USER'S input osos (no Apple bytes stored)

@@ -85,7 +85,7 @@ def gui() -> int:
     root = tk.Tk()
     root.withdraw()
     messagebox.showinfo(
-        "Pixo OS 1.4.1 Plus v1.3.0",
+        "Pixo OS 1.4.1 Plus v1.3.1",
         "Select YOUR OWN stock iPod mini 1G or 2G 1.4.1 firmware (dump, .ipsw, or osos).\n"
         "Generation (1st Gen Experimental vs 2nd Gen) is auto-detected.\n"
         "The original file is never modified.",

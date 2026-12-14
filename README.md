@@ -4,7 +4,7 @@
 
 46 enhancements (`45` core features + `1` `[Experimental]` 30-pin Bluetooth adapter module) across `6` full UI languages for Apple's final `1.4.1` firmware on both generations of the **iPod mini** (model `A1051`):
 
-- **iPod mini 2nd Generation (`2005`, `PP5022`, `7.1.4.1`)** — **Hardware-Tested** (`v1.3.0`).
+- **iPod mini 2nd Generation (`2005`, `PP5022`, `7.1.4.1`)** — **Hardware-Tested** (`v1.3.1`).
 - **iPod mini 1st Generation (`2004`, `PP5020`, Apple `3.1.4.1` & HP `6.1.4.1`)** — **`[Experimental / Community Hardware Testing]`** (all `46` features and `6` UI languages built and verified across static/CPU/container/ScriptVM suites; community hardware feedback welcome!).
 
 Works on Mac-formatted (`HFS+`), Windows-formatted (`FAT32`) and CompactFlash / SD / iFlash / Microdrive iPod minis. Nothing from Apple is distributed: you apply a data-only `.ipepatch` to **your own** stock firmware; no compiler and no Windows are required.
@@ -97,7 +97,7 @@ You need three things: **your own firmware dump**, **a way to apply the patch** 
 |---|---|---|
 | **A. Browser patcher** | Anyone; nothing to install | Open **https://rosselman.github.io/ipod-mini-pixo-plus/web/**, drop your 1G or 2G file, download the result. Auto-detects generation locally in the page. |
 | **B. Prebuilt app** | No Python | Download `pixo141plus-patcher-<windows-x64.exe / macos / linux-x64>` from the [latest release](https://github.com/Rosselman/ipod-mini-pixo-plus/releases/latest), double-click it (or drag your file onto it) and pick your firmware. Auto-detects 1G vs 2G. |
-| **C. Python script** | Developers | `python3 scripts/apply_patch.py auto IN OUT` (auto-detects using `dist/` patches; or pass `dist/pixo141plus-v1.3.0-mini2g.ipepatch` / `-mini1g.ipepatch`). Python 3.9+, stdlib only. |
+| **C. Python script** | Developers | `python3 scripts/apply_patch.py auto IN OUT` (auto-detects using `dist/` patches; or pass `dist/pixo141plus-v1.3.1-mini2g.ipepatch` / `-mini1g.ipepatch`). Python 3.9+, stdlib only. |
 
 The prebuilt apps are not code-signed: macOS may ask you to allow them in System Settings → Privacy & Security, and Windows SmartScreen may show "More info → Run anyway". You can always run `scripts/apply_patch.py` instead.
 
@@ -112,8 +112,8 @@ The prebuilt apps are not code-signed: macOS may ask you to allow them in System
    ```sh
    python3 scripts/apply_patch.py auto stock_mdfw.bin pixo141plus_mdfw.bin
    # or specify the generation patch explicitly:
-   python3 scripts/apply_patch.py dist/pixo141plus-v1.3.0-mini2g.ipepatch stock_mdfw.bin pixo141plus_mdfw.bin
-   python3 scripts/apply_patch.py dist/pixo141plus-v1.3.0-mini1g.ipepatch iPod_3.1.4.1.ipsw iPod_3.1.4.1_pixo141plus.ipsw
+   python3 scripts/apply_patch.py dist/pixo141plus-v1.3.1-mini2g.ipepatch stock_mdfw.bin pixo141plus_mdfw.bin
+   python3 scripts/apply_patch.py dist/pixo141plus-v1.3.1-mini1g.ipepatch iPod_3.1.4.1.ipsw iPod_3.1.4.1_pixo141plus.ipsw
    ```
    Accepted inputs: 32 MiB MacPod dump · 39.19 MiB (`41,094,144` B) WinPod dump · compact `!ATA` image · Apple/HP `.ipsw` · raw `osos` (`ipodpatcher -rb`). Stock `1.4.1` and Album-View pre-patched inputs give a bit-identical `osos`. The output is hash-checked before it is written and existing files are never overwritten.
 4. Flash the same kind of file you dumped:
@@ -144,20 +144,20 @@ python3 scripts/verify_mini1g_m1b.py && python3 scripts/verify_mini1g_m2.py && p
 python3 scripts/make_ipepatch.py && python3 scripts/verify_ipepatch.py
 ```
 
-Frozen canonical `v1.3.0` SHA-256 checksums:
+Frozen canonical `v1.3.1` SHA-256 checksums:
 
 | Target | Artifact | SHA-256 |
 |---|---|---|
-| `mini2g` | `dist/pixo141plus-v1.3.0-mini2g.ipepatch` (`96,263` B) | `b0cd0286ab4caec64e26ac01a8bc682af4b327d363ebd694c949ac8d24390b79` |
-| `mini2g` | `mini2g_141_enhanced_mdfw.bin` (MacPod 32 MiB) | `3e38bd26dfab031ae8b2104aa2bbb8bdc2cafb0c4de849b95f6aea0999112b68` |
-| `mini2g` | `mini2g_141_enhanced_osos.bin` (`3,692,044` B) | `28cc0f81bc0a082d27bd2e518d0bd44f4fc382b9d8c639f595110b0205f8ee0c` |
-| `mini2g` | `build/enhanced_141.elf` (`198,052` B) | `a166e667aba06e13625128cae34758f5d7c7a2ceafb93958394d58fd8a4a269f` |
-| `mini1g` `[Exp.]` | `dist/pixo141plus-v1.3.0-mini1g.ipepatch` (`96,098` B) | `a6b5dbbdc2d8b719e006aef829665ff748ecfe752395bc005cbc93a619809ce8` |
-| `mini1g` `[Exp.]` | `mini1g_141_enhanced_fw.bin` (`4,797,952` B compact `!ATA`) | `c87e720b175783ceffd2a0cdc1683efee984408d099aea32985ab7fc94836912` |
-| `mini1g` `[Exp.]` | `mini1g_141_enhanced_osos.bin` (`3,692,168` B) | `cd967602100355c0a23ba5d270c9bfe307d39b130c75b4b842b6b53dba5db291` |
-| `mini1g` `[Exp.]` | `build/mini1g/enhanced_141.elf` (`198,176` B) | `1f73873a8546bb6e3f86cf817adf447cffd712e1f4b82c09991cceb4c40dfc27` |
+| `mini2g` | `dist/pixo141plus-v1.3.1-mini2g.ipepatch` (`97,314` B) | `91dae2f67f82b029a5880b668eb85eabc3e1804a59608555842d4ae27f433318` |
+| `mini2g` | `mini2g_141_enhanced_mdfw.bin` (MacPod 32 MiB) | `6bf1b3c3f74e6ae03fce90e74bd7868a6b3b6e67dd5060c7c85d6b2abbd6a688` |
+| `mini2g` | `mini2g_141_enhanced_osos.bin` (`3,694,756` B) | `673da3149301c977b0368373ae02235c281bf5905f8f5ee48bad3ec3d9dcf62f` |
+| `mini2g` | `build/enhanced_141.elf` (`199,828` B) | `d4bf4dd25da73b02ba7e02a49a46f40ce8fb4b4ebf5b2876a540460b4515e15a` |
+| `mini1g` `[Exp.]` | `dist/pixo141plus-v1.3.1-mini1g.ipepatch` (`97,002` B) | `36e292b63a9ee521c6e67ed48d661ad6611422d73eac3aede5108d5602a59ecd` |
+| `mini1g` `[Exp.]` | `mini1g_141_enhanced_fw.bin` (`4,801,024` B compact `!ATA`) | `121a3fad96a5a3feb1a839f7703d725add3ed69dfd7a92d843a70333c739c475` |
+| `mini1g` `[Exp.]` | `mini1g_141_enhanced_osos.bin` (`3,694,880` B) | `c48000545094d28237a42dbf717cbf8aa70d0cf07a114f327ff66baa0b720c2e` |
+| `mini1g` `[Exp.]` | `build/mini1g/enhanced_141.elf` (`199,952` B) | `ec7cd2f2c1848744bdd1097397b6a7ab0a5a36faf312e19072d8dee360e2d37f` |
 
-`mini2g` `osos` grows `3,402,816` → `3,692,044` B (`.text` `137,520` B, `.rodata` `8,680` B, `43,508` B headroom left); `mini1g` `osos` grows `3,402,984` → `3,692,168` B (`.text` `137,476` B, `.rodata` `8,680` B, `43,384` B headroom left).
+`mini2g` `osos` grows `3,402,816` → `3,694,756` B; `mini1g` `osos` grows `3,402,984` → `3,694,880` B.
 
 ## Repository layout
 
@@ -167,7 +167,7 @@ Frozen canonical `v1.3.0` SHA-256 checksums:
 | `scripts/` | multi-target builder, verifiers, `make_ipepatch.py`, `apply_patch.py`, `pixo_patcher.py`, `pixo_flasher.py`, `verify_ipepatch.py` |
 | `web/` | in-browser auto-detecting patcher (static page + Pyodide; runs locally) |
 | `.github/workflows/` | builds & attaches the executables + `.ipepatch` assets on release/tag |
-| `dist/` | redistributable `v1.3.0` `.ipepatch` files (no Apple bytes) |
+| `dist/` | redistributable `v1.3.1` `.ipepatch` files (no Apple bytes) |
 | `docs/` | manuals (EN/ES) and multi-target architecture reference |
 | `baselines/`, `build/`, `extracted/` | local, git-ignored |
 

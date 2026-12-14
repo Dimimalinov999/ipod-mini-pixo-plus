@@ -1,8 +1,8 @@
-# iPod mini (1.ª y 2.ª generación) — Manual de usuario de Pixo OS 1.4.1 Plus v1.3.0
+# iPod mini (1.ª y 2.ª generación) — Manual de usuario de Pixo OS 1.4.1 Plus v1.3.1
 
 > **English:** [Read the User Manual in English →](USER_MANUAL.md)
 
-Te damos la bienvenida a **Pixo OS 1.4.1 Plus v1.3.0**, una versión mejorada del último firmware `1.4.1` de Apple tanto para el **iPod mini 2.ª generación** (probado en hardware) como para el **iPod mini 1.ª generación** (`[Experimental / Pruebas comunitarias en hardware]`). Conserva el aspecto, el tacto y la fiabilidad del software original y añade los controles que siempre ha querido quien escucha música, podcasts y audiolibros en serio: reproducción continua sin pausas, un ecualizador de verdad, una cola en directo, búsqueda en la biblioteca, letras incrustadas, contadores de reproducciones honestos, un control de volumen pensado para monitores intraurales y mucho más.
+Te damos la bienvenida a **Pixo OS 1.4.1 Plus v1.3.1**, una versión mejorada del último firmware `1.4.1` de Apple tanto para el **iPod mini 2.ª generación** (probado en hardware) como para el **iPod mini 1.ª generación** (`[Experimental / Pruebas comunitarias en hardware]`). Conserva el aspecto, el tacto y la fiabilidad del software original y añade los controles que siempre ha querido quien escucha música, podcasts y audiolibros en serio: reproducción continua sin pausas, un ecualizador de verdad, una cola en directo, búsqueda en la biblioteca, letras incrustadas, contadores de reproducciones honestos, un control de volumen pensado para monitores intraurales y mucho más.
 
 Esta guía sigue el estilo de las clásicas *Guías del usuario* de Apple: cada función empieza explicando cómo se comporta el iPod mini sin ella, después qué cambia y, por último, qué botones debes pulsar.
 
@@ -69,7 +69,7 @@ Esta guía sigue el estilo de las clásicas *Guías del usuario* de Apple: cada 
 
 ### 1.1 ¿Qué es Pixo OS 1.4.1 Plus?
 
-El último firmware de Apple para el iPod mini es un reproductor pulido pero minimalista: no tiene cola en directo, búsqueda ni reproducción continua sin pausas, su ecualizador por software satura y el contador de reproducciones sube tanto si escuchaste una canción como si saltaste a su último segundo. **Pixo OS 1.4.1 Plus (`v1.3.0`)** conserva el firmware `1.4.1` de Apple como base y mejora la escucha diaria con `46` mejoras y `6` idiomas de interfaz (`English`, `Español`, `Deutsch`, `Français`, `Italiano`, `Português`) sin cambiar el aspecto ni el tacto del iPod.
+El último firmware de Apple para el iPod mini es un reproductor pulido pero minimalista: no tiene cola en directo, búsqueda ni reproducción continua sin pausas, su ecualizador por software satura y el contador de reproducciones sube tanto si escuchaste una canción como si saltaste a su último segundo. **Pixo OS 1.4.1 Plus (`v1.3.1`)** conserva el firmware `1.4.1` de Apple como base y mejora la escucha diaria con `46` mejoras y `6` idiomas de interfaz (`English`, `Español`, `Deutsch`, `Français`, `Italiano`, `Português`) sin cambiar el aspecto ni el tacto del iPod.
 
 **Generaciones compatibles (`A1051`)**
 
@@ -214,6 +214,7 @@ Mantén pulsado el botón central en la pantalla Ahora suena de música para abr
 
 - `Aleatorio` y `Repetir` cambian su valor en la propia hoja, así que ves el resultado al instante.
 - Si On-The-Go no está disponible en ese momento, la hoja muestra `On-The-Go no disp.` y no cambia nada.
+- **Cierre automático por inactividad:** si no hay entrada de la rueda ni de botones durante un breve periodo de inactividad, el menú contextual de `Ahora suena` (`Mantener botón central`) se cierra automáticamente y vuelve a `Ahora suena` sin interrumpir la reproducción (cualquier giro de rueda o pulsación reinicia el temporizador).
 
 ### 2.4 Smart Scrobble (contador de reproducciones)
 
@@ -656,7 +657,7 @@ Apple esconde el temporizador de reposo y el reloj con alarma dentro de `Extras 
 
 **Navegación:** `Ajustes → Menú principal`. Pon en `Sí` o en `No` los elementos que quieras.
 
-`Ajustes → Menú principal` empieza con el ajuste `Mant. Menú` seguido de una única lista plana de filas con `Sí` / `No` (algunas filas aparecen sangradas solo para indicar a qué grupo pertenecen; cada fila se activa de forma independiente). Las 27 filas, en el orden exacto de la pantalla:
+`Ajustes → Menú principal` empieza con el ajuste `Mant. Menú` seguido de una única lista plana de filas con `Sí` / `No` (las filas hijas como `Buscar` bajo `Música`, y `Cronómetro` y `Bloqueo pantalla` bajo `Extras`, aparecen sangradas para indicar a qué grupo pertenecen; cada fila se activa de forma independiente). Las 27 filas, en el orden exacto de la pantalla:
 
 1. `Mant. Menú` (`Inicio` / `Luz` — selector directo, no interruptor `Sí` / `No`; consulta [1.2](#12-click-wheel-gestos-de-pulsación-prolongada-y-mantener-menú))
 2. `Música`
@@ -781,9 +782,10 @@ Sin esta función, solo el interruptor físico Hold protege tu iPod mini frente 
 | **Botón central** | Confirmar el dígito actual y pasar al siguiente (envía al confirmar el 4.º dígito) |
 | **\|<<** | Retroceder al dígito anterior |
 | **MENU** | Retroceder al dígito anterior; en el 1.er dígito cuando está desbloqueado (al fijar o cambiar el código), cancela y vuelve al menú (se ignora mientras está bloqueado) |
+| **Reproducir/Pausa** (mantener) | Poner el iPod en reposo mientras está bloqueado; al despertar vuelve a la pantalla de combinación bloqueada con los dígitos marcados reiniciados a `0 0 0 0` |
 
 - **Código incorrecto:** si el código no coincide, parpadea **`Reintentar`** y los cuatro dígitos vuelven a `0 0 0 0`.
-- **Persistencia y protección:** mientras está bloqueado, se bloquean todos los controles de navegación y reproducción fuera de la pantalla de desbloqueo (el interruptor físico Hold sigue funcionando con normalidad) y el bloqueo permanece activo tras reposo o reinicio.
+- **Persistencia y protección:** mientras está bloqueado, se bloquean todos los controles de navegación y reproducción fuera de la pantalla de desbloqueo (el interruptor físico Hold sigue funcionando con normalidad). Mantener **Reproducir/Pausa** mientras está bloqueado pone el iPod en reposo, y al despertar vuelve directamente a la pantalla de combinación bloqueada con los dígitos marcados reiniciados a `0 0 0 0`; el bloqueo también permanece activo tras reiniciar.
 - **Recuperación si olvidas el código:** **conectar el iPod a un ordenador en Disk Mode (USB o FireWire) desbloquea automáticamente la pantalla**, y **`Reset All Settings`** también borra el código guardado y el estado de bloqueo.
 
 ---
@@ -848,7 +850,7 @@ Algunas mejoras funcionan en silencio, en segundo plano.
 | **Buscar (barra de caracteres)** | Añadir carácter; `bor` limpia; `Listo` abre Resultados | Saltar directo a Resultados (si hay coincidencias) | Salir de Buscar | Sigue `Mant. Menú` | Moverse por `a–z`, `0–9`, `bor`, `Listo` | `\|<<`: borrar; `>>\|`: espacio | Clic: reproducir / pausar; mantener: reposo |
 | **Buscar (lista de resultados)** | Abrir Artista (`[A]`) / Álbum (`[L]`) o reproducir Canción (`[S]`) | `Opciones` en Canción (`[S]`) / Álbum (`[L]`); abrir Artista (`[A]`) | Volver a la barra de caracteres | Sigue `Mant. Menú` | Desplazar resultados | Corta: pista anterior / siguiente | Clic: reproducir / pausar; mantener: reposo |
 | **Cronómetro** | Detenido/en pausa: Iniciar/Reanudar; en marcha: Vuelta | En pausa: Reiniciar (se ignora en marcha) | Salir (sigue en segundo plano) | Sigue `Mant. Menú` | Desplazar resumen y vueltas | En pausa: Reiniciar (se ignora en marcha) | Clic: Iniciar / Pausa; mantener: reposo |
-| **Bloqueo pantalla (dial)** | Confirmar dígito y avanzar (envía en el 4.º dígito) | — | Retroceder un dígito (en el 1.er dígito cancela si está desbloqueado) | — | Girar dígito (`0–9`) | `\|<<`: retroceder un dígito | — |
+| **Bloqueo pantalla (dial)** | Confirmar dígito y avanzar (envía en el 4.º dígito) | — | Retroceder un dígito (en el 1.er dígito cancela si está desbloqueado) | — | Girar dígito (`0–9`) | `\|<<`: retroceder un dígito | Mantener: reposo (despierta en la pantalla bloqueada reiniciada a `0 0 0 0`) |
 
 ### 9.2 Mapa completo del menú Ajustes (nivel superior y submenús)
 
@@ -870,6 +872,8 @@ Algunas mejoras funcionan en silencio, en segundo plano.
 | 12 | `Reset All Settings` | `Cancel`, `Reset` (sin traducción en el firmware de Apple) | — | [8.2](#82-comportamiento-de-reset-all-settings) |
 
 **`Ajustes → Sonido` (7 filas en el orden exacto de la pantalla)**
+
+`Ajustes → Sonido`, `Ajustes → Pantalla` y `Ajustes → Reproducción` muestran barra de desplazamiento y desplazamiento de vista cuando las filas superan el área visible de la pantalla.
 
 | N.º | Fila en pantalla | Opciones / valores | Valor de fábrica | Capítulo |
 | ---: | --- | --- | --- | --- |

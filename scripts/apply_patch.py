@@ -16,7 +16,7 @@ Stock 1.4.1 and Album-View pre-patched osos both yield a bit-identical patched o
 
 Usage:  python3 scripts/apply_patch.py auto INPUT OUTPUT
         python3 scripts/apply_patch.py dist/ INPUT OUTPUT
-        python3 scripts/apply_patch.py dist/pixo141plus-v1.3.0-mini2g.ipepatch INPUT OUTPUT
+        python3 scripts/apply_patch.py dist/pixo141plus-v1.3.1-mini2g.ipepatch INPUT OUTPUT
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ import zipfile
 from pathlib import Path
 
 MAGIC = b"IPEPATCH1\n"
-PATCH_VERSION = "1.3.0"
+PATCH_VERSION = "1.3.1"
 SECTOR = 0x200
 HEADER_MAGIC_OFFSET = 0x100
 HEADER_DIR_INFO_OFFSET = 0x104
@@ -411,7 +411,7 @@ def load_patches(sources: Path | str | list[Path | str] | tuple[Path | str, ...]
 
 
 def find_default_patches(search_dirs: list[Path] | tuple[Path, ...] | None = None) -> dict[str, tuple[dict, bytes]]:
-    """Locate bundled v1.3.0 .ipepatch files for auto-detection."""
+    """Locate bundled v1.3.1 .ipepatch files for auto-detection."""
     dirs = list(search_dirs) if search_dirs is not None else [
         Path(__file__).resolve().parent,
         Path(__file__).resolve().parent.parent / "dist",

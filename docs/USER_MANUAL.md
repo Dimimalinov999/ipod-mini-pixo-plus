@@ -1,8 +1,8 @@
-# iPod mini (1st & 2nd Generation) — Pixo OS 1.4.1 Plus v1.3.0 User Manual
+# iPod mini (1st & 2nd Generation) — Pixo OS 1.4.1 Plus v1.3.1 User Manual
 
 > **Español:** [Leer el Manual de Usuario en español →](MANUAL_DE_USUARIO.md)
 
-Welcome to **Pixo OS 1.4.1 Plus v1.3.0**, an enhanced build of Apple's final `1.4.1` firmware for both the **iPod mini 2nd Generation** (Hardware-Tested) and **iPod mini 1st Generation** (`[Experimental / Community Hardware Testing]`). It keeps the look, feel and rock-solid reliability of the original software and adds the controls a serious music, podcast and audiobook listener has always wanted: gapless playback, a real equalizer, a live queue, library search, embedded lyrics, honest play counts, in-ear-monitor-friendly volume control and much more.
+Welcome to **Pixo OS 1.4.1 Plus v1.3.1**, an enhanced build of Apple's final `1.4.1` firmware for both the **iPod mini 2nd Generation** (Hardware-Tested) and **iPod mini 1st Generation** (`[Experimental / Community Hardware Testing]`). It keeps the look, feel and rock-solid reliability of the original software and adds the controls a serious music, podcast and audiobook listener has always wanted: gapless playback, a real equalizer, a live queue, library search, embedded lyrics, honest play counts, in-ear-monitor-friendly volume control and much more.
 
 This guide follows the style of Apple's classic *User's Guide*: every feature opens with how the iPod mini behaves without it, then what changes, then exactly which buttons to press.
 
@@ -69,7 +69,7 @@ This guide follows the style of Apple's classic *User's Guide*: every feature op
 
 ### 1.1 What Is Pixo OS 1.4.1 Plus?
 
-Apple's last firmware for the iPod mini is a polished but minimal player: no live queue, no gapless playback, no search, a software equalizer that clips, and a play count that goes up whether you listened to a song or merely skipped to its last second. **Pixo OS 1.4.1 Plus (`v1.3.0`)** keeps Apple's `1.4.1` firmware as its foundation and improves everyday listening across `46` enhancements and `6` UI languages (`English`, `Español`, `Deutsch`, `Français`, `Italiano`, `Português`) without changing the way the iPod looks or feels.
+Apple's last firmware for the iPod mini is a polished but minimal player: no live queue, no gapless playback, no search, a software equalizer that clips, and a play count that goes up whether you listened to a song or merely skipped to its last second. **Pixo OS 1.4.1 Plus (`v1.3.1`)** keeps Apple's `1.4.1` firmware as its foundation and improves everyday listening across `46` enhancements and `6` UI languages (`English`, `Español`, `Deutsch`, `Français`, `Italiano`, `Português`) without changing the way the iPod looks or feels.
 
 **Supported Generations (`A1051`)**
 
@@ -214,6 +214,7 @@ Hold Select on the Music Now Playing screen to open the `Now Playing` action she
 
 - `Shuffle` and `Repeat` change their value on the sheet itself, so you can see the result immediately.
 - If On-The-Go is temporarily unavailable, the sheet flashes `On-The-Go Unavailable` and nothing changes.
+- **Auto-dismiss on idle:** If no wheel or button input occurs for a short idle period, the `Now Playing` context menu (`Hold Select`) automatically dismisses back to `Now Playing` without interrupting playback (any wheel or button input resets the timer).
 
 ### 2.4 Smart Scrobble (Play Counts)
 
@@ -656,7 +657,7 @@ Apple tucks the Sleep Timer and Alarm Clock inside `Extras → Clock`, and hides
 
 **Navigation:** `Settings → Main Menu`. Switch the items you want `On` or `Off`.
 
-`Settings → Main Menu` starts with the `Hold Menu` setting followed by a single flat checklist of `On` / `Off` rows (some rows are indented only to show which group they belong to; every row switches independently). All 27 rows, in exact on-screen order:
+`Settings → Main Menu` starts with the `Hold Menu` setting followed by a single flat checklist of `On` / `Off` rows (child items such as `Search` under `Music`, and `Stopwatch` and `Screen Lock` under `Extras`, are indented to show which group they belong to; every row switches independently). All 27 rows, in exact on-screen order:
 
 1. `Hold Menu` (`Home` / `Light` — inline selector, not an `On` / `Off` toggle; see [1.2](#12-click-wheel-long-press-gestures-and-configurable-hold-menu))
 2. `Music`
@@ -781,9 +782,10 @@ Without this feature, only the physical Hold switch protects your iPod mini from
 | **Select** | Confirm the current digit and advance to the next slot (submits on the 4th digit) |
 | **\|<<** | Step back to the previous digit |
 | **MENU** | Step back to the previous digit; on the 1st digit while unlocked (setting or changing a code), cancels back to the menu (ignored while locked) |
+| **Play/Pause** (hold) | Put the iPod to sleep while locked; wakes back onto the locked combination prompt with any dialed digits cleared to `0 0 0 0` |
 
 - **Wrong combination:** Entering a mismatched code flashes **`Try Again`** and resets all four digits to `0 0 0 0`.
-- **Persistence & protection:** While locked, all navigation and playback inputs outside the unlock screen are blocked (the physical Hold switch still works normally), and the lock stays active across sleep and restarts.
+- **Persistence & protection:** While locked, all navigation and playback inputs outside the unlock screen are blocked (the physical Hold switch still works normally). Holding **Play/Pause** while locked puts the iPod to sleep, and waking it returns directly to the locked combination prompt with dialed digits cleared to `0 0 0 0`; the lock also stays active across restarts.
 - **Forgotten combination recovery:** **Connecting the iPod to a computer in Disk Mode (USB or FireWire) automatically unlocks the screen**, and **`Reset All Settings`** also clears the saved combination and lock state.
 
 ---
@@ -848,7 +850,7 @@ A few improvements work silently in the background.
 | **Search (Character Bar)** | Append character; `clr` clears; `Done` opens Results | Jump directly to Results (when matches exist) | Exit Search | Follows `Hold Menu` | Move along `a–z`, `0–9`, `clr`, `Done` | `\|<<`: backspace; `>>\|`: insert space | Click: play / pause; hold: sleep |
 | **Search (Results List)** | Open Artist (`[A]`) / Album (`[L]`) or play Song (`[S]`) | `Options` on Song (`[S]`) / Album (`[L]`); open Artist (`[A]`) | Back to Character Bar | Follows `Hold Menu` | Scroll matches | Short: previous / next track | Click: play / pause; hold: sleep |
 | **Stopwatch** | Stopped/paused: Start/Resume; running: Lap | While paused: Reset (ignored while running) | Exit (keeps running in background) | Follows `Hold Menu` | Scroll summary & laps | While paused: Reset (ignored while running) | Click: Start / Pause; hold: sleep |
-| **Screen Lock (Tumbler)** | Confirm digit & advance (submits on 4th digit) | — | Step back a digit (cancels setup on digit 1 when unlocked) | — | Roll digit (`0–9`) | `\|<<`: step back a digit | — |
+| **Screen Lock (Tumbler)** | Confirm digit & advance (submits on 4th digit) | — | Step back a digit (cancels setup on digit 1 when unlocked) | — | Roll digit (`0–9`) | `\|<<`: step back a digit | Hold: sleep (wakes to locked prompt cleared to `0 0 0 0`) |
 
 ### 9.2 Complete Settings Menu Map (Top Level and Submenus)
 
@@ -870,6 +872,8 @@ A few improvements work silently in the background.
 | 12 | `Reset All Settings` | `Cancel`, `Reset` | — | [8.2](#82-reset-all-settings-behavior) |
 
 **`Settings → Sound` (7 Rows in Exact On-Screen Order)**
+
+`Settings → Sound`, `Settings → Display`, and `Settings → Playback` render a scrollbar and viewport scrolling whenever rows extend beyond the visible screen area.
 
 | # | Row on screen | Options / values | Factory default | Chapter |
 | ---: | --- | --- | --- | --- |
