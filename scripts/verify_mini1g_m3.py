@@ -41,6 +41,7 @@ from verify_build_141 import (  # noqa: E402
     verify_lyrics_rom_strict,
     verify_screen_lock_rom_strict,
     verify_search_rom_strict,
+    verify_settings_submenus_rom_strict,
     verify_unstubbed_phase32d_rom,
     verify_unstubbed_sw_rom,
 )
@@ -224,9 +225,9 @@ def suite_m3_0_static_audit(
     if full_40:
         assert int(manifest["sections"]["text"]) == 135224
         assert int(manifest["sections"]["rodata"]) == 8684
-        assert int(manifest["sections"]["resource_tail"]) == 127024
+        assert int(manifest["sections"]["resource_tail"]) == 128700
         assert int(manifest["new_osos_len"]) == len(enhanced_osos) <= tgt.text_limit
-        assert int(manifest["remaining_tail_bytes"]) > 60 * 1024
+        assert int(manifest["remaining_tail_bytes"]) > 58 * 1024
         assert heap_start == 0x10538850, f"Unexpected heap_floor 0x{heap_start:08X}"
         assert heap_size > 26 * 1024 * 1024
     assert enhanced_osos[-4:] == b141.END_MARKER and len(enhanced_osos) % 4 == 0
@@ -431,12 +432,20 @@ def suite_m3_1_pixo_i18n_and_parity(
     loc_s = _pixo_locale_directory_1g(stock_1g)
 
     if full_40:
-        exp_counts = {"BMap": 97, "LDTm": 1, "Menu": 38, "Str ": 606, "TCmd": 1, "Type": 116, "View": 362}
+        exp_counts = {"BMap": 97, "LDTm": 1, "Menu": 41, "Str ": 609, "TCmd": 1, "Type": 116, "View": 368}
         got_counts = {k: len(v) for k, v in main_e.items()}
         assert got_counts == exp_counts, f"MAIN counts {got_counts} != {exp_counts}"
         m278d_off, m278d_sz = main_e["Menu"][0x278D]
         m278d_rows = b141.pixo_records(enhanced_osos[m278d_off : m278d_off + m278d_sz])
-        assert len(m278d_rows) == 26, f"Menu 0x278D rows={len(m278d_rows)} != 26"
+        assert len(m278d_rows) == 12, f"Menu 0x278D rows={len(m278d_rows)} != 12"
+        assert [_word(r, 32) for r in m278d_rows] == [
+            0xFFAF, 0xFFAE, 0xFFAD, 0xFFAC, 0x6173, 0x6174, 0x6175, 0xFF9C, 0xFF9B, 0xFFD8, 0xFF9A, 0xFF99
+        ]
+        m6173_r = b141.pixo_records(enhanced_osos[main_e["Menu"][0x6173][0] : main_e["Menu"][0x6173][0] + main_e["Menu"][0x6173][1]])
+        m6174_r = b141.pixo_records(enhanced_osos[main_e["Menu"][0x6174][0] : main_e["Menu"][0x6174][0] + main_e["Menu"][0x6174][1]])
+        m6175_r = b141.pixo_records(enhanced_osos[main_e["Menu"][0x6175][0] : main_e["Menu"][0x6175][0] + main_e["Menu"][0x6175][1]])
+        assert len(m6173_r) == 7 and len(m6174_r) == 8 and len(m6175_r) == 2
+        assert (len(m278d_rows) - 3) + len(m6173_r) + len(m6174_r) + len(m6175_r) == 26
         assert not any(_word(r, 24) == 0x610B for r in m278d_rows), "Hold Menu 0x610B must not reside in Menu 0x278D"
         m278f_o0, m278f_s0 = main_e["Menu"][0x278F]
         m278f_r0 = b141.pixo_records(enhanced_osos[m278f_o0 : m278f_o0 + m278f_s0])
@@ -492,7 +501,8 @@ def suite_m3_1_pixo_i18n_and_parity(
         assert any(_word(r, 12) == 0x616A for r in v250d_r)
         s6169_o, s6169_s = main_e["Str "][0x6169]
         assert enhanced_osos[s6169_o : s6169_o + s6169_s] == b"Lyrics\x00"
-        m278d_o2, m278d_s2 = main_e["Menu"][0x278D]
+        lyr_mid = 0x6174 if "settings_submenus" in feat_set else 0x278D
+        m278d_o2, m278d_s2 = main_e["Menu"][lyr_mid]
         m278d_r2 = b141.pixo_records(enhanced_osos[m278d_o2 : m278d_o2 + m278d_s2])
         lyr_m_idxs = [i for i, r in enumerate(m278d_r2) if _word(r, 24) == 0x6169]
         assert len(lyr_m_idxs) == 1 and _word(m278d_r2[lyr_m_idxs[0]], 32) == 0x6169
@@ -606,6 +616,7 @@ def suite_m3_1_pixo_i18n_and_parity(
                 + (8 if "screen_lock" in feat_set else 0)
                 + (1 if "lyrics" in feat_set else 0)
                 + (5 if "search" in feat_set else 0)
+                + (3 if "settings_submenus" in feat_set else 0)
             )
             if full_40:
                 assert len(eloc["entries"]) == exp_loc_cnt, f"Locale {code} count {len(eloc['entries'])} != {exp_loc_cnt}"
@@ -638,6 +649,8 @@ def suite_m3_1_pixo_i18n_and_parity(
                     assert w10 <= 33, f"{code} 0x6128 Done ({text!r}) width {w10} > 33"
                 if sid == 0x6133:
                     assert w10 <= 75, f"{code} 0x6133 ({text!r}) width {w10} > 75"
+                if sid in (0x6173, 0x6174, 0x6175):
+                    assert w10 <= 78, f"{code} 0x{sid:04X} ({text!r}) width {w10} > 78"
                 if sid in toggle_keys:
                     gap = 0 if (code == "esES" and sid == 0x6147) else 6
                     assert w10 + gap + on_off_max <= 114, f"{code} toggle 0x{sid:04X} > 114"
@@ -649,21 +662,23 @@ def suite_m3_1_pixo_i18n_and_parity(
                     assert not miss7l and w7l <= 126, f"{code} 0x61FE Pixo7B w={w7l}>126 miss={miss7l}"
 
 
-        # Check all Settings Menu 0x278D row labels <= 114 px across MAIN and all 4 locales
-        m278d_off, m278d_sz = main_e["Menu"][0x278D]
-        for row in b141.pixo_records(enhanced_osos[m278d_off : m278d_off + m278d_sz]):
-            label_id = _word(row, 20)
-            if label_id in main_e["Str "]:
-                lo, ls = main_e["Str "][label_id]
-                txt = enhanced_osos[lo : lo + ls].rstrip(b"\x00").decode("utf-8")
-                w, miss = f10.measure(txt)
-                assert not miss and w <= 114, f"MAIN Settings row 0x{label_id:04X} ({txt!r}) w={w} miss={miss}"
-            for code in configured_locales:
-                ent = loc_e[code]["entries"].get(label_id) or main_e["Str "].get(label_id)
-                if ent is not None:
-                    txt = enhanced_osos[ent[0] : ent[0] + ent[1]].rstrip(b"\x00").decode("utf-8")
+        # Check all Settings Menu 0x278D (+ submenus 0x6173..0x6175) row labels <= 114 px across MAIN and all 4 locales
+        sm_menus_chk = [0x278D] + ([m for m in (0x6173, 0x6174, 0x6175) if m in main_e["Menu"]] if "settings_submenus" in feat_set else [])
+        for chk_mid in sm_menus_chk:
+            m_chk_off, m_chk_sz = main_e["Menu"][chk_mid]
+            for row in b141.pixo_records(enhanced_osos[m_chk_off : m_chk_off + m_chk_sz]):
+                label_id = _word(row, 20)
+                if label_id in main_e["Str "]:
+                    lo, ls = main_e["Str "][label_id]
+                    txt = enhanced_osos[lo : lo + ls].rstrip(b"\x00").decode("utf-8")
                     w, miss = f10.measure(txt)
-                    assert not miss and w <= 114, f"{code} Settings row 0x{label_id:04X} ({txt!r}) w={w} miss={miss}"
+                    assert not miss and w <= 114, f"MAIN Settings 0x{chk_mid:04X} row 0x{label_id:04X} ({txt!r}) w={w} miss={miss}"
+                for code in configured_locales:
+                    ent = loc_e[code]["entries"].get(label_id) or main_e["Str "].get(label_id)
+                    if ent is not None:
+                        txt = enhanced_osos[ent[0] : ent[0] + ent[1]].rstrip(b"\x00").decode("utf-8")
+                        w, miss = f10.measure(txt)
+                        assert not miss and w <= 114, f"{code} Settings 0x{chk_mid:04X} row 0x{label_id:04X} ({txt!r}) w={w} miss={miss}"
 
     # 4. Exact structural & payload parity against Mini 2G build (when full 40 & 2G build present)
     mini2g_osos_path = ROOT / "build" / "mini2g_141_enhanced_osos.bin"
@@ -679,11 +694,11 @@ def suite_m3_1_pixo_i18n_and_parity(
                 assert enhanced_osos[o1 : o1 + s1] == enh_2g[o2 : o2 + s2], (
                     f"MAIN {grp} 0x{key:04X} payload mismatch vs Mini 2G"
                 )
-        parity_msg = "100% byte-exact Menu 0x278D (26 rows) & Menu 0x278F[0]=0x610B (27 rows), BMap, Str, View & TCmd parity vs Mini 2G"
+        parity_msg = "100% byte-exact Menu 0x278D (12 rows) + 0x6173..0x6175 (7+8+2=17 rows) & Menu 0x278F[0]=0x610B (27 rows), BMap, Str, View & TCmd parity vs Mini 2G"
 
     return True, [
         f"PASS [Suite M3-1]: ALBUM_VIEW_SPANS ({len(span_diffs)} diff bytes), MAIN ({len(main_e['Str '])} Str, "
-        f"{len(main_e['Menu'])} Menu, {len(main_e['View'])} View), 4 locales (523 Str each) & 14 untouched "
+        f"{len(main_e['Menu'])} Menu, {len(main_e['View'])} View), 4 locales ({len(loc_e['esES']['entries'])} Str each) & 14 untouched "
         f"locales (399 Str, 0 diffs), 0 glyph gaps across 4 fonts, Settings <=114px, {parity_msg}."
     ]
 
@@ -1319,6 +1334,24 @@ def suite_m3_2_scriptvm(
         vm.call(un_atoms[11], 0)  # un_leave -> UN_OP_LEAVE (-83886078 = 0xFB000002)
         assert ("method", (0x8B9, 0xEE, (-83886078,))) in vm.calls, f"un_leave calls={vm.calls}"
         executed_flows.append("up_next")
+
+    if "settings_submenus" in feat_set:
+        res_dir_sm = manifest["applied"]["resources"]
+        sm_entry = next(x for x in res_dir_sm["mutations"] if x["feature"] == "settings_submenus")
+        sm_atoms = [int(a) for a in sm_entry["tcmd_atoms"]]
+        assert len(sm_atoms) == 6, f"Expected 6 settings_submenus TCmd atoms, got {len(sm_atoms)}"
+        for idx, (mid, scr_vid) in enumerate(((0x6173, 0x6110), (0x6174, 0x6111), (0x6175, 0x6112))):
+            op_a, sc_a = sm_atoms[2 * idx], sm_atoms[2 * idx + 1]
+            vm = _new_vm()
+            vm.call(op_a, 0)
+            assert ("atom", (1751, (0x80, mid))) in vm.calls
+            assert ("method", (0x8A9, 0x74, (sc_a,))) in vm.calls
+            assert ("atom", (1802, ())) in vm.calls
+            vm.calls.clear()
+            vm.call(sc_a, 0)
+            assert ("method", (0x8AA, 0x88, (0x261D,))) in vm.calls
+            assert ("atom", (1718, (scr_vid,))) in vm.calls
+        executed_flows.append("settings_submenus")
 
     return True, [
         f"PASS [Suite M3-2]: ScriptVM 0x319A18 table == Mini 2G 0x319664 (1,824B), DFS passed all "
@@ -3173,9 +3206,23 @@ def suite_m3_6_containers_slices_and_ipepatch(
                 ("lyrics_screen_lock", ["lyrics", "screen_lock"]),
                 ("search_solo", ["search"]),
                 ("search_screen_lock", ["search", "screen_lock"]),
+                ("settings_submenus_solo", ["settings_submenus"]),
             )
             for tag, feats in slices:
                 elf_s, osos_s, man_s = _build_temp_mini1g(tmp_dir, tag, feats)
+                if tag == "settings_submenus_solo":
+                    assert not elf_s.exists(), "settings_submenus_solo must emit no ELF"
+                    assert int(man_s["sections"]["text"]) == 0
+                    assert int(man_s["sections"]["rodata"]) == 0
+                    assert int(man_s["sections"]["bss"]) == 0
+                    assert int(man_s["sections"]["elf_bytes"]) == 0
+                    assert int(man_s["sections"]["resource_tail"]) == 56972
+                    sm_s_ok, sm_s_det = verify_settings_submenus_rom_strict(
+                        osos_s, elf_s, feats, target_name="mini1g", manifest=man_s
+                    )
+                    assert sm_s_ok, f"settings_submenus_solo SM-ROM failed: {sm_s_det}"
+                    slice_count += 1
+                    continue
                 exp_slice_bss = (
                     356 if tag == "stopwatch_solo" else
                     88 if tag == "screen_lock_solo" else
@@ -3387,6 +3434,15 @@ def run_verification(
         details.extend(det)
     else:
         details.append("SKIP [SR-ROM]: Partial feature slice omits search.")
+
+    if "settings_submenus" in feat_set:
+        ok, det = verify_settings_submenus_rom_strict(
+            enhanced_osos, elf_path, list(manifest["features"]), target_name="mini1g", manifest=manifest
+        )
+        all_ok = all_ok and ok
+        details.extend(det)
+    else:
+        details.append("SKIP [SM-ROM]: Partial feature slice omits settings_submenus.")
 
     ok, det = suite_m3_6_containers_slices_and_ipepatch(
         enhanced_osos, manifest, run_modular_slices=full_40

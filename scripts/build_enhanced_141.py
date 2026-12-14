@@ -32,7 +32,7 @@ DEFAULT_FEATURES = (
     "album_view,gapless,menu_scroll,artists_comp,hold_menu,volume_limit,perf_fixes,"
     "np_actions,sleep_shortcut,otg_actions,letters_scroll,disc_headings,scroll_hotpaths,"
     "lcd_serialization,timer_recovery,alarm_light,alarm_pattern,pomodoro,clock_shortcuts,"
-    "media_filter,media_actions,skip_guard,about_battery,play_next,queue_actions,browse_actions,header_battery,sleep_eot,media_restart,jack_resume,np_spoken_meta,hw_tone,artist_chrono,browse_backstack,up_next,smart_scrobble,iem_audio,playlist_actions,bt_accessory,i18n,skip_shuffle,stopwatch,screen_lock,lyrics,search"
+    "media_filter,media_actions,skip_guard,about_battery,play_next,queue_actions,browse_actions,header_battery,sleep_eot,media_restart,jack_resume,np_spoken_meta,hw_tone,artist_chrono,browse_backstack,up_next,smart_scrobble,iem_audio,playlist_actions,bt_accessory,i18n,skip_shuffle,stopwatch,screen_lock,lyrics,search,settings_submenus"
 )
 
 SECTOR = 0x200
@@ -125,6 +125,7 @@ CANONICAL_RESOURCE_STAGE_ORDER = (
     "screen_lock",
     "lyrics",
     "search",
+    "settings_submenus",
     "i18n",
 )
 FEATURE_DEPENDENCIES: dict[str, tuple[str, ...]] = {
@@ -159,6 +160,7 @@ FEATURE_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "screen_lock": (),
     "lyrics": (),
     "search": (),
+    "settings_submenus": (),
 }
 
 STARTUP_PATCHES = (
@@ -5993,6 +5995,176 @@ def mutate_screen_lock_resources(composer: PixoResourceComposer) -> dict:
     return info
 
 
+def mutate_settings_submenus_resources(composer: PixoResourceComposer) -> dict:
+    """Reorganize Settings Menu 0x278D into Sound (0x6173), Display (0x6174), and Playback (0x6175) submenus."""
+    specs = (
+        (0x6173, 0x6110, b"Sound\x00", (0x6120, 0x27BE, 0x61E0, 0x6182, 0xFF9F, 0x61D4, 0x61B9, 0xFF9D)),
+        (0x6174, 0x6111, b"Display\x00", (0xFFAB, 0x6150, 0xFF9E, 0x61B0, 0x61BE, 0x6169, 0x61F0, 0x61BF)),
+        (0x6175, 0x6112, b"Playback\x00", (0xFFDE, 0x617E, 0x6178, 0x6179)),
+    )
+    reserved_ids = (0x6173, 0x6174, 0x6175, 0x6110, 0x6111, 0x6112)
+    for k in reserved_ids:
+        for tag in composer.headers:
+            if composer.has_key(tag, k):
+                raise ValueError(f"settings_submenus key {tag} 0x{k:04X} already allocated")
+        for code in composer.locales:
+            if composer.has_locale_str(code, k):
+                raise ValueError(f"settings_submenus locale {code!r} Str 0x{k:04X} already allocated")
+
+    rows = pixo_records(composer.get("Menu", 0x278D))
+    if any(len(r) != 40 for r in rows):
+        raise ValueError("Unexpected non-40B record in Settings Menu 0x278D")
+    orig_len = len(rows)
+
+    mainmenu_matches = [
+        r
+        for r in rows
+        if word(r, 24) == 0x278F and word(r, 28) == 0x2780 and word(r, 32) == 0xFFAE
+    ]
+    repeat_idxs = [
+        i for i, r in enumerate(rows) if word(r, 24) == 0x27B9 and word(r, 32) == 0xFFAC
+    ]
+    if len(mainmenu_matches) != 1 or len(repeat_idxs) != 1:
+        raise ValueError(
+            f"Unexpected Settings Menu 0x278D layout (mainmenu={len(mainmenu_matches)}, repeat={repeat_idxs})"
+        )
+    mainmenu_row = mainmenu_matches[0]
+    repeat_idx = repeat_idxs[0]
+
+    by_w8: dict[int, list[tuple[int, bytes]]] = {}
+    for idx, rec in enumerate(rows):
+        by_w8.setdefault(word(rec, 32), []).append((idx, rec))
+
+    harvested_idxs: set[int] = set()
+    active_submenus: list[tuple[int, int, bytes, list[bytes]]] = []
+    for menu_id, screen_view_id, main_str, w8_order in specs:
+        sub_rows: list[bytes] = []
+        for key in w8_order:
+            hits = by_w8.get(key, ())
+            if len(hits) > 1:
+                raise ValueError(f"Duplicate Settings Menu 0x278D w8=0x{key:04X} rows: {[i for i, _ in hits]}")
+            if hits:
+                idx, rec = hits[0]
+                if idx in harvested_idxs:
+                    raise ValueError(f"Menu 0x278D row {idx} (w8=0x{key:04X}) harvested twice")
+                harvested_idxs.add(idx)
+                sub_rows.append(rec)
+        if sub_rows:
+            active_submenus.append((menu_id, screen_view_id, main_str, sub_rows))
+
+    kept_before = [rows[i] for i in range(repeat_idx + 1) if i not in harvested_idxs]
+    kept_after = [rows[i] for i in range(repeat_idx + 1, orig_len) if i not in harvested_idxs]
+    kept_idxs = [i for i in range(orig_len) if i not in harvested_idxs]
+    if (
+        len(kept_before) + len(kept_after) + sum(len(s[3]) for s in active_submenus) != orig_len
+        or set(kept_idxs) | harvested_idxs != set(range(orig_len))
+        or set(kept_idxs) & harvested_idxs
+    ):
+        raise ValueError("Zero-orphan partition invariant failed for Menu 0x278D")
+    if not kept_after or word(kept_after[-1], 32) != 0xFF99:
+        raise ValueError("Expected Reset All Settings (w8=0xFF99) to remain last in Menu 0x278D")
+
+    v261a_tpl = composer.get("View", 0x261A)
+    if (
+        len(v261a_tpl) != 96
+        or word(v261a_tpl, 0) != 1
+        or word(v261a_tpl, 8) != 0x1800
+        or struct.unpack_from("<3I", v261a_tpl, 32) != (0, 0x80000002, 1)
+    ):
+        raise ValueError("Unexpected stock View 0x261A layout for settings_submenus")
+
+    v278d_tpl = composer.get("View", 0x278D)
+    v278d_recs = pixo_records(v278d_tpl)
+    if (
+        len(v278d_tpl) != 84
+        or len(v278d_recs) != 1
+        or word(v278d_recs[0], 4) != 0x1780
+        or word(v278d_recs[0], 12) != 0xFF1E
+    ):
+        raise ValueError("Unexpected stock View 0x278D layout for settings_submenus")
+
+    tcmd_blob = composer.get("TCmd", 0x2380)
+    max_atom, head, _, _, explicit_ids, footer, orig_funcs = tcmd_parse(tcmd_blob)
+    sm_base = max(max_atom, 2287)
+    next_atom = sm_base
+    added_funcs: list[tuple[int, int, int, int, bytes]] = []
+    added_ids: list[int] = []
+    parent_rows: list[bytes] = []
+    submenu_meta: list[dict] = []
+    root_rows = len(pixo_records(composer.get("View", 0x250D)))
+
+    for menu_id, screen_view_id, main_str, sub_rows in active_submenus:
+        root_rows = _append_root_view_row(composer, 0x2790, screen_view_id)
+        container = bytearray(v261a_tpl)
+        struct.pack_into("<II", container, 16, menu_id, 0xFFFFFFFF)
+        composer.put("View", screen_view_id, bytes(container), require_new=True)
+        composer.put("View", menu_id, v278d_tpl, require_new=True)
+        composer.put("Menu", menu_id, struct.pack("<I", len(sub_rows)) + b"".join(sub_rows), require_new=True)
+        composer.put("Str ", menu_id, main_str, require_new=True)
+
+        open_atom, screen_atom = next_atom, next_atom + 1
+        next_atom += 2
+        opening = (
+            tcmd_call(1751, tcmd_int(0x80), tcmd_int(menu_id))
+            + tcmd_method(0x74, tcmd_sym(screen_atom), owner=0x8A9)
+            + tcmd_call(1802)
+            + b"\x43\x05"
+        )
+        screen = (
+            tcmd_call(1744)
+            + tcmd_method(0x88, tcmd_int(0x261D), owner=0x8AA)
+            + tcmd_call(1718, tcmd_int(screen_view_id))
+            + b"\x43\x05"
+        )
+        added_funcs.extend((
+            (open_atom, 1, 0, 4, opening),
+            (screen_atom, 1, 0, 4, screen),
+        ))
+        added_ids.extend((open_atom, screen_atom))
+
+        chev = bytearray(mainmenu_row)
+        for off, val in ((4, 0x22), (12, open_atom * 4 + 2), (16, 0), (20, menu_id), (32, menu_id)):
+            struct.pack_into("<I", chev, off, val)
+        parent_rows.append(bytes(chev))
+        submenu_meta.append({
+            "menu": f"0x{menu_id:04X}",
+            "screen_view": f"0x{screen_view_id:04X}",
+            "rows": len(sub_rows),
+            "w8_keys": [f"0x{word(r, 32):04X}" for r in sub_rows],
+            "atoms": [open_atom, screen_atom],
+        })
+
+    new_278d = kept_before + parent_rows + kept_after
+    if (len(new_278d) - len(parent_rows)) + sum(len(s[3]) for s in active_submenus) != orig_len:
+        raise ValueError("Final Menu 0x278D zero-orphan row count check failed")
+    composer.put("Menu", 0x278D, struct.pack("<I", len(new_278d)) + b"".join(new_278d))
+
+    composer.put(
+        "TCmd",
+        0x2380,
+        tcmd_serialize(
+            tcmd_blob,
+            next_atom,
+            head,
+            explicit_ids + tuple(added_ids),
+            footer,
+            list(orig_funcs) + added_funcs,
+        ),
+    )
+    composer.meta["settings_submenus_atoms"] = tuple(added_ids)
+
+    info = {
+        "feature": "settings_submenus",
+        "root_view_rows": root_rows,
+        "menu_278d_orig_rows": orig_len,
+        "menu_278d_rows": len(new_278d),
+        "submenus": submenu_meta,
+        "tcmd_atoms": added_ids,
+    }
+    composer.change_log.append(info)
+    return info
+
+
 def mutate_i18n_resources(composer: PixoResourceComposer) -> dict:
     """Externalize runtime Str IDs to MAIN and emit active-feature localized Str tables."""
     table_path = PATCHES_DIR / "i18n" / "translations.json"
@@ -7906,6 +8078,14 @@ def build_i18n_feature() -> FeatureSpec:
     )
 
 
+def build_settings_submenus_feature() -> FeatureSpec:
+    """Return the pure-resource FeatureSpec for Settings Sound/Display/Playback submenus."""
+    return FeatureSpec(
+        name="settings_submenus",
+        resource_mutator=mutate_settings_submenus_resources,
+    )
+
+
 def build_stopwatch_feature(
     with_pomodoro: bool = False,
     with_i18n: bool = False,
@@ -8431,6 +8611,7 @@ FEATURE_REGISTRY = {
     "screen_lock": build_screen_lock_feature,
     "lyrics": build_lyrics_feature,
     "search": build_search_feature,
+    "settings_submenus": build_settings_submenus_feature,
 }
 
 

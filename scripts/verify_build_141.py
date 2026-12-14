@@ -708,6 +708,7 @@ def audit_resources(
         + (3 if "screen_lock" in features else 0)
         + (1 if "lyrics" in features else 0)
         + (1 if "search" in features else 0)
+        + (6 if "settings_submenus" in features else 0)
     )
     if len(weiv) != exp_view_cnt:
         ok = False
@@ -748,6 +749,7 @@ def audit_resources(
         + (3 if "hold_menu" in features else 0)
         + (1 if "lyrics" in features else 0)
         + (5 if "search" in features else 0)
+        + (3 if "settings_submenus" in features else 0)
     )
     if len(strs) != exp_main_strs:
         ok = False
@@ -865,6 +867,11 @@ def audit_resources(
         srch_base = next_atom
         exp_ids.extend(range(srch_base, srch_base + 12))
         next_atom += 12
+    sm_base = None
+    if "settings_submenus" in features:
+        sm_base = next_atom
+        exp_ids.extend(range(sm_base, sm_base + 6))
+        next_atom += 6
 
     if footer != (70, 0):
         ok = False
@@ -929,6 +936,7 @@ def audit_resources(
         + ([0x615C, 0x615A] if "screen_lock" in features else [])
         + ([0x616A] if "lyrics" in features else [])
         + ([0x6123] if "search" in features else [])
+        + ([0x6110, 0x6111, 0x6112] if "settings_submenus" in features else [])
     )
     v250d_off, v250d_sz = weiv[0x250D]
     v250d_rows = pixo_records(enhanced_osos[v250d_off : v250d_off + v250d_sz])
@@ -1061,43 +1069,67 @@ def audit_resources(
         else:
             details.append(f"PASS: View 0x6120 Option A layout verified on 138x91: {geom}.")
 
-        # Menu 0x278D at index 4 (plus untouched Shuffle [2] and Repeat [3])
+        # Menu 0x278D at index 4 (plus untouched Shuffle [2] and Repeat [3]), or Menu 0x6173[0] under settings_submenus
         m_off, m_sz = menus[0x278D]
         m_blob = enhanced_osos[m_off : m_off + m_sz]
-        exp_278d_rows = (
-            16
-            + (1 if "artist_chrono" in features else 0)
-            + (1 if "alarm_light" in features else 0)
-            + (1 if "album_view" in features else 0)
-            + (1 if "menu_scroll" in features else 0)
-            + (1 if "lyrics" in features else 0)
-            + (1 if "skip_guard" in features else 0)
-            + (1 if "header_battery" in features else 0)
-            + (1 if "jack_resume" in features else 0)
-            + (1 if "iem_audio" in features else 0)
-            + (1 if "bt_accessory" in features else 0)
-        )
         row2 = m_blob[4 + 2 * 40 : 4 + 3 * 40]
         row3 = m_blob[4 + 3 * 40 : 4 + 4 * 40]
-        row4 = m_blob[4 + 4 * 40 : 4 + 5 * 40]
-        if (
-            word(m_blob, 0) != exp_278d_rows
-            or word(row2, 4) != 0x26
-            or word(row2, 24) != 0x27B5
-            or word(row3, 4) != 0x26
-            or word(row3, 24) != 0x27B9
-            or word(row4, 4) != 0x22
-            or word(row4, 12) != vol_base * 4 + 2
-            or word(row4, 20) != 0x6120
-            or word(row4, 24) != 0x27B3
-            or word(row4, 32) != 0x6120
-        ):
-            ok = False
-            details.append("FAIL: Menu 0x278D Volume Limit row[4] or Shuffle/Repeat rows mismatch")
+        if "settings_submenus" in features:
+            m6173_off, m6173_sz = menus.get(0x6173, (0, 0))
+            m6173_rows = pixo_records(enhanced_osos[m6173_off : m6173_off + m6173_sz]) if m6173_sz else []
+            row4 = m6173_rows[0] if m6173_rows else b""
+            if (
+                word(row2, 4) != 0x26
+                or word(row2, 24) != 0x27B5
+                or word(row3, 4) != 0x26
+                or word(row3, 24) != 0x27B9
+                or any(word(r, 32) == 0x6120 for r in pixo_records(m_blob))
+                or len(row4) != 40
+                or word(row4, 4) != 0x22
+                or word(row4, 12) != vol_base * 4 + 2
+                or word(row4, 20) != 0x6120
+                or word(row4, 24) != 0x27B3
+                or word(row4, 32) != 0x6120
+            ):
+                ok = False
+                details.append("FAIL: Menu 0x6173[0] Volume Limit row or Menu 0x278D Shuffle/Repeat mismatch")
+            else:
+                details.append(
+                    f"PASS: Menu 0x6173[0] preserves Volume Limit (absent from 0x278D; TCmd atoms {vol_base}..{vol_base + 5})."
+                )
         else:
-            details.append(
-                f"PASS: Menu 0x278D ({exp_278d_rows} rows) preserves Volume Limit at [4] (TCmd atoms {vol_base}..{vol_base + 5})."
+            exp_278d_rows = (
+                16
+                + (1 if "artist_chrono" in features else 0)
+                + (1 if "alarm_light" in features else 0)
+                + (1 if "album_view" in features else 0)
+                + (1 if "menu_scroll" in features else 0)
+                + (1 if "lyrics" in features else 0)
+                + (1 if "skip_guard" in features else 0)
+                + (1 if "header_battery" in features else 0)
+                + (1 if "jack_resume" in features else 0)
+                + (1 if "iem_audio" in features else 0)
+                + (1 if "bt_accessory" in features else 0)
             )
+            row4 = m_blob[4 + 4 * 40 : 4 + 5 * 40]
+            if (
+                word(m_blob, 0) != exp_278d_rows
+                or word(row2, 4) != 0x26
+                or word(row2, 24) != 0x27B5
+                or word(row3, 4) != 0x26
+                or word(row3, 24) != 0x27B9
+                or word(row4, 4) != 0x22
+                or word(row4, 12) != vol_base * 4 + 2
+                or word(row4, 20) != 0x6120
+                or word(row4, 24) != 0x27B3
+                or word(row4, 32) != 0x6120
+            ):
+                ok = False
+                details.append("FAIL: Menu 0x278D Volume Limit row[4] or Shuffle/Repeat rows mismatch")
+            else:
+                details.append(
+                    f"PASS: Menu 0x278D ({exp_278d_rows} rows) preserves Volume Limit at [4] (TCmd atoms {vol_base}..{vol_base + 5})."
+                )
 
         # Str 0x6120 / 0x6122
         s0_off, s0_sz = strs[0x6120]
@@ -1383,27 +1415,37 @@ def audit_resources(
             details.append("FAIL: Str 0x6150 ('Alarm Backlight') missing or mismatch")
 
         m278d_rows = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
-        exp_278d = (
-            15
-            + (1 if "volume_limit" in features else 0)
-            + (1 if "artist_chrono" in features else 0)
-            + 1
-            + (1 if "album_view" in features else 0)
-            + (1 if "menu_scroll" in features else 0)
-            + (1 if "lyrics" in features else 0)
-            + (1 if "skip_guard" in features else 0)
-            + (1 if "header_battery" in features else 0)
-            + (1 if "jack_resume" in features else 0)
-            + (1 if "iem_audio" in features else 0)
-            + (1 if "bt_accessory" in features else 0)
-        )
-        bl_idxs = [i for i, r in enumerate(m278d_rows) if word(r, 24) == 0x27A3]
-        al_offset = 1
-        if len(m278d_rows) != exp_278d or len(bl_idxs) != 1 or bl_idxs[0] + al_offset >= len(m278d_rows):
-            al_ok = False
-            details.append(f"FAIL: Menu 0x278D Alarm Backlight layout invalid (rows={len(m278d_rows)}, bl={bl_idxs})")
+        if "settings_submenus" in features:
+            al_target_name = "Menu 0x6174"
+            al_rows = pixo_records(enhanced_osos[menus[0x6174][0] : menus[0x6174][0] + menus[0x6174][1]])
+            exp_278d = len(al_rows)
+            if any(word(r, 24) == 0x6150 for r in m278d_rows):
+                al_ok = False
+                details.append("FAIL: Alarm Backlight 0x6150 leaked in Menu 0x278D under settings_submenus")
         else:
-            al_row = m278d_rows[bl_idxs[0] + al_offset]
+            al_target_name = "Menu 0x278D"
+            al_rows = m278d_rows
+            exp_278d = (
+                15
+                + (1 if "volume_limit" in features else 0)
+                + (1 if "artist_chrono" in features else 0)
+                + 1
+                + (1 if "album_view" in features else 0)
+                + (1 if "menu_scroll" in features else 0)
+                + (1 if "lyrics" in features else 0)
+                + (1 if "skip_guard" in features else 0)
+                + (1 if "header_battery" in features else 0)
+                + (1 if "jack_resume" in features else 0)
+                + (1 if "iem_audio" in features else 0)
+                + (1 if "bt_accessory" in features else 0)
+            )
+        bl_idxs = [i for i, r in enumerate(al_rows) if word(r, 24) == 0x27A3]
+        al_offset = 1
+        if len(al_rows) != exp_278d or len(bl_idxs) != 1 or bl_idxs[0] + al_offset >= len(al_rows):
+            al_ok = False
+            details.append(f"FAIL: {al_target_name} Alarm Backlight layout invalid (rows={len(al_rows)}, bl={bl_idxs})")
+        else:
+            al_row = al_rows[bl_idxs[0] + al_offset]
             if (
                 word(al_row, 4),
                 word(al_row, 8),
@@ -1415,10 +1457,10 @@ def audit_resources(
                 word(al_row, 32),
             ) != (0x26, 0x1B42, 2007 * 4 + 2, 0, 0x6150, 0x6150, 0x2780, 0x6150):
                 al_ok = False
-                details.append(f"FAIL: Menu 0x278D[{bl_idxs[0] + al_offset}] Alarm Backlight row fields mismatch")
+                details.append(f"FAIL: {al_target_name}[{bl_idxs[0] + al_offset}] Alarm Backlight row fields mismatch")
         if al_ok:
             details.append(
-                f"PASS: alarm_light verified (Str 0x6150='Alarm Backlight', Menu 0x278D[{bl_idxs[0] + al_offset}] after Backlight Timer, {exp_278d} total rows)."
+                f"PASS: alarm_light verified (Str 0x6150='Alarm Backlight', {al_target_name}[{bl_idxs[0] + al_offset}] after Backlight Timer, {exp_278d} rows)."
             )
         else:
             ok = False
@@ -2133,30 +2175,42 @@ def audit_resources(
         skip_open, skip_screen = skip_base, skip_base + 1
         sg_ok = True
         m_off, m_sz = menus[0x278D]
-        m_rows = pixo_records(enhanced_osos[m_off : m_off + m_sz])
-        exp_rows = (
-            15
-            + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'lyrics') if f in features)
-            + 1
-            + (1 if "header_battery" in features else 0)
-            + (1 if "jack_resume" in features else 0)
-            + (1 if "iem_audio" in features else 0)
-            + (1 if "bt_accessory" in features else 0)
-        )
+        m278d_sg_rows = pixo_records(enhanced_osos[m_off : m_off + m_sz])
+        if "settings_submenus" in features:
+            sg_menu_name = "Menu 0x6175"
+            m_rows = pixo_records(enhanced_osos[menus[0x6175][0] : menus[0x6175][0] + menus[0x6175][1]])
+            exp_rows = 2
+            exp_ab_idx = 0
+            if any(word(r, 24) in (0x6178, 0x6179) or word(r, 20) == 0x617E for r in m278d_sg_rows):
+                sg_ok = False
+                details.append("FAIL: skip_guard row still present in Menu 0x278D under settings_submenus")
+        else:
+            sg_menu_name = "Menu 0x278D"
+            m_rows = m278d_sg_rows
+            exp_rows = (
+                15
+                + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'lyrics') if f in features)
+                + 1
+                + (1 if "header_battery" in features else 0)
+                + (1 if "jack_resume" in features else 0)
+                + (1 if "iem_audio" in features else 0)
+                + (1 if "bt_accessory" in features else 0)
+            )
+            exp_ab_idx = 5 + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'lyrics') if f in features)
         ab_idxs = [i for i, r in enumerate(m_rows) if len(r) == 40 and word(r, 24) == 0x27AB]
         if len(m_rows) != exp_rows or len(ab_idxs) != 1:
             sg_ok = False
-            details.append(f"FAIL: skip_guard Menu 0x278D row count {len(m_rows)} != {exp_rows} or Audiobooks idx {ab_idxs}")
+            details.append(f"FAIL: skip_guard {sg_menu_name} row count {len(m_rows)} != {exp_rows} or Audiobooks idx {ab_idxs}")
         else:
             ab = ab_idxs[0]
-            if ab != 5 + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'lyrics') if f in features):
+            if ab != exp_ab_idx:
                 sg_ok = False
-                details.append(f"FAIL: skip_guard Audiobooks row index {ab} shifted unexpectedly")
+                details.append(f"FAIL: skip_guard Audiobooks row index {ab} != {exp_ab_idx}")
             chev = m_rows[ab + 1]
             exp_chev = (0x24, 0x22, 0x1B42, skip_open * 4 + 2, 0, 0x0000617E, 0x278F, 0x2780, 0x617E, 0)
             if struct.unpack("<10I", chev) != exp_chev:
                 sg_ok = False
-                details.append(f"FAIL: skip_guard Menu 0x278D[{ab + 1}] chevron row 0x617E mismatch: {struct.unpack('<10I', chev)}")
+                details.append(f"FAIL: skip_guard {sg_menu_name}[{ab + 1}] chevron row 0x617E mismatch: {struct.unpack('<10I', chev)}")
             stray = [
                 i
                 for i, r in enumerate(m_rows)
@@ -2164,7 +2218,7 @@ def audit_resources(
             ]
             if stray:
                 sg_ok = False
-                details.append(f"FAIL: stray skip_guard rows in Menu 0x278D at {stray}")
+                details.append(f"FAIL: stray skip_guard rows in {sg_menu_name} at {stray}")
 
         # View 0x617E / View 0x617F / Menu 0x617E
         s278d_off, s278d_sz = stock_groups["View"][2][0x278D]
@@ -2263,7 +2317,7 @@ def audit_resources(
         if sg_ok:
             res_range_desc = "0x6182..0x619F" if "about_battery" in features else "0x6180..0x619F"
             details.append(
-                f"PASS: skip_guard verified (Menu 0x278D {len(m_rows)} rows, chevron 0x617E at [{ab_idxs[0] + 1}] "
+                f"PASS: skip_guard verified ({sg_menu_name} {len(m_rows)} rows, chevron 0x617E at [{ab_idxs[0] + 1}] "
                 f"-> TCmd {skip_open}..{skip_screen} -> View 0x617E..0x617F / Menu 0x617E (2 rows), "
                 f"MAIN Str 0x6178..0x617E; Hold-Center={'5/6 rows' if 'media_actions' in features else 'skipped'}; "
                 f"{res_range_desc} free)."
@@ -2272,9 +2326,11 @@ def audit_resources(
             ok = False
     else:
         leaked = [(tag, hex(k)) for tag in ("View", "Menu", "Str ") for k in sg_keys if k in groups[tag][2]]
+        sg_chk_menus = [0x278D] + ([0x6175] if 0x6175 in menus else [])
         stray = [
-            i
-            for i, r in enumerate(pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]]))
+            (hex(mid), i)
+            for mid in sg_chk_menus
+            for i, r in enumerate(pixo_records(enhanced_osos[menus[mid][0] : menus[mid][0] + menus[mid][1]]))
             if word(r, 24) in (0x6178, 0x6179) or word(r, 20) == 0x617E
         ]
         if leaked or stray:
@@ -2942,26 +2998,36 @@ def audit_resources(
             hb_ok = False
             details.append("FAIL: header_battery View 0x261D[4] / 0x4B80[5] non-overlap geometry mismatch")
 
-        # Settings Menu 0x278D row immediately after Contrast
+        # Settings Menu 0x278D row immediately after Contrast (or Menu 0x6174 under settings_submenus)
         m_off, m_sz = menus[0x278D]
-        m_rows = pixo_records(enhanced_osos[m_off : m_off + m_sz])
+        m278d_hb_rows = pixo_records(enhanced_osos[m_off : m_off + m_sz])
+        if "settings_submenus" in features:
+            hb_menu_name = "Menu 0x6174"
+            m_rows = pixo_records(enhanced_osos[menus[0x6174][0] : menus[0x6174][0] + menus[0x6174][1]])
+            exp_m278d_rows = len(m_rows)
+            if any(word(r, 24) == 0x61B0 for r in m278d_hb_rows):
+                hb_ok = False
+                details.append("FAIL: header_battery 0x61B0 still present in Menu 0x278D under settings_submenus")
+        else:
+            hb_menu_name = "Menu 0x278D"
+            m_rows = m278d_hb_rows
+            exp_m278d_rows = (
+                15
+                + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'lyrics', 'skip_guard') if f in features)
+                + 1
+                + (1 if "jack_resume" in features else 0)
+                + (1 if "iem_audio" in features else 0)
+                + (1 if "bt_accessory" in features else 0)
+            )
         c_idxs = [i for i, r in enumerate(m_rows) if len(r) == 40 and word(r, 24) == 0x27B3 and word(r, 32) == 0x0000FF9E]
-        exp_m278d_rows = (
-            15
-            + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'lyrics', 'skip_guard') if f in features)
-            + 1
-            + (1 if "jack_resume" in features else 0)
-            + (1 if "iem_audio" in features else 0)
-            + (1 if "bt_accessory" in features else 0)
-        )
         if len(m_rows) != exp_m278d_rows or len(c_idxs) != 1 or c_idxs[0] + 1 >= len(m_rows):
             hb_ok = False
-            details.append(f"FAIL: header_battery Menu 0x278D layout invalid (rows={len(m_rows)}, exp={exp_m278d_rows}, c={c_idxs})")
+            details.append(f"FAIL: header_battery {hb_menu_name} layout invalid (rows={len(m_rows)}, exp={exp_m278d_rows}, c={c_idxs})")
         else:
             hb_row = m_rows[c_idxs[0] + 1]
             if struct.unpack("<10I", hb_row) != (0x24, 0x26, 0x1B42, 2007 * 4 + 2, 0, 0x61B0, 0x61B0, 0x2780, 0x61B0, 0):
                 hb_ok = False
-                details.append(f"FAIL: header_battery Menu 0x278D[{c_idxs[0] + 1}] row mismatch: {struct.unpack('<10I', hb_row)}")
+                details.append(f"FAIL: header_battery {hb_menu_name}[{c_idxs[0] + 1}] row mismatch: {struct.unpack('<10I', hb_row)}")
 
         f10_hb = PixoFont(clean_album_osos, *ESPY_10B_FONT)
         w_lbl, miss_lbl = f10_hb.measure("Battery %")
@@ -3007,7 +3073,7 @@ def audit_resources(
 
         if hb_ok:
             details.append(
-                f"PASS: header_battery verified (MAIN Str 0x61B0='Battery %', Menu 0x278D[{c_idxs[0] + 1}] after Contrast "
+                f"PASS: header_battery verified (MAIN Str 0x61B0='Battery %', {hb_menu_name}[{c_idxs[0] + 1}] after Contrast "
                 f"({len(m_rows)} rows), View 0x334A 21->24 children (1,888B, 33x10; [21..23]=0x61B6..0x61B8 + Pixo6 0x61B1), "
                 f"About dedup={'0x61B2..0x61B5 + TCmd 1755/1825/1826/1830/1831' if 'about_battery' in features else 'omitted (standalone)'})."
             )
@@ -3202,31 +3268,46 @@ def audit_resources(
                     details.append(f"FAIL: jack_resume MAIN Str 0x{sid:04X} ({txt!r}) width {w}!={exp_w} (missing={miss})")
         if 60 + 44 > 114:
             jr_ok = False
-        m_rows = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
+        m278d_jr_rows = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
+        if "settings_submenus" in features:
+            jr_menu_name = "Menu 0x6173"
+            m_rows = pixo_records(enhanced_osos[menus[0x6173][0] : menus[0x6173][0] + menus[0x6173][1]])
+            exp_278d = len(m_rows)
+            if any(word(r, 24) == 0x61D4 for r in m278d_jr_rows):
+                jr_ok = False
+                details.append("FAIL: jack_resume 0x61D4 still present in Menu 0x278D under settings_submenus")
+        else:
+            jr_menu_name = "Menu 0x278D"
+            m_rows = m278d_jr_rows
+            exp_278d = (
+                15
+                + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'lyrics', 'skip_guard', 'header_battery', 'iem_audio', 'bt_accessory') if f in features)
+                + 1
+            )
         sc_idxs = [i for i, r in enumerate(m_rows) if len(r) == 40 and word(r, 24) == 0x283E and word(r, 32) == 0x0000FF9F]
-        exp_278d = (
-            15
-            + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'lyrics', 'skip_guard', 'header_battery', 'iem_audio', 'bt_accessory') if f in features)
-            + 1
-        )
         if len(m_rows) != exp_278d or len(sc_idxs) != 1 or sc_idxs[0] + 1 >= len(m_rows):
             jr_ok = False
-            details.append(f"FAIL: jack_resume Menu 0x278D layout invalid (rows={len(m_rows)}!={exp_278d}, sc={sc_idxs})")
+            details.append(f"FAIL: jack_resume {jr_menu_name} layout invalid (rows={len(m_rows)}!={exp_278d}, sc={sc_idxs})")
         else:
             jr_row = m_rows[sc_idxs[0] + 1]
             if struct.unpack("<10I", jr_row) != (0x24, 0x26, 0x1B42, 2007 * 4 + 2, 0, 0x61D4, 0x61D4, 0x2780, 0x61D4, 0):
                 jr_ok = False
-                details.append(f"FAIL: jack_resume Menu 0x278D[{sc_idxs[0] + 1}] row mismatch: {struct.unpack('<10I', jr_row)}")
+                details.append(f"FAIL: jack_resume {jr_menu_name}[{sc_idxs[0] + 1}] row mismatch: {struct.unpack('<10I', jr_row)}")
         if jr_ok:
             details.append(
                 f"PASS: jack_resume verified (MAIN Str 0x61D4..0x61D6='Jack Mode'/'Pause'/'Resume' max=104px<=114px, "
-                f"Menu 0x278D[{sc_idxs[0] + 1}] after Sound Check ({len(m_rows)} rows), 0x61D7..0x61FF free)."
+                f"{jr_menu_name}[{sc_idxs[0] + 1}] after Sound Check ({len(m_rows)} rows), 0x61D7..0x61FF free)."
             )
         else:
             ok = False
     else:
-        m_rows = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
-        stray_jr = [i for i, r in enumerate(m_rows) if word(r, 24) == 0x61D4]
+        jr_chk_menus = [0x278D] + ([0x6173] if 0x6173 in menus else [])
+        stray_jr = [
+            (hex(mid), i)
+            for mid in jr_chk_menus
+            for i, r in enumerate(pixo_records(enhanced_osos[menus[mid][0] : menus[mid][0] + menus[mid][1]]))
+            if word(r, 24) == 0x61D4
+        ]
         leaked_jr = [
             (tag, hex(k))
             for tag in groups
@@ -3340,28 +3421,39 @@ def audit_resources(
         else:
             details.append("PASS: np_spoken_meta disabled — 0x61C8..0x61CF unallocated across all 19 roots.")
 
-    # Phase 16B hw_tone resource, Menu 0x278D[9] in-place replacement, TCmd & Espy 10B pixel width audit
-    m278d_rows = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
-    exp_278d_ht = 15 + sum(
-        1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'lyrics', 'skip_guard', 'header_battery', 'jack_resume', 'iem_audio', 'bt_accessory') if f in features
-    )
-    eq_idx_exp = 6 + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'lyrics', 'skip_guard') if f in features)
+    # Phase 16B hw_tone resource, Menu 0x278D[EQ] / Menu 0x6173[EQ] in-place replacement, TCmd & Espy 10B pixel width audit
+    m278d_rows_orig = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
+    if "settings_submenus" in features:
+        ht_menu_name = "Menu 0x6173"
+        m278d_rows = pixo_records(enhanced_osos[menus[0x6173][0] : menus[0x6173][0] + menus[0x6173][1]])
+        exp_278d_ht = len(m278d_rows)
+        eq_idx_exp = 1 if "volume_limit" in features else 0
+    else:
+        ht_menu_name = "Menu 0x278D"
+        m278d_rows = m278d_rows_orig
+        exp_278d_ht = 15 + sum(
+            1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'lyrics', 'skip_guard', 'header_battery', 'jack_resume', 'iem_audio', 'bt_accessory') if f in features
+        )
+        eq_idx_exp = 6 + sum(1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'lyrics', 'skip_guard') if f in features)
     if "hw_tone" in features:
         assert tone_base is not None
         tone_open, tone_screen = tone_base, tone_base + 1
         ht_ok = True
+        if "settings_submenus" in features and any(word(r, 32) == 0x27BE for r in m278d_rows_orig):
+            ht_ok = False
+            details.append("FAIL: hw_tone EQ still present in Menu 0x278D under settings_submenus")
         if len(m278d_rows) != exp_278d_ht or eq_idx_exp >= len(m278d_rows):
             ht_ok = False
-            details.append(f"FAIL: hw_tone Menu 0x278D row count {len(m278d_rows)} != {exp_278d_ht}")
+            details.append(f"FAIL: hw_tone {ht_menu_name} row count {len(m278d_rows)} != {exp_278d_ht}")
         else:
             eq_row = m278d_rows[eq_idx_exp]
             if struct.unpack("<10I", eq_row) != (0x24, 0x26, 0x1B42, tone_open * 4 + 2, 0, 0x030D27BE, 0x61E0, 0x2780, 0x27BE, 0):
                 ht_ok = False
-                details.append(f"FAIL: hw_tone Menu 0x278D[{eq_idx_exp}] EQ row mismatch: {struct.unpack('<10I', eq_row)}")
+                details.append(f"FAIL: hw_tone {ht_menu_name}[{eq_idx_exp}] EQ row mismatch: {struct.unpack('<10I', eq_row)}")
             stale_eq = [i for i, r in enumerate(m278d_rows) if word(r, 12) == 2023 * 4 + 2 or word(r, 24) == 0x27BD]
             if stale_eq:
                 ht_ok = False
-                details.append(f"FAIL: hw_tone Menu 0x278D still contains stock EQ references at {stale_eq}")
+                details.append(f"FAIL: hw_tone {ht_menu_name} still contains stock EQ references at {stale_eq}")
 
         s278d_off, s278d_sz = stock_groups["View"][2][0x278D]
         stock_v278d = clean_album_osos[s278d_off : s278d_off + s278d_sz]
@@ -3472,7 +3564,7 @@ def audit_resources(
             details.append(f"FAIL: hw_tone leaked spare keys 0x61EB..0x61EF: {leaked_ht_spare}")
         if ht_ok:
             details.append(
-                f"PASS: hw_tone verified (Menu 0x278D stays {len(m278d_rows)} rows, EQ[{eq_idx_exp}]->TCmd {tone_open}..{tone_screen}, "
+                f"PASS: hw_tone verified ({ht_menu_name} stays {len(m278d_rows)} rows, EQ[{eq_idx_exp}]->TCmd {tone_open}..{tone_screen}, "
                 "View 0x61E0/0x61E1, 5-row Menu 0x61E0 (204B), MAIN Str 0x61E1..0x61EA <= 95px <= 114px, 0x61EB..0x61EF free)."
             )
         else:
@@ -3492,25 +3584,48 @@ def audit_resources(
         ]
         if len(eq_row) != 40 or word(eq_row, 12) != 2023 * 4 + 2 or word(eq_row, 24) != 0x27BD or word(eq_row, 32) != 0x27BE or leaked_ht:
             ok = False
-            details.append(f"FAIL: hw_tone disabled but Menu 0x278D EQ altered or 0x61E0..0x61EF leaked: {leaked_ht}")
+            details.append(f"FAIL: hw_tone disabled but {ht_menu_name} EQ altered or 0x61E0..0x61EF leaked: {leaked_ht}")
         else:
-            details.append("PASS: hw_tone disabled — Menu 0x278D EQ (Atom 2023 / 0x27BD) & 0x61E0..0x61EF remain stock/free.")
+            details.append(f"PASS: hw_tone disabled — {ht_menu_name} EQ (Atom 2023 / 0x27BD) & 0x61E0..0x61EF remain stock/free.")
 
-    # Phase 17B artist_chrono resource, Menu 0x278D row placement & Espy 10B pixel width audit
+    # Phase 17B artist_chrono resource, Menu 0x278D / 0x6174 row placement & Espy 10B pixel width audit
+    if "settings_submenus" in features:
+        ac_menu_name = "Menu 0x6174"
+        ac_rows = pixo_records(enhanced_osos[menus[0x6174][0] : menus[0x6174][0] + menus[0x6174][1]])
+        exp_ac_rows = len(ac_rows)
+        exp_ac_idx = 2 + sum(1 for f in ('alarm_light', 'header_battery', 'album_view', 'lyrics') if f in features)
+    else:
+        ac_menu_name = "Menu 0x278D"
+        ac_rows = m278d_rows
+        exp_ac_rows = exp_278d_ht
+        exp_ac_idx = 4 + (1 if "volume_limit" in features else 0)
     if "artist_chrono" in features:
         ac_ok = True
-        bl_idxs = [i for i, r in enumerate(m278d_rows) if len(r) == 40 and word(r, 24) == 0x27A3 and word(r, 32) == 0x0000FFAB]
-        exp_ac_idx = 4 + (1 if "volume_limit" in features else 0)
-        if len(m278d_rows) != exp_278d_ht or len(bl_idxs) != 1 or bl_idxs[0] - 1 != exp_ac_idx:
+        if "settings_submenus" in features and any(word(r, 24) == 0x61F0 for r in m278d_rows_orig):
             ac_ok = False
-            details.append(
-                f"FAIL: artist_chrono Menu 0x278D layout invalid (rows={len(m278d_rows)}!={exp_278d_ht}, bl={bl_idxs}, exp_idx={exp_ac_idx})"
-            )
-        else:
-            ac_row = m278d_rows[exp_ac_idx]
-            if struct.unpack("<10I", ac_row) != (0x24, 0x26, 0x1B42, 2007 * 4 + 2, 0, 0x61F0, 0x61F0, 0x2780, 0x61F0, 0):
+            details.append("FAIL: artist_chrono 0x61F0 still present in Menu 0x278D under settings_submenus")
+        if "settings_submenus" in features:
+            ac_matches = [i for i, r in enumerate(ac_rows) if len(r) == 40 and word(r, 24) == 0x61F0]
+            if len(ac_rows) != exp_ac_rows or ac_matches != [exp_ac_idx]:
                 ac_ok = False
-                details.append(f"FAIL: artist_chrono Menu 0x278D[{exp_ac_idx}] row mismatch: {struct.unpack('<10I', ac_row)}")
+                details.append(f"FAIL: artist_chrono {ac_menu_name} layout invalid (rows={len(ac_rows)}, matches={ac_matches}, exp_idx={exp_ac_idx})")
+            else:
+                ac_row = ac_rows[exp_ac_idx]
+                if struct.unpack("<10I", ac_row) != (0x24, 0x26, 0x1B42, 2007 * 4 + 2, 0, 0x61F0, 0x61F0, 0x2780, 0x61F0, 0):
+                    ac_ok = False
+                    details.append(f"FAIL: artist_chrono {ac_menu_name}[{exp_ac_idx}] row mismatch: {struct.unpack('<10I', ac_row)}")
+        else:
+            bl_idxs = [i for i, r in enumerate(ac_rows) if len(r) == 40 and word(r, 24) == 0x27A3 and word(r, 32) == 0x0000FFAB]
+            if len(ac_rows) != exp_ac_rows or len(bl_idxs) != 1 or bl_idxs[0] - 1 != exp_ac_idx:
+                ac_ok = False
+                details.append(
+                    f"FAIL: artist_chrono Menu 0x278D layout invalid (rows={len(ac_rows)}!={exp_ac_rows}, bl={bl_idxs}, exp_idx={exp_ac_idx})"
+                )
+            else:
+                ac_row = ac_rows[exp_ac_idx]
+                if struct.unpack("<10I", ac_row) != (0x24, 0x26, 0x1B42, 2007 * 4 + 2, 0, 0x61F0, 0x61F0, 0x2780, 0x61F0, 0):
+                    ac_ok = False
+                    details.append(f"FAIL: artist_chrono Menu 0x278D[{exp_ac_idx}] row mismatch: {struct.unpack('<10I', ac_row)}")
 
         f10_ac = PixoFont(clean_album_osos, *ESPY_10B_FONT)
         exp_ac_strs = (
@@ -3553,12 +3668,18 @@ def audit_resources(
         if ac_ok:
             details.append(
                 f"PASS: artist_chrono verified (MAIN Str 0x61F0/0x61F1/0x61F2/0x61FC='Artist Albums'/'Title'/'Year+'/'Year-' max=110px<=114px, "
-                f"Menu 0x278D[{exp_ac_idx}] before Backlight Timer ({len(m278d_rows)} rows), {ac_spare_label} free)."
+                f"{ac_menu_name}[{exp_ac_idx}] ({len(ac_rows)} rows), {ac_spare_label} free)."
             )
         else:
             ok = False
     else:
-        stray_ac = [i for i, r in enumerate(m278d_rows) if word(r, 24) == 0x61F0]
+        ac_chk_menus = [0x278D] + ([0x6174] if 0x6174 in menus else [])
+        stray_ac = [
+            (hex(mid), i)
+            for mid in ac_chk_menus
+            for i, r in enumerate(pixo_records(enhanced_osos[menus[mid][0] : menus[mid][0] + menus[mid][1]]))
+            if word(r, 24) == 0x61F0
+        ]
         ac_dis_range = (
             [*range(0x61F0, 0x61F3), 0x61FC, 0x61FF]
             if "up_next" in features
@@ -3852,32 +3973,42 @@ def audit_resources(
         else:
             details.append("PASS: up_next disabled — 0x61F3..0x61FF unallocated & Music/Media menus untouched.")
 
-    # Phase 21B iem_audio resource, Menu 0x278D chevron row, Menu 0x6182 (4 rows), View 0x6182..0x6183 & Espy 10B audit
-    m278d_ia_rows = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
-    exp_278d_ia = 15 + sum(
-        1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'lyrics', 'skip_guard', 'header_battery', 'jack_resume', 'iem_audio', 'bt_accessory') if f in features
-    )
+    # Phase 21B iem_audio resource, Menu 0x278D / 0x6173 chevron row, Menu 0x6182 (4 rows), View 0x6182..0x6183 & Espy 10B audit
+    m278d_ia_orig = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
+    if "settings_submenus" in features:
+        ia_menu_name = "Menu 0x6173"
+        m278d_ia_rows = pixo_records(enhanced_osos[menus[0x6173][0] : menus[0x6173][0] + menus[0x6173][1]])
+        exp_278d_ia = len(m278d_ia_rows)
+    else:
+        ia_menu_name = "Menu 0x278D"
+        m278d_ia_rows = m278d_ia_orig
+        exp_278d_ia = 15 + sum(
+            1 for f in ('volume_limit', 'artist_chrono', 'alarm_light', 'album_view', 'menu_scroll', 'lyrics', 'skip_guard', 'header_battery', 'jack_resume', 'iem_audio', 'bt_accessory') if f in features
+        )
     if "iem_audio" in features:
         assert iem_base is not None
         iem_open, iem_screen = iem_base, iem_base + 1
         ia_ok = True
+        if "settings_submenus" in features and any(word(r, 24) == 0x6182 for r in m278d_ia_orig):
+            ia_ok = False
+            details.append("FAIL: iem_audio 0x6182 still present in Menu 0x278D under settings_submenus")
         eq_ia_idxs = [i for i, r in enumerate(m278d_ia_rows) if len(r) == 40 and word(r, 32) == 0x27BE]
         if len(m278d_ia_rows) != exp_278d_ia or len(eq_ia_idxs) != 1 or eq_ia_idxs[0] + 1 >= len(m278d_ia_rows):
             ia_ok = False
             details.append(
-                f"FAIL: iem_audio Menu 0x278D layout invalid (rows={len(m278d_ia_rows)}!={exp_278d_ia}, eq={eq_ia_idxs})"
+                f"FAIL: iem_audio {ia_menu_name} layout invalid (rows={len(m278d_ia_rows)}!={exp_278d_ia}, eq={eq_ia_idxs})"
             )
         else:
             ia_row = m278d_ia_rows[eq_ia_idxs[0] + 1]
             if struct.unpack("<10I", ia_row) != (0x24, 0x26, 0x1B42, iem_open * 4 + 2, 0, 0x6182, 0x6182, 0x2780, 0x6182, 0):
                 ia_ok = False
-                details.append(f"FAIL: iem_audio Menu 0x278D[{eq_ia_idxs[0] + 1}] row mismatch: {struct.unpack('<10I', ia_row)}")
+                details.append(f"FAIL: iem_audio {ia_menu_name}[{eq_ia_idxs[0] + 1}] row mismatch: {struct.unpack('<10I', ia_row)}")
             stray_ia = [
                 i for i, r in enumerate(m278d_ia_rows) if word(r, 24) == 0x6182 and i != eq_ia_idxs[0] + 1
             ]
             if stray_ia:
                 ia_ok = False
-                details.append(f"FAIL: stray iem_audio rows in Menu 0x278D at {stray_ia}")
+                details.append(f"FAIL: stray iem_audio rows in {ia_menu_name} at {stray_ia}")
 
         s278d_off, s278d_sz = stock_groups["View"][2][0x278D]
         stock_v278d = clean_album_osos[s278d_off : s278d_off + s278d_sz]
@@ -4000,14 +4131,20 @@ def audit_resources(
             details.append(f"FAIL: iem_audio leaked spare keys 0x618C..0x618F: {leaked_ia_spare}")
         if ia_ok:
             details.append(
-                f"PASS: iem_audio verified (Menu 0x278D[{eq_ia_idxs[0] + 1}] after EQ, {len(m278d_ia_rows)} rows, "
+                f"PASS: iem_audio verified ({ia_menu_name}[{eq_ia_idxs[0] + 1}] after EQ, {len(m278d_ia_rows)} rows, "
                 f"TCmd {iem_open}..{iem_screen}, View 0x6182..0x6183, 4-row Menu 0x6182 (164B), "
                 "MAIN Str 0x6182..0x618B <= 114px)."
             )
         else:
             ok = False
     else:
-        stray_ia = [i for i, r in enumerate(m278d_ia_rows) if word(r, 24) == 0x6182]
+        ia_chk_menus = [0x278D] + ([0x6173] if 0x6173 in menus else [])
+        stray_ia = [
+            (hex(mid), i)
+            for mid in ia_chk_menus
+            for i, r in enumerate(pixo_records(enhanced_osos[menus[mid][0] : menus[mid][0] + menus[mid][1]]))
+            if word(r, 24) == 0x6182
+        ]
         ia_dis_keys = tuple(
             k for k in range(0x6182, 0x6190)
             if not (k in (0x618C, 0x618D) and "album_view" in features)
@@ -4152,6 +4289,7 @@ def audit_resources(
         + (1 if "playlist_actions" in features else 0)
         + (1 if "bt_accessory" in features else 0)
         + (1 if "screen_lock" in features else 0)
+        + (3 if "settings_submenus" in features else 0)
     )
     if len(menus) != exp_menu_cnt:
         ok = False
@@ -4159,11 +4297,14 @@ def audit_resources(
     else:
         details.append(f"PASS: Menu directory count == {len(menus)} (expected {exp_menu_cnt}).")
 
-    m278d_bt_rows = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
+    m278d_bt_rows = m278d_ia_rows
     if "bt_accessory" in features:
         assert bt_base is not None
         bt_open, bt_screen = bt_base, bt_base + 1
         bt_ok = True
+        if "settings_submenus" in features and any(word(r, 24) == 0x61B9 for r in m278d_ia_orig):
+            bt_ok = False
+            details.append("FAIL: bt_accessory 0x61B9 still present in Menu 0x278D under settings_submenus")
         if "jack_resume" in features:
             anchor_idxs = [i for i, r in enumerate(m278d_bt_rows) if len(r) == 40 and word(r, 24) == 0x61D4]
         else:
@@ -4173,19 +4314,19 @@ def audit_resources(
         if len(m278d_bt_rows) != exp_278d_ia or len(anchor_idxs) != 1 or anchor_idxs[0] + 1 >= len(m278d_bt_rows):
             bt_ok = False
             details.append(
-                f"FAIL: bt_accessory Menu 0x278D layout invalid (rows={len(m278d_bt_rows)}!={exp_278d_ia}, anchor={anchor_idxs})"
+                f"FAIL: bt_accessory {ia_menu_name} layout invalid (rows={len(m278d_bt_rows)}!={exp_278d_ia}, anchor={anchor_idxs})"
             )
         else:
             bt_row = m278d_bt_rows[anchor_idxs[0] + 1]
             if struct.unpack("<10I", bt_row) != (0x24, 0x26, 0x1B42, bt_open * 4 + 2, 0, 0x61B9, 0x61B9, 0x2780, 0x61B9, 0):
                 bt_ok = False
-                details.append(f"FAIL: bt_accessory Menu 0x278D[{anchor_idxs[0] + 1}] row mismatch: {struct.unpack('<10I', bt_row)}")
+                details.append(f"FAIL: bt_accessory {ia_menu_name}[{anchor_idxs[0] + 1}] row mismatch: {struct.unpack('<10I', bt_row)}")
             stray_bt = [
                 i for i, r in enumerate(m278d_bt_rows) if word(r, 24) == 0x61B9 and i != anchor_idxs[0] + 1
             ]
             if stray_bt:
                 bt_ok = False
-                details.append(f"FAIL: stray bt_accessory rows in Menu 0x278D at {stray_bt}")
+                details.append(f"FAIL: stray bt_accessory rows in {ia_menu_name} at {stray_bt}")
 
         s278d_off, s278d_sz = stock_groups["View"][2][0x278D]
         stock_v278d = clean_album_osos[s278d_off : s278d_off + s278d_sz]
@@ -4295,7 +4436,7 @@ def audit_resources(
             details.append(f"FAIL: bt_accessory leaked spare keys {bt_spare_set}: {leaked_bt_spare}")
         if bt_ok:
             details.append(
-                f"PASS: bt_accessory verified (Menu 0x278D[{anchor_idxs[0] + 1}] after "
+                f"PASS: bt_accessory verified ({ia_menu_name}[{anchor_idxs[0] + 1}] after "
                 f"{'Jack Mode' if 'jack_resume' in features else 'Sound Check'}, {len(m278d_bt_rows)} rows, "
                 f"TCmd {bt_open}..{bt_screen} [Atom 1718(0x61BA)], View 0x61B9..0x61BA, 2-row Menu 0x61B9 (84B), "
                 "MAIN Str 0x61B9..0x61BD <= 114px)."
@@ -4303,7 +4444,13 @@ def audit_resources(
         else:
             ok = False
     else:
-        stray_bt = [i for i, r in enumerate(m278d_bt_rows) if word(r, 24) == 0x61B9]
+        bt_chk_menus = [0x278D] + ([0x6173] if 0x6173 in menus else [])
+        stray_bt = [
+            (hex(mid), i)
+            for mid in bt_chk_menus
+            for i, r in enumerate(pixo_records(enhanced_osos[menus[mid][0] : menus[mid][0] + menus[mid][1]]))
+            if word(r, 24) == 0x61B9
+        ]
         bt_dis_keys = [k for k in range(0x61B9, 0x61BE)]
         if "album_view" not in features:
             bt_dis_keys.append(0x61BE)
@@ -4326,34 +4473,69 @@ def audit_resources(
         else:
             details.append("PASS: bt_accessory disabled — 0x61B9..0x61BD unallocated & Menu 0x278D untouched by bt_accessory.")
 
-    # Phase 28B display_opts resource, Menu 0x278D inline cycle rows & Espy 10B pixel width audit
-    do_rows = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
+    # Phase 28B display_opts resource, Menu 0x278D / 0x6174 inline cycle rows & Espy 10B pixel width audit
+    do_278d_rows = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
+    if "settings_submenus" in features:
+        do_menu_name = "Menu 0x6174"
+        do_rows = pixo_records(enhanced_osos[menus[0x6174][0] : menus[0x6174][0] + menus[0x6174][1]])
+    else:
+        do_menu_name = "Menu 0x278D"
+        do_rows = do_278d_rows
     if "album_view" in features or "menu_scroll" in features:
         do_ok = True
-        anchor_key = (24912 if 'alarm_light' in features else 10147)
-        do_anchor = [
-            i
-            for i, r in enumerate(do_rows)
-            if len(r) == 40
-            and ((word(r, 20) & 0xFFFF) == 0x614B if anchor_key == 0x614B else word(r, 24) == anchor_key)
-        ]
-        if len(do_anchor) != 1:
-            do_ok = False
-            details.append(f"FAIL: display_opts Menu 0x278D anchor 0x{anchor_key:04X} invalid: {do_anchor}")
+        if "settings_submenus" in features:
+            if any(word(r, 24) in (0x61BE, 0x61BF) for r in do_278d_rows):
+                do_ok = False
+                details.append("FAIL: display_opts 0x61BE/0x61BF still present in Menu 0x278D under settings_submenus")
+            do_anchor_pos_desc = "Display"
+            if "album_view" in features:
+                anch18_key = 0x61B0 if "header_battery" in features else 0xFF9E
+                anch18 = [i for i, r in enumerate(do_rows) if len(r) == 40 and word(r, 32) == anch18_key]
+                pos18 = (anch18[0] + 1) if len(anch18) == 1 else -1
+                if pos18 < 0 or pos18 >= len(do_rows) or struct.unpack("<10I", do_rows[pos18]) != (
+                    0x24, 0x26, 0x1B42, 2007 * 4 + 2, 0, 0x61BE, 0x61BE, 0x2780, 0x61BE, 0
+                ):
+                    do_ok = False
+                    details.append(f"FAIL: display_opts Menu 0x6174[{pos18}] row 0x61BE mismatch")
+            elif any(word(r, 24) == 0x61BE for r in do_rows):
+                do_ok = False
+                details.append("FAIL: display_opts disabled prop 0x61BE present in Menu 0x6174")
+            if "menu_scroll" in features:
+                pos19 = len(do_rows) - 1
+                if pos19 < 0 or struct.unpack("<10I", do_rows[pos19]) != (
+                    0x24, 0x26, 0x1B42, 2007 * 4 + 2, 0, 0x61BF, 0x61BF, 0x2780, 0x61BF, 0
+                ):
+                    do_ok = False
+                    details.append(f"FAIL: display_opts Menu 0x6174[{pos19}] row 0x61BF mismatch")
+            elif any(word(r, 24) == 0x61BF for r in do_rows):
+                do_ok = False
+                details.append("FAIL: display_opts disabled prop 0x61BF present in Menu 0x6174")
         else:
-            pos = do_anchor[0] + 1
-            for prop_fn, prop_id in (("album_view", 0x61BE), ("menu_scroll", 0x61BF)):
-                if prop_fn in features:
-                    if pos >= len(do_rows) or struct.unpack("<10I", do_rows[pos]) != (
-                        0x24, 0x26, 0x1B42, 2007 * 4 + 2, 0, prop_id, prop_id, 0x2780, prop_id, 0
-                    ):
-                        do_ok = False
-                        details.append(f"FAIL: display_opts Menu 0x278D[{pos}] row 0x{prop_id:04X} mismatch")
-                    pos += 1
-                else:
-                    if any(word(r, 24) == prop_id for r in do_rows):
-                        do_ok = False
-                        details.append(f"FAIL: display_opts disabled prop 0x{prop_id:04X} present in Menu 0x278D")
+            anchor_key = (24912 if 'alarm_light' in features else 10147)
+            do_anchor = [
+                i
+                for i, r in enumerate(do_rows)
+                if len(r) == 40
+                and ((word(r, 20) & 0xFFFF) == 0x614B if anchor_key == 0x614B else word(r, 24) == anchor_key)
+            ]
+            do_anchor_pos_desc = f"[{do_anchor[0] + 1}..]" if len(do_anchor) == 1 else "[?]"
+            if len(do_anchor) != 1:
+                do_ok = False
+                details.append(f"FAIL: display_opts Menu 0x278D anchor 0x{anchor_key:04X} invalid: {do_anchor}")
+            else:
+                pos = do_anchor[0] + 1
+                for prop_fn, prop_id in (("album_view", 0x61BE), ("menu_scroll", 0x61BF)):
+                    if prop_fn in features:
+                        if pos >= len(do_rows) or struct.unpack("<10I", do_rows[pos]) != (
+                            0x24, 0x26, 0x1B42, 2007 * 4 + 2, 0, prop_id, prop_id, 0x2780, prop_id, 0
+                        ):
+                            do_ok = False
+                            details.append(f"FAIL: display_opts Menu 0x278D[{pos}] row 0x{prop_id:04X} mismatch")
+                        pos += 1
+                    else:
+                        if any(word(r, 24) == prop_id for r in do_rows):
+                            do_ok = False
+                            details.append(f"FAIL: display_opts disabled prop 0x{prop_id:04X} present in Menu 0x278D")
 
         f10_do = PixoFont(clean_album_osos, *ESPY_10B_FONT)
         exp_do_main: dict[int, bytes] = {}
@@ -4384,16 +4566,22 @@ def audit_resources(
                 details.append(f"FAIL: display_opts MAIN {lbl} width {wa}+6+{wb}={wa + 6 + wb} > 114 px")
         if do_ok:
             details.append(
-                f"PASS: display_opts resources verified (Menu 0x278D[{do_anchor[0] + 1}..], "
+                f"PASS: display_opts resources verified ({do_menu_name}{do_anchor_pos_desc}, "
                 f"{len(exp_do_main)} MAIN Str <= 114px, 0x61C3..0x61C7 free)."
             )
         else:
             ok = False
     else:
-        stray_do = [i for i, r in enumerate(do_rows) if word(r, 24) in (0x61BE, 0x61BF)]
+        do_chk_menus = [0x278D] + ([0x6174] if 0x6174 in menus else [])
+        stray_do = [
+            (hex(mid), i)
+            for mid in do_chk_menus
+            for i, r in enumerate(pixo_records(enhanced_osos[menus[mid][0] : menus[mid][0] + menus[mid][1]]))
+            if word(r, 24) in (0x61BE, 0x61BF)
+        ]
         if stray_do:
             ok = False
-            details.append(f"FAIL: display_opts disabled but Menu 0x278D contains 0x61BE/0x61BF at {stray_do}")
+            details.append(f"FAIL: display_opts disabled but {do_menu_name}/Menu 0x278D contains 0x61BE/0x61BF at {stray_do}")
 
     # Phase 33 screen_lock resources: Extras chevron row, Menu 0x6151, Main Menu/278F pin 0x6159, Views 0x6151/0x615A/0x615C, Str 0x6151..58
     sl_keys = range(0x6151, 0x615E)
@@ -4523,11 +4711,22 @@ def audit_resources(
         else:
             details.append("PASS: screen_lock disabled — 0x6151..0x615D unallocated & Menu 0x25EB/0x2512/0x278F untouched.")
 
-    # Phase 34B lyrics resources: View 0x250D->0x616A(BitmapView 0x616C 138x91), Menu 0x278D 0x6169, Str 0x6169, 13 TCmd atoms & 1868/1893/1894/1900
-    lyr_m278d_rows = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
+    # Phase 34B lyrics resources: View 0x250D->0x616A(BitmapView 0x616C 138x91), Menu 0x278D / 0x6174 0x6169, Str 0x6169, 13 TCmd atoms & 1868/1893/1894/1900
+    lyr_m278d_orig = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
+    if "settings_submenus" in features:
+        lyr_menu_name = "Menu 0x6174"
+        lyr_m278d_rows = pixo_records(enhanced_osos[menus[0x6174][0] : menus[0x6174][0] + menus[0x6174][1]])
+        lyr_anchors = (0x61BE, 0x61B0, 0xFF9E)
+    else:
+        lyr_menu_name = "Menu 0x278D"
+        lyr_m278d_rows = lyr_m278d_orig
+        lyr_anchors = (0x61BF, 0x61BE, 0x6150, 0xFFAB)
     lyr_keys = (0x6169, 0x616A, 0x616B, 0x616C, 0x616D, 0x616E, 0x616F)
     if "lyrics" in features:
         lyr_ok = True
+        if "settings_submenus" in features and any(word(r, 24) == 0x6169 for r in lyr_m278d_orig):
+            lyr_ok = False
+            details.append("FAIL: lyrics 0x6169 still present in Menu 0x278D under settings_submenus")
         assert lyr_base is not None
         (
             lyr_open, lyr_screen, lyr_leave, lyr_try_enter, lyr_push_instant,
@@ -4535,23 +4734,23 @@ def audit_resources(
             lyr_rating_timeout, lyr_from_rating, lyr_from_speed,
         ) = range(lyr_base, lyr_base + 13)
         anchor_idx_l = None
-        for ak in (0x61BF, 0x61BE, 0x6150, 0x27A3):
-            m_ak = [i for i, r in enumerate(lyr_m278d_rows) if len(r) == 40 and word(r, 24) == ak]
+        for ak in lyr_anchors:
+            m_ak = [i for i, r in enumerate(lyr_m278d_rows) if len(r) == 40 and word(r, 32) == ak]
             if len(m_ak) == 1:
                 anchor_idx_l = m_ak[0]
                 break
         if anchor_idx_l is None or anchor_idx_l + 1 >= len(lyr_m278d_rows):
             lyr_ok = False
-            details.append("FAIL: lyrics Menu 0x278D anchor missing")
+            details.append(f"FAIL: lyrics {lyr_menu_name} anchor missing")
         else:
             lyr_row = lyr_m278d_rows[anchor_idx_l + 1]
             if struct.unpack("<10I", lyr_row) != (0x24, 0x26, 0x1B42, 2007 * 4 + 2, 0, 0x6169, 0x6169, 0x2780, 0x6169, 0):
                 lyr_ok = False
-                details.append(f"FAIL: lyrics Menu 0x278D[{anchor_idx_l + 1}] row mismatch: {struct.unpack('<10I', lyr_row)}")
+                details.append(f"FAIL: lyrics {lyr_menu_name}[{anchor_idx_l + 1}] row mismatch: {struct.unpack('<10I', lyr_row)}")
             stray_lyr = [i for i, r in enumerate(lyr_m278d_rows) if word(r, 24) == 0x6169 and i != anchor_idx_l + 1]
             if stray_lyr:
                 lyr_ok = False
-                details.append(f"FAIL: stray lyrics rows in Menu 0x278D at {stray_lyr}")
+                details.append(f"FAIL: stray lyrics rows in {lyr_menu_name} at {stray_lyr}")
 
         v250d_pair = weiv.get(0x250D)
         v616a_pair = weiv.get(0x616A)
@@ -4626,13 +4825,19 @@ def audit_resources(
             details.append(f"FAIL: TCmd atom lyr_from_speed ({lyr_from_speed}) missing 1901 cancel / inline screen branch")
         if lyr_ok:
             details.append(
-                f"PASS: Phase 34B lyrics resources verified (Menu 0x278D[{anchor_idx_l + 1}] Str 0x6169='Lyrics', "
+                f"PASS: Phase 34B lyrics resources verified ({lyr_menu_name}[{anchor_idx_l + 1}] Str 0x6169='Lyrics', "
                 f"View 0x250D->0x616A(BitmapView 0x616C 138x91), 13 TCmd atoms from {lyr_open}, 1868/1893/1894/1900 patched)."
             )
         else:
             ok = False
     else:
-        stray_lyr = [i for i, r in enumerate(lyr_m278d_rows) if word(r, 24) == 0x6169]
+        lyr_chk_menus = [0x278D] + ([0x6174] if 0x6174 in menus else [])
+        stray_lyr = [
+            (hex(mid), i)
+            for mid in lyr_chk_menus
+            for i, r in enumerate(pixo_records(enhanced_osos[menus[mid][0] : menus[mid][0] + menus[mid][1]]))
+            if word(r, 24) == 0x6169
+        ]
         leaked_lyr = [
             (tag, hex(k))
             for tag in groups
@@ -4810,6 +5015,122 @@ def audit_resources(
         else:
             details.append("PASS: search disabled — 0x6123..0x612B unallocated & Menus/Atom 1731 untouched.")
 
+    # Phase 36A settings_submenus (0x6173..0x6175, 0x6110..0x6112)
+    sm_keys = (0x6173, 0x6174, 0x6175, 0x6110, 0x6111, 0x6112)
+    sm_m278d_rows = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
+    if "settings_submenus" in features:
+        assert sm_base is not None
+        sm_ok = True
+        s278d_v_off, s278d_v_sz = stock_groups["View"][2][0x278D]
+        stock_v278d = clean_album_osos[s278d_v_off : s278d_v_off + s278d_v_sz]
+        v250d_sm_pair = weiv.get(0x250D)
+        v250d_sm_ids = {word(r, 12) for r in pixo_records(enhanced_osos[v250d_sm_pair[0] : v250d_sm_pair[0] + v250d_sm_pair[1]])} if v250d_sm_pair else set()
+
+        exp_root_w8 = [0xFFAF, 0xFFAE, 0xFFAD, 0xFFAC, 0x6173, 0x6174, 0x6175, 0xFF9C, 0xFF9B, 0xFFD8, 0xFF9A, 0xFF99]
+        if [word(r, 32) for r in sm_m278d_rows] != exp_root_w8:
+            sm_ok = False
+            details.append(f"FAIL: settings_submenus Menu 0x278D w8 sequence {[hex(word(r, 32)) for r in sm_m278d_rows]} != {[hex(x) for x in exp_root_w8]}")
+
+        f10_sm = PixoFont(clean_album_osos, *ESPY_10B_FONT)
+        total_sub_rows = 0
+        sub_specs = (
+            (4, 0x6173, 0x6110, b"Sound\x00", sm_base + 0, sm_base + 1, (0x6120, 0x27BE, 0x61E0, 0x6182, 0xFF9F, 0x61D4, 0x61B9, 0xFF9D)),
+            (5, 0x6174, 0x6111, b"Display\x00", sm_base + 2, sm_base + 3, (0xFFAB, 0x6150, 0xFF9E, 0x61B0, 0x61BE, 0x6169, 0x61F0, 0x61BF)),
+            (6, 0x6175, 0x6112, b"Playback\x00", sm_base + 4, sm_base + 5, (0xFFDE, 0x617E, 0x6178, 0x6179)),
+        )
+        for root_idx, mid, scr_vid, exp_str_b, op_aid, sc_aid, order_keys in sub_specs:
+            if root_idx < len(sm_m278d_rows):
+                exp_chev = (0x24, 0x22, 0x1B42, op_aid * 4 + 2, 0, mid, 0x278F, 0x2780, mid, 0)
+                if struct.unpack("<10I", sm_m278d_rows[root_idx]) != exp_chev:
+                    sm_ok = False
+                    details.append(f"FAIL: settings_submenus Menu 0x278D[{root_idx}] chevron 0x{mid:04X} mismatch: {struct.unpack('<10I', sm_m278d_rows[root_idx])}")
+            if scr_vid not in v250d_sm_ids:
+                sm_ok = False
+                details.append(f"FAIL: View 0x250D missing settings_submenus View 0x{scr_vid:04X}")
+            v_scr_pair = weiv.get(scr_vid)
+            v_lst_pair = weiv.get(mid)
+            m_sub_pair = menus.get(mid)
+            if not v_scr_pair or not v_lst_pair or not m_sub_pair:
+                sm_ok = False
+                details.append(f"FAIL: settings_submenus missing View/Menu for 0x{mid:04X}/0x{scr_vid:04X}")
+                continue
+            v_scr = enhanced_osos[v_scr_pair[0] : v_scr_pair[0] + v_scr_pair[1]]
+            if len(v_scr) != 96 or word(v_scr, 0) != 1 or word(v_scr, 8) != 0x1800 or word(v_scr, 16) != mid or word(v_scr, 20) != 0xFFFFFFFF or struct.unpack_from("<3I", v_scr, 32) != (0, 0x80000002, 1):
+                sm_ok = False
+                details.append(f"FAIL: settings_submenus View 0x{scr_vid:04X} structure mismatch")
+            if enhanced_osos[v_lst_pair[0] : v_lst_pair[0] + v_lst_pair[1]] != stock_v278d:
+                sm_ok = False
+                details.append(f"FAIL: settings_submenus View 0x{mid:04X} != stock View 0x278D")
+            sub_recs = pixo_records(enhanced_osos[m_sub_pair[0] : m_sub_pair[0] + m_sub_pair[1]])
+            total_sub_rows += len(sub_recs)
+            sub_w8 = [word(r, 32) for r in sub_recs]
+            order_pos = [order_keys.index(k) if k in order_keys else -1 for k in sub_w8]
+            if not sub_recs or any(p < 0 for p in order_pos) or order_pos != sorted(order_pos) or len(set(sub_w8)) != len(sub_w8):
+                sm_ok = False
+                details.append(f"FAIL: settings_submenus Menu 0x{mid:04X} ordering invalid: {[hex(x) for x in sub_w8]}")
+            so_sm, sz_sm = strs.get(mid, (0, 0))
+            if sz_sm == 0 or enhanced_osos[so_sm : so_sm + sz_sm] != exp_str_b:
+                sm_ok = False
+                details.append(f"FAIL: settings_submenus MAIN Str 0x{mid:04X} mismatch")
+            else:
+                txt_sm = exp_str_b[:-1].decode("utf-8")
+                w_sm, miss_sm = f10_sm.measure(txt_sm)
+                if miss_sm or w_sm > 78:
+                    sm_ok = False
+                    details.append(f"FAIL: settings_submenus MAIN Str 0x{mid:04X} width {w_sm} > 78 or miss={miss_sm}")
+            exp_sm_open = (
+                _tcmd_call(1751, _tcmd_int(0x80), _tcmd_int(mid))
+                + _tcmd_method(0x74, _tcmd_sym(sc_aid), owner=0x8A9)
+                + _tcmd_call(1802)
+                + b"\x43\x05"
+            )
+            exp_sm_scr = (
+                _tcmd_call(1744)
+                + _tcmd_method(0x88, _tcmd_int(0x261D), owner=0x8AA)
+                + _tcmd_call(1718, _tcmd_int(scr_vid))
+                + b"\x43\x05"
+            )
+            for aid, raw_c in ((op_aid, exp_sm_open), (sc_aid, exp_sm_scr)):
+                padded_c = raw_c + bytes(len(raw_c) % 2)
+                got_c = funcs.get(aid)
+                if got_c is None or got_c[:3] != (1, 0, 4) or got_c[3] != padded_c:
+                    sm_ok = False
+                    details.append(f"FAIL: settings_submenus TCmd atom {aid} mismatch")
+
+        exp_orig_total = (
+            15
+            + sum(1 for f in ("volume_limit", "artist_chrono", "alarm_light", "album_view", "menu_scroll", "lyrics", "skip_guard", "header_battery", "jack_resume", "iem_audio", "bt_accessory") if f in features)
+        )
+        if (len(sm_m278d_rows) - 3) + total_sub_rows != exp_orig_total:
+            sm_ok = False
+            details.append(f"FAIL: settings_submenus zero-orphan mismatch ({len(sm_m278d_rows) - 3} + {total_sub_rows} != {exp_orig_total})")
+        if sm_ok:
+            details.append(
+                f"PASS: Phase 36A settings_submenus verified (Menu 0x278D 12 rows, View 0x6110..0x6112 + 0x6173..0x6175, "
+                f"Menu 0x6173..0x6175={total_sub_rows} relocated rows [zero orphans vs {exp_orig_total}], "
+                f"TCmd atoms {sm_base}..{sm_base + 5}, MAIN Str 0x6173..0x6175 <= 78px)."
+            )
+        else:
+            ok = False
+    else:
+        leaked_sm = [
+            (tag, hex(k))
+            for tag in groups
+            for k in sm_keys
+            if k in groups[tag][2]
+        ] + [
+            (f"locale:{code}", hex(k))
+            for code, linfo in enh_locales_res.items()
+            for k in sm_keys
+            if k in linfo["entries"]
+        ]
+        stray_sm = [i for i, r in enumerate(sm_m278d_rows) if word(r, 24) in (0x6173, 0x6174, 0x6175) or word(r, 32) in (0x6173, 0x6174, 0x6175)]
+        if leaked_sm or stray_sm:
+            ok = False
+            details.append(f"FAIL: settings_submenus disabled but 0x6173..0x6175/0x6110..0x6112 leaked: res={leaked_sm}, stray={stray_sm}")
+        else:
+            details.append("PASS: settings_submenus disabled — 0x6173..0x6175 & 0x6110..0x6112 unallocated.")
+
     return ok, details
 
 
@@ -4953,8 +5274,8 @@ def audit_i18n_resources(
     }
     header_70_keys = {0x6190}
     header_98_keys = {0x6100, 0x6105, 0x6106, 0x6122, 0x6124, 0x6133, 0x6151, 0x619A, 0x61AB, 0x61AC, 0x61F3, 0x61F4}
-    header_100_keys = {0x6140, 0x617E, 0x6182, 0x61B9}
-    chevron_107_keys = {0x617E}
+    header_100_keys = {0x6140, 0x6173, 0x6174, 0x6175, 0x617E, 0x6182, 0x61B9}
+    chevron_107_keys = {0x6173, 0x6174, 0x6175, 0x617E}
     chicago_130_keys = {0x6142, 0x6171}
     pixo7b_78_99_keys = {0x61C9, 0x61CB}
     pixo7b_78_999_keys = {0x61CA, 0x61CE}
@@ -5112,6 +5433,9 @@ def audit_i18n_resources(
             if sid in chevron_107_keys and width > 107:
                 ok = loc_ok = False
                 details.append(f"FAIL: Locale {code} chevron Str 0x{sid:04X} ({text!r}) width {width} > 107 px")
+            if sid in (0x6173, 0x6174, 0x6175) and width > 78:
+                ok = loc_ok = False
+                details.append(f"FAIL: Locale {code} submenu Str 0x{sid:04X} ({text!r}) width {width} > 78 px")
             if sid in chicago_130_keys and width > 130:
                 ok = loc_ok = False
                 details.append(f"FAIL: Locale {code} Chicago 12 Str 0x{sid:04X} ({text!r}) width {width} > 130 px")
@@ -33212,6 +33536,593 @@ def verify_search_rom_strict(
     return ok, details
 
 
+def verify_settings_submenus_rom_strict(
+    enhanced_osos: bytes,
+    elf_path: Path,
+    features: list[str],
+    target_name: str = "mini2g",
+    manifest: dict | None = None,
+) -> tuple[bool, list[str]]:
+    """StrictARMv4TEmu SM-ROM-1..2 proofs across 5 locales & un-stubbed ScriptVM drill-down (2G/1G)."""
+    feat_set = set(features)
+    if "settings_submenus" not in feat_set:
+        return True, [f"PASS: SM-ROM ({target_name}) disabled — settings_submenus absent."]
+
+    ok = True
+    details: list[str] = []
+    syms = _load_elf_symbols(elf_path) if elf_path.exists() else {}
+
+    if target_name == "mini2g":
+        data_desc = 0x020738
+        font_addrs = ESPY_10B_FONT
+        pixo_root = PIXO_ROOT
+        A = {
+            "font_init": 0x01CF24, "svc_reg_init": 0x01CC90, "rsrc_mount": 0x04A618, "rsrc_mgr_init": 0x04A64C,
+            "os_syscall": 0x029674, "malloc": 0x0D254C, "free": 0x0D253C, "tls_get": 0x09A534, "tls_evt": 0x09A520,
+            "lock_9179c": 0x09179C, "unlock_91afc": 0x091AFC, "sem_9a21c": 0x09A21C, "sem_9a224": 0x09A224,
+            "rtos_2e158": 0x02E158, "rtos_3c40c": 0x03C40C, "lcd_begin": 0x038680, "lcd_end": 0x05E380,
+            "svc_get": 0x0623FC, "bmap_lookup": 0x0671F0, "vm_get": 0x06966C,
+            "rsrc_mount_obj": 0x0E21C4, "rsrc_file_ctor": 0x0E8E30, "rsrc_mgr_ctor": 0x0E3344, "set_rprov": 0x0C3ACC,
+            "MenuItem_ctor": 0x0E9DF0, "get_left_text": 0x073C80, "get_right_text": 0x06854C, "get_right_bmap": 0x068514,
+            "settings_ctor": 0x0E7780, "script_wrap_cpp": 0x097DC8,
+            "script_boot": 0x088070, "script_mgr_global": 0x10419EF0, "script_vm_global": 0x1041B0B8,
+            "script_g_first": 0x1041B08C, "script_g_arr": 0x1041B09C, "script_get_prop": 0x08FC5C,
+            "def_methods": 0x09088C, "new_jsobj": 0x1258C0, "send_cmd": 0x08C664,
+            "js_malloc": 0x091170, "js_free": 0x0910FC, "js_realloc": 0x09120C,
+        }
+        pixo_main = {k: grp[2] for k, grp in pixo_directory(enhanced_osos).items()}
+        locs = pixo_locale_directory(enhanced_osos)
+    elif target_name == "mini1g":
+        import verify_mini1g_m1b as m1b
+        import verify_mini1g_m3 as m3
+
+        data_desc = 0x0202B8
+        font_addrs = m3.MINI1G_FONTS["Espy10B"]
+        tgt_1g = build_enhanced_141.TARGETS["mini1g"]
+        pixo_root = tgt_1g.pixo_root
+        A = {
+            "font_init": 0x01CAA4, "svc_reg_init": 0x01C810, "rsrc_mount": 0x04A1C0, "rsrc_mgr_init": 0x04A1F4,
+            "os_syscall": 0x0291F4, "malloc": 0x0D23B4, "free": 0x0D23A4, "tls_get": 0x09A200, "tls_evt": 0x09A1EC,
+            "lock_9179c": 0x091468, "unlock_91afc": 0x0917C8, "sem_9a21c": 0x099EE8, "sem_9a224": 0x099EF0,
+            "rtos_2e158": 0x02DCE0, "rtos_3c40c": 0x03BFB4, "lcd_begin": 0x038208, "lcd_end": 0x05E034,
+            "svc_get": 0x0620B0, "bmap_lookup": 0x066EA4, "vm_get": 0x069320,
+            "rsrc_mount_obj": 0x0E2064, "rsrc_file_ctor": 0x0E8CD0, "rsrc_mgr_ctor": 0x0E31E4, "set_rprov": 0x0C3934,
+            "MenuItem_ctor": 0x0E9C90, "get_left_text": 0x07394C, "get_right_text": 0x068200, "get_right_bmap": 0x0681C8,
+            "settings_ctor": 0x0E7620, "script_wrap_cpp": 0x097A94,
+            "script_boot": 0x087D3C, "script_mgr_global": 0x10419F20, "script_vm_global": 0x1041B0E8,
+            "script_g_first": 0x1041B0BC, "script_g_arr": 0x1041B0CC, "script_get_prop": 0x08F928,
+            "def_methods": 0x090558, "new_jsobj": 0x125750, "send_cmd": 0x08C330,
+            "js_malloc": 0x090E3C, "js_free": 0x090DC8, "js_realloc": 0x090ED8,
+        }
+        pixo_main = m1b._pixo_main_directory(enhanced_osos, tgt_1g)
+        locs = m3._pixo_locale_directory_1g(enhanced_osos)
+    else:
+        raise ValueError(f"Unsupported target_name: {target_name}")
+
+    def _boot_sm_emu() -> tuple[StrictARMv4TEmu, dict]:
+        class _StackTrackStrictEmu(StrictARMv4TEmu):
+            def __init__(self, rom: bytes) -> None:
+                super().__init__(rom)
+                self.stk_lo = 0
+                self.stk_hi = 0
+                self.min_sp = 0xFFFFFFFF
+
+            def write8(self, addr: int, val: int) -> None:
+                if self.stk_hi:
+                    sp_now = self.regs[13] & self.M32
+                    if self.stk_lo <= sp_now <= self.stk_hi and sp_now < self.min_sp:
+                        self.min_sp = sp_now
+                    uaddr = addr & self.M32
+                    if self.stk_lo <= uaddr < self.stk_hi and uaddr < self.min_sp:
+                        self.min_sp = uaddr
+                super().write8(addr, val)
+
+        emu = _StackTrackStrictEmu(enhanced_osos)
+        for k in range(11):
+            src, d_dst, d_len, z_len, _ = struct.unpack_from("<5I", enhanced_osos, data_desc + 20 * k)
+            d_src = src & 0xFFFFFF
+            if d_len > 0:
+                emu.write_bytes(d_dst, enhanced_osos[d_src : d_src + d_len])
+            if z_len > 0:
+                for p in range((d_dst + d_len) & ~0xFFF, (d_dst + d_len + z_len + 0xFFF) & ~0xFFF, 0x1000):
+                    emu._get_page_for_write(p)
+        for addr in syms.values():
+            if 0x14500000 <= addr < 0x14600000:
+                for p in range(addr & ~0xFFF, (addr + 0x2000 + 0xFFF) & ~0xFFF, 0x1000):
+                    emu._get_page_for_write(p)
+
+        heap = {"ptr": 0x18100000}
+        tls_blk = emu.alloc(0x100)
+
+        def _malloc(e: ARMv4TEmu) -> None:
+            sz = max(4, (e.regs[0] + 15) & ~15)
+            addr = heap["ptr"]
+            heap["ptr"] += sz
+            for p in range(addr & ~0xFFF, (addr + sz + 0xFFF) & ~0xFFF, 0x1000):
+                e._get_page_for_write(p)
+            e.regs[0] = addr
+
+        emu.stubs[A["malloc"]] = _malloc
+        emu.stubs[A["free"]] = lambda e: None
+
+        js_sizes: dict[int, int] = {}
+
+        def _js_alloc_zero(e: ARMv4TEmu, n: int) -> int:
+            req = max(1, n)
+            aligned = max(4, (req + 15) & ~15)
+            addr = heap["ptr"]
+            heap["ptr"] += aligned
+            for pg in range(addr & ~0xFFF, (addr + aligned + 0xFFF) & ~0xFFF, 0x1000):
+                e._get_page_for_write(pg)
+            e.write_bytes(addr, b"\x00" * aligned)
+            js_sizes[addr] = req
+            return addr
+
+        def _js_realloc(e: ARMv4TEmu) -> None:
+            ptr = e.regs[0]
+            new_sz = e.regs[1]
+            addr = _js_alloc_zero(e, new_sz)
+            if ptr in js_sizes:
+                copy_n = min(js_sizes[ptr], max(1, new_sz))
+                e.write_bytes(addr, bytes(e.read8(ptr + i) for i in range(copy_n)))
+            e.regs[0] = addr
+
+        emu.stubs[A["js_malloc"]] = lambda e: setattr(e, "regs", [_js_alloc_zero(e, e.regs[0])] + e.regs[1:])
+        emu.stubs[A["js_free"]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+        emu.stubs[A["js_realloc"]] = _js_realloc
+        emu.stubs[A["tls_get"]] = lambda e: setattr(e, "regs", [tls_blk] + e.regs[1:])
+        for rk in ("lock_9179c", "unlock_91afc", "sem_9a21c", "sem_9a224", "rtos_2e158", "rtos_3c40c"):
+            emu.stubs[A[rk]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+        emu.stubs[A["os_syscall"]] = lambda e: (
+            e.write32(e.regs[0] + 4, 0) if (e.regs[0] and e.read32(e.regs[0]) == 13) else None,
+            setattr(e, "regs", [0] + e.regs[1:]),
+        )[1]
+        emu.stubs[A["lcd_begin"]] = lambda e: None
+        emu.stubs[A["lcd_end"]] = lambda e: None
+
+        tls_ctx = emu.alloc(0x80)
+        emu.write32(tls_blk + 12, tls_ctx)
+
+        def _call(pc: int, r0: int = 0, r1: int = 0, r2: int = 0, r3: int = 0, max_steps: int = 500_000) -> int:
+            emu.reset_regs()
+            emu.regs[0] = r0
+            emu.regs[1] = r1
+            emu.regs[2] = r2
+            emu.regs[3] = r3
+            emu.run(pc, max_steps=max_steps)
+            return emu.regs[0]
+
+        _call(A["svc_reg_init"])
+        _call(A["font_init"])
+        _call(A["rsrc_mount"])
+        rprov_main = _call(A["rsrc_mgr_init"])
+        rfile_main = _call(A["svc_get"], 8)
+        bmap_25ae = _call(A["bmap_lookup"], rprov_main, 0x25AE)
+
+        s_obj = _call(A["settings_ctor"], 0, 0)
+        assert s_obj != 0
+        query = emu.alloc(0xB00)
+        prefs = emu.alloc(0xC00)
+        emu.write32(query + 0x00, prefs)
+        emu.write32(s_obj + 0x58, query)
+        return emu, {
+            "call": _call,
+            "rprov": rprov_main,
+            "rfile_main": rfile_main,
+            "bmap_25ae": bmap_25ae,
+            "s_obj": s_obj,
+            "query": query,
+            "prefs": prefs,
+        }
+
+    # SM-ROM-1: Un-stubbed MenuItem::ctor + get_left_text / get_right_text / get_right_bmap + Settings::get_property across all 5 locales
+    try:
+        emu, env = _boot_sm_emu()
+        _call = env["call"]
+        emu.stubs[A["vm_get"]] = lambda e: setattr(e, "regs", [0] + e.regs[1:])
+
+        def _read_cstr(addr: int) -> str | None:
+            if addr == 0:
+                return None
+            out = bytearray()
+            for i in range(256):
+                b = emu.read8(addr + i)
+                if b == 0:
+                    return out.decode("utf-8")
+                out.append(b)
+            raise AssertionError(f"Unterminated string at 0x{addr:08X}")
+
+        f10 = PixoFont(enhanced_osos, *font_addrs)
+        rprovs: list[tuple[str, int]] = [("MAIN", env["rprov"])]
+        if "i18n" in feat_set:
+            for lcode in ("esES", "deDE", "frFR", "itIT"):
+                linfo = locs[lcode]
+                lmnt = _call(A["rsrc_mount_obj"], 0, linfo["root"], linfo["size"])
+                lfile = _call(A["rsrc_file_ctor"], 0, lmnt)
+                emu.write32(lfile + 16, env["rfile_main"])
+                lmgr = _call(A["rsrc_mgr_ctor"], 0, lfile)
+                rprovs.append((lcode, lmgr))
+
+        exp_submenu_lbls = {
+            "MAIN": {0x6173: "Sound", 0x6174: "Display", 0x6175: "Playback"},
+            "esES": {0x6173: "Sonido", 0x6174: "Pantalla", 0x6175: "Reproducción"},
+            "deDE": {0x6173: "Ton", 0x6174: "Anzeige", 0x6175: "Wiedergabe"},
+            "frFR": {0x6173: "Son", 0x6174: "Affichage", 0x6175: "Lecture"},
+            "itIT": {0x6173: "Suono", 0x6174: "Schermo", 0x6175: "Riproduzione"},
+        }
+        mi = emu.alloc(0x28)
+        total_rows_checked = 0
+        for lcode, rp in rprovs:
+            _call(A["set_rprov"], rp)
+            sub_resolved = 0
+            for mid in (0x278D, 0x6173, 0x6174, 0x6175):
+                mo, _ = pixo_main["Menu"][mid]
+                cnt = struct.unpack_from("<I", enhanced_osos, mo)[0]
+                if mid == 0x278D:
+                    assert cnt == 12, f"Menu 0x278D row count {cnt} != 12"
+                for j in range(cnt):
+                    rec_off = mo + 4 + j * 40
+                    w5 = word(enhanced_osos, rec_off + 20)
+                    w8 = word(enhanced_osos, rec_off + 32)
+                    is_custom = (0x6100 <= w8 <= 0x61FF) or (0x6100 <= w5 <= 0x61FF)
+                    assert _call(A["MenuItem_ctor"], mi, rp, rec_off + 4) == mi
+                    lt = _read_cstr(_call(A["get_left_text"], mi))
+                    rt = _read_cstr(_call(A["get_right_text"], mi))
+                    rb = _call(A["get_right_bmap"], mi)
+                    assert lt and len(lt) > 0, f"{target_name}/{lcode} Menu 0x{mid:04X}[{j}] empty left text"
+                    wl, ml = f10.measure(lt)
+                    assert not ml, f"{target_name}/{lcode} Menu 0x{mid:04X}[{j}] {lt!r} missing glyphs: {ml}"
+                    if mid == 0x278D and w8 in (0x6173, 0x6174, 0x6175):
+                        assert lt == exp_submenu_lbls[lcode][w8], f"{lcode} 0x{w8:04X}: {lt!r} != {exp_submenu_lbls[lcode][w8]!r}"
+                        assert rt is None and rb == env["bmap_25ae"], (
+                            f"{lcode} 0x{w8:04X}: rt={rt!r} rb=0x{rb:08X} != BMap 0x25AE (0x{env['bmap_25ae']:08X})"
+                        )
+                        assert wl <= 78, f"{lcode} 0x{w8:04X} ({lt!r}) width {wl} > 78 px"
+                    else:
+                        sub_resolved += 1
+                        if rt is not None:
+                            wr, mr = f10.measure(rt)
+                            assert not mr, f"{target_name}/{lcode} {lt!r} right {rt!r} missing glyphs: {mr}"
+                            assert wl <= 114 and wr <= 114, f"{target_name}/{lcode} {lt!r} ({wl}) / {rt!r} ({wr}) > 114"
+                            if is_custom or lcode == "MAIN":
+                                assert wl + 6 + wr <= 114, f"{target_name}/{lcode} {lt!r}+{rt!r} width {wl}+6+{wr} > 114"
+                        else:
+                            assert wl <= 114, f"{target_name}/{lcode} {lt!r} width {wl} > 114"
+                    total_rows_checked += 1
+        n_sub_rows = sum(struct.unpack_from("<I", enhanced_osos, pixo_main["Menu"][m][0])[0] for m in (0x6173, 0x6174, 0x6175))
+        details.append(
+            f"PASS: SM-ROM-1 ({target_name} un-stubbed 0x{A['MenuItem_ctor']:06X} + Settings::get_property across {len(rprovs)} locales: "
+            f"12 root + {n_sub_rows} submenu rows [{total_rows_checked} checks], Sound/Display/Playback right_txt=0 & BMap 0x25AE chevron, 0 missing glyphs, <=114px)."
+        )
+    except (AssertionError, RuntimeError) as exc:
+        ok = False
+        details.append(f"FAIL: SM-ROM-1 ({target_name}): {exc}")
+
+    # SM-ROM-2: Un-stubbed ARM7 C++ ScriptVM (0x088070/0x087D3C) Settings -> Sound/Display/Playback drill-down, inline toggle & MENU HistNode pop
+    try:
+        em_vm, env_vm = _boot_sm_emu()
+        _call_vm = env_vm["call"]
+        em_vm.write32(A["script_mgr_global"], env_vm["rprov"])
+        assert _call_vm(A["script_boot"], max_steps=10_000_000) == 1, "ScriptVM boot failed"
+
+        vm_root = em_vm.read32(A["script_vm_global"] + 0x84)
+        obj_proto = em_vm.read32(vm_root + 0x24) & ~0xC0000001
+        obj_cls = em_vm.read32(obj_proto + 8) if obj_proto else em_vm.read32(vm_root + 8)
+        g_first = em_vm.read32(A["script_g_first"])
+        g_arr = em_vm.read32(A["script_g_arr"])
+
+        def _row_atom(menu_id: int, w8_key: int) -> int:
+            mo, _ = pixo_main["Menu"][menu_id]
+            for r in pixo_records(enhanced_osos[mo : mo + 4 + struct.unpack_from("<I", enhanced_osos, mo)[0] * 40]):
+                if word(r, 32) == w8_key:
+                    return (word(r, 12) - 2) // 4
+            raise AssertionError(f"Missing w8=0x{w8_key:04X} in Menu 0x{menu_id:04X}")
+
+        snd_open = _row_atom(0x278D, 0x6173)
+        dsp_open = _row_atom(0x278D, 0x6174)
+        pbk_open = _row_atom(0x278D, 0x6175)
+        vol_open = _row_atom(0x6173, 0x6120) if "volume_limit" in feat_set else 0
+        sg_open = _row_atom(0x6175, 0x617E) if "skip_guard" in feat_set else 0
+
+        vm_atoms = [
+            1708, 1709, 1712, 1716, 1718, 1720, 1731, 1734, 1737, 1739, 1740, 1741, 1744,
+            1748, 1749, 1750, 1751, 1756, 1757, 1775, 1779, 1783, 1784, 1800, 1802,
+            1842, 1843, 1844, 1846, 1979, 1989, 2007, 2042, 2043, 2045, 2046, 2048,
+            snd_open, snd_open + 1, dsp_open, dsp_open + 1, pbk_open, pbk_open + 1,
+        ]
+        if vol_open:
+            vm_atoms.extend(range(vol_open, vol_open + 6))
+        if sg_open:
+            vm_atoms.extend((sg_open, sg_open + 1))
+
+        atom_to_fn: dict[int, int] = {}
+        fn_to_atom: dict[int, int] = {}
+        tmp_js = em_vm.alloc(8)
+        for aid in vm_atoms:
+            em_vm.write32(tmp_js, 0x80000001)
+            assert _call_vm(A["script_get_prop"], vm_root, aid * 4 + 2, tmp_js) == 1
+            fn_obj = em_vm.read32(tmp_js)
+            if fn_obj != 0 and (fn_obj & 0xC0000001) == 0:
+                atom_to_fn[aid] = fn_obj
+                fn_to_atom[fn_obj] = aid
+
+        vm_st: dict[str, object] = {
+            "stack": [1734, 1757],
+            "keys": {},
+            "leave_cb": {},
+            "suspend_cb": {},
+            "timers": {1846: 10000},
+            "view": 0x2790,
+            "titles": [],
+            "sel_w6": 0,
+            "sel_w7": 0x2780,
+        }
+        vm_stub_pc = 0x17E10000
+        stk_base = em_vm.alloc(4096 + 64)
+        stk_canary = bytes([(0x5A ^ i) & 0xFF for i in range(64)])
+        sp_top_4k = stk_base + 64 + 4096
+        max_excursion = 0
+
+        def _send_cmd_4k(atom_id: int) -> int:
+            nonlocal max_excursion
+            em_vm.write_bytes(stk_base, stk_canary)
+            em_vm.reset_regs()
+            em_vm.regs[13] = sp_top_4k
+            em_vm.stk_lo = stk_base
+            em_vm.stk_hi = sp_top_4k
+            em_vm.min_sp = sp_top_4k
+            em_vm.regs[0] = atom_id * 4 + 2
+            em_vm.regs[1] = 0
+            em_vm.run(A["send_cmd"], max_steps=2_000_000)
+            em_vm.stk_hi = 0
+            exc_b = sp_top_4k - em_vm.min_sp
+            if exc_b > max_excursion:
+                max_excursion = exc_b
+            assert bytes(em_vm.read8(stk_base + idx) for idx in range(64)) == stk_canary, f"Stack canary corrupted on atom {atom_id}"
+            assert exc_b < 2560, f"SM-ROM-2 ScriptVM stack excursion {exc_b}B >= 2560B on atom {atom_id}"
+            return em_vm.regs[0]
+
+        def _exec_real_cmd(e: ARMv4TEmu, atom_id: int) -> int:
+            saved_r = list(e.regs)
+            saved_lo, saved_hi, saved_min = e.stk_lo, e.stk_hi, e.min_sp
+            if saved_hi == sp_top_4k:
+                outer_exc = sp_top_4k - saved_min
+                assert bytes(e.read8(stk_base + idx) for idx in range(64)) == stk_canary
+                assert outer_exc < 2560, f"Outer stack excursion {outer_exc}B >= 2560B"
+                saved_stk = bytes(e.read8(stk_base + idx) for idx in range(4096 + 64))
+                rc_val = _send_cmd_4k(atom_id)
+                e.write_bytes(stk_base, saved_stk)
+                e.stk_lo, e.stk_hi, e.min_sp = saved_lo, saved_hi, saved_min
+                e.regs = saved_r
+                return rc_val
+            sp_cur = saved_r[13]
+            e.reset_regs()
+            e.regs[13] = sp_cur - 0x40
+            e.regs[0] = atom_id * 4 + 2
+            e.regs[1] = 0
+            e.run(A["send_cmd"], max_steps=1_000_000)
+            rc_val = e.regs[0]
+            e.regs = saved_r
+            return rc_val
+
+        def _js_native(fn):
+            nonlocal vm_stub_pc
+            addr = vm_stub_pc
+            vm_stub_pc += 4
+            def _wrap(e: ARMv4TEmu) -> None:
+                argc = e.regs[1]
+                argv = e.regs[2]
+                rval = e.regs[3]
+                args = [e.read32(argv + 4 * i) for i in range(min(argc, 4))] if argv > 0x100000 else []
+                res = fn(e, args)
+                if isinstance(res, bool):
+                    e.write32(rval, 0xC0000002 if res else 0xC0000000)
+                else:
+                    e.write32(rval, ((int(res) << 1) | 1) & 0xFFFFFFFF)
+                e.regs[0] = 1
+            em_vm.stubs[addr] = _wrap
+            return addr
+
+        def _bind_singleton(sym_id: int, methods: list[tuple[int, int, int]]) -> int:
+            obj = _call_vm(A["new_jsobj"], obj_cls, 0, vm_root)
+            assert obj != 0
+            em_vm.write32(g_arr + (sym_id - g_first) * 4, obj)
+            tbl = em_vm.alloc(12 * (len(methods) + 1))
+            for idx, (msym, fn_addr, nargs) in enumerate(methods):
+                em_vm.write16(tbl + 12 * idx + 0, msym)
+                em_vm.write32(tbl + 12 * idx + 4, fn_addr)
+                em_vm.write8(tbl + 12 * idx + 8, nargs)
+            assert _call_vm(A["def_methods"], obj, tbl) != 0
+            return obj
+
+        def _fn_aid(e: ARMv4TEmu, val: int) -> int:
+            if val in fn_to_atom:
+                return fn_to_atom[val]
+            if val != 0 and (val & 0xC0000001) == 0:
+                priv = e.read32(val + 0x2C)
+                fun = priv & ~1
+                if (priv & 1) and fun >= 0x18000000:
+                    atom_v = e.read32(fun + 0x44)
+                    if (atom_v & 3) == 2:
+                        return (atom_v >> 2) & 0xFFFF
+            return 0
+
+        def _app_push(e: ARMv4TEmu, args: list[int]) -> bool:
+            if vm_st["stack"]:
+                su = vm_st["suspend_cb"].get(vm_st["stack"][-1], 0)
+                if su:
+                    _exec_real_cmd(e, su)
+            aid = _fn_aid(e, args[0]) if args else 0
+            vm_st["stack"].append(aid)
+            if aid:
+                _exec_real_cmd(e, aid)
+            return True
+
+        def _app_pop(e: ARMv4TEmu, args: list[int]) -> bool:
+            del args
+            if vm_st["stack"]:
+                popped_aid = vm_st["stack"].pop()
+                vm_st["suspend_cb"].pop(popped_aid, None)
+                laid = vm_st["leave_cb"].pop(popped_aid, 0)
+                if laid:
+                    _exec_real_cmd(e, laid)
+            if vm_st["stack"] and vm_st["stack"][-1] != 1734:
+                _exec_real_cmd(e, vm_st["stack"][-1])
+            return True
+
+        def _view_set(e: ARMv4TEmu, args: list[int]) -> bool:
+            del e
+            if args:
+                vm_st["view"] = args[0] >> 1
+            return True
+
+        tmp_top_js = em_vm.alloc(8)
+        stub_top_sp = em_vm.alloc(2048) + 2048
+        def _app_top_raw(e: ARMv4TEmu) -> None:
+            rval = e.regs[3]
+            top_aid = vm_st["stack"][-1] if vm_st["stack"] else 0
+            if top_aid and top_aid in atom_to_fn:
+                e.write32(rval, atom_to_fn[top_aid])
+            elif top_aid:
+                saved = list(e.regs); s_hi = e.stk_hi; e.stk_hi = 0
+                e.write32(tmp_top_js, 0x80000001)
+                e.reset_regs(); e.regs[13] = stub_top_sp
+                e.regs[0] = vm_root; e.regs[1] = top_aid * 4 + 2; e.regs[2] = tmp_top_js
+                e.run(A["script_get_prop"])
+                val = e.read32(tmp_top_js)
+                e.stk_hi = s_hi; e.regs = saved; e.write32(rval, val)
+            else:
+                e.write32(rval, 0x80000001)
+            e.regs[0] = 1
+        app_top_stub = vm_stub_pc; vm_stub_pc += 4; em_vm.stubs[app_top_stub] = _app_top_raw
+
+        _bind_singleton(0x8A9, [
+            (0x5E, _js_native(lambda e, a: True), 3),
+            (0x5F, _js_native(lambda e, a: True), 1),
+            (0x62, _js_native(lambda e, a: (vm_st["timers"].__setitem__(_fn_aid(e, a[1]), int(a[0] >> 1)) if len(a) >= 2 else None, True)[-1]), 2),
+            (0x63, _js_native(lambda e, a: (vm_st["timers"].pop(_fn_aid(e, a[0]), None) if a else None, True)[-1]), 1),
+            (0x64, _js_native(lambda e, a: False), 1),
+            (0x68, _js_native(lambda e, a: (vm_st["keys"].__setitem__((a[0] >> 1, a[1] >> 1), _fn_aid(e, a[2])) if len(a) >= 3 else None, True)[-1]), 3),
+            (0x69, _js_native(lambda e, a: (vm_st["keys"].pop((a[0] >> 1, a[1] >> 1), None) if len(a) >= 2 else None, True)[-1]), 2),
+            (0x6A, _js_native(lambda e, a: True), 2),
+            (0x6B, _js_native(lambda e, a: True), 2),
+            (0x6D, _js_native(lambda e, a: (vm_st["keys"].clear(), True)[-1]), 1),
+            (0x6F, _js_native(lambda e, a: True), 2),
+            (0x74, _js_native(_app_push), 1),
+            (0x75, _js_native(_app_push), 2),
+            (0x76, app_top_stub, 0),
+            (0x77, _js_native(lambda e, a: (vm_st["leave_cb"].__setitem__(vm_st["stack"][-1], _fn_aid(e, a[0])) if (vm_st["stack"] and a) else None, True)[-1]), 1),
+            (0x78, _js_native(lambda e, a: (vm_st["suspend_cb"].__setitem__(vm_st["stack"][-1], _fn_aid(e, a[0])) if (vm_st["stack"] and a) else None, True)[-1]), 1),
+            (0x79, _js_native(_app_pop), 0),
+            (0x7C, _js_native(lambda e, a: False), 0),
+            (0x7E, _js_native(lambda e, a: bool(a and _fn_aid(e, a[0]) in vm_st["stack"])), 1),
+            (0x7F, _js_native(lambda e, a: bool(vm_st["stack"] and a and vm_st["stack"][-1] == _fn_aid(e, a[0]))), 1),
+        ])
+        _bind_singleton(0x8AA, [
+            (0x88, _js_native(_view_set), 1),
+            (0x89, _js_native(lambda e, a: False), 0),
+            (0x8C, _js_native(lambda e, a: True), 1),
+            (0x8D, _js_native(lambda e, a: True), 1),
+            (0x8F, _js_native(_view_set), 1),
+            (0x97, _js_native(_view_set), 4),
+            (0x98, _js_native(_view_set), 4),
+            (0x9A, _js_native(lambda e, a: True), 0),
+            (0xA5, _js_native(lambda e, a: (vm_st["sel_w6"] if (a and (a[0] >> 1) == 5) else 0)), 1),
+            (0xA6, _js_native(lambda e, a: (vm_st["sel_w7"] if (a and (a[0] >> 1) == 6) else 0)), 1),
+            (0xA8, _js_native(lambda e, a: False), 0),
+        ])
+        _bind_singleton(0x8B8, [
+            (0xCB, _js_native(lambda e, a: True), 1),
+            (0xD8, _js_native(lambda e, a: True), 1),
+            (0xD9, _js_native(lambda e, a: True), 0),
+            (0xDA, _js_native(lambda e, a: True), 0),
+            (0xDC, _js_native(lambda e, a: True), 0),
+        ])
+        _bind_singleton(0x8B9, [
+            (0xF9, _js_native(lambda e, a: True), 1),
+            (0xFC, _js_native(lambda e, a: True), 0),
+            (0xFE, _js_native(lambda e, a: True), 0),
+            (0x109, _js_native(lambda e, a: True), 0),
+            (0x10A, _js_native(lambda e, a: False), 0),
+            (0x10B, _js_native(lambda e, a: False), 0),
+            (0x10D, _js_native(lambda e, a: False), 0),
+            (0x112, _js_native(lambda e, a: True), 0),
+            (0x113, _js_native(lambda e, a: False), 0),
+            (0x116, _js_native(lambda e, a: False), 0),
+            (0x118, _js_native(lambda e, a: False), 1),
+            (0x136, _js_native(lambda e, a: False), 0),
+            (0x137, _js_native(lambda e, a: False), 0),
+            (0x13A, _js_native(lambda e, a: True), 0),
+        ])
+        em_vm.write32(g_arr + (0x8AB - g_first) * 4, 0xC0000000)
+
+        out_sjs = em_vm.alloc(8)
+        assert _call_vm(A["script_wrap_cpp"], env_vm["s_obj"], 4, out_sjs) == 1 and em_vm.read32(out_sjs) != 0
+        em_vm.write32(g_arr + (0x8C6 - g_first) * 4, em_vm.read32(out_sjs))
+
+        # Patch 1751 title setter check or track title arguments if needed; 1749/1750 execute in VM directly
+        # 1. Settings -> Sound (0x6110) -> [Volume Limit 0x6120 -> MENU] -> MENU -> Settings (0x2790)
+        assert _send_cmd_4k(snd_open) == 1
+        assert vm_st["stack"] == [1734, 1757, snd_open + 1] and vm_st["view"] == 0x6110
+        assert vm_st["timers"].get(1846) == 10000, "10s idle timer unexpectedly disarmed in Settings -> Sound"
+        if vol_open:
+            assert _send_cmd_4k(vol_open) == 1
+            assert vm_st["stack"] == [1734, 1757, snd_open + 1, vol_open + 1] and vm_st["view"] == 0x6120
+            assert _send_cmd_4k(1712) == 1
+            assert vm_st["stack"] == [1734, 1757, snd_open + 1] and vm_st["view"] == 0x6110
+        assert _send_cmd_4k(1712) == 1
+        assert vm_st["stack"] == [1734, 1757] and vm_st["view"] == 0x2790
+
+        # 2. Settings -> Display (0x6111) -> [inline Lyrics toggle via Atom 2007] -> Contrast (0x27B4) -> MENU -> Display -> MENU -> Settings
+        assert _send_cmd_4k(dsp_open) == 1
+        assert vm_st["stack"] == [1734, 1757, dsp_open + 1] and vm_st["view"] == 0x6111
+        if "lyrics" in feat_set:
+            vm_st["sel_w6"] = 0x6169
+            vm_st["sel_w7"] = 0x2780
+            assert (em_vm.read8(env_vm["prefs"] + 0xB22) & 0x40) == 0
+            assert _send_cmd_4k(2007) == 1
+            assert (em_vm.read8(env_vm["prefs"] + 0xB22) & 0x40) == 0x40
+            assert _send_cmd_4k(2007) == 1
+            assert (em_vm.read8(env_vm["prefs"] + 0xB22) & 0x40) == 0
+        assert _send_cmd_4k(2042) == 1
+        assert vm_st["stack"] == [1734, 1757, dsp_open + 1, 2043] and vm_st["view"] == 0x27B4
+        assert _send_cmd_4k(1712) == 1
+        assert vm_st["stack"] == [1734, 1757, dsp_open + 1] and vm_st["view"] == 0x6111
+        assert _send_cmd_4k(1712) == 1
+        assert vm_st["stack"] == [1734, 1757] and vm_st["view"] == 0x2790
+
+        # 3. Settings -> Playback (0x6112) -> [Podcast Skip 0x617F -> MENU] -> MENU -> Settings
+        assert _send_cmd_4k(pbk_open) == 1
+        assert vm_st["stack"] == [1734, 1757, pbk_open + 1] and vm_st["view"] == 0x6112
+        if sg_open:
+            assert _send_cmd_4k(sg_open) == 1
+            assert vm_st["stack"] == [1734, 1757, pbk_open + 1, sg_open + 1] and vm_st["view"] == 0x617F
+            assert _send_cmd_4k(1712) == 1
+            assert vm_st["stack"] == [1734, 1757, pbk_open + 1] and vm_st["view"] == 0x6112
+        assert _send_cmd_4k(1712) == 1
+        assert vm_st["stack"] == [1734, 1757] and vm_st["view"] == 0x2790
+
+        if manifest is not None:
+            sec_m = manifest["sections"]
+            if len(feat_set) == 1:
+                assert int(sec_m["text"]) == 0 and int(sec_m["rodata"]) == 0 and int(sec_m["bss"]) == 0 and int(sec_m["elf_bytes"]) == 0
+            elif feat_set == set(build_enhanced_141.DEFAULT_FEATURES.split(",")):
+                exp_txt = 135248 if target_name == "mini2g" else 135224
+                assert int(sec_m["text"]) == exp_txt and int(sec_m["rodata"]) == 8684 and int(sec_m["bss"]) == 33948
+
+        assert 0 < max_excursion < 2560
+        details.append(
+            f"PASS: SM-ROM-2 ({target_name} un-stubbed 0x{A['script_boot']:06X} ScriptVM: Sound->VolLimit->MENU, "
+            f"Display->[Lyrics On<->Off Atom 2007]->Contrast->MENU, Playback->[Podcast Skip]->MENU, exact HistNode unwind, "
+            f"4096B stack peak={max_excursion}B < 2560B, +0B ELF delta)."
+        )
+    except (AssertionError, RuntimeError) as exc:
+        ok = False
+        details.append(f"FAIL: SM-ROM-2 ({target_name}): {exc}")
+
+    return ok, details
+
+
 def write_report(
     report_path: Path,
     manifest: dict,
@@ -33392,6 +34303,7 @@ def run_verification(
                 + (2544 if "screen_lock" in feat_set else 0)
                 + (1792 if "lyrics" in feat_set else 0)
                 + (2592 if "search" in feat_set else 0)
+                + (1676 if "settings_submenus" in feat_set else 0)
             )
             n_feat_label = f"{len(feat_set)}-feature"
             if res_tail != exp_full_tail:
@@ -33403,7 +34315,7 @@ def run_verification(
                 resource_details.append(
                     f"PASS: Consolidated Scenario A3 resource_tail == {exp_full_tail:,} bytes ({n_feat_label}, exact match to extended OSOS tail)."
                 )
-        elif (p2_51_res_feats | p52_res_feats | p65_res_feats | {"album_view", "disc_headings", "about_battery", "play_next", "header_battery", "sleep_eot", "media_restart", "jack_resume", "np_spoken_meta", "hw_tone", "artist_chrono", "iem_audio", "bt_accessory", "stopwatch", "screen_lock", "lyrics", "search"}) & feat_set:
+        elif (p2_51_res_feats | p52_res_feats | p65_res_feats | {"album_view", "disc_headings", "about_battery", "play_next", "header_battery", "sleep_eot", "media_restart", "jack_resume", "np_spoken_meta", "hw_tone", "artist_chrono", "iem_audio", "bt_accessory", "stopwatch", "screen_lock", "lyrics", "search", "settings_submenus"}) & feat_set:
             pn_i18n_subset_tails = {
                 frozenset({"album_view", "menu_scroll", "i18n"}): 72304,
                 frozenset({"play_next", "i18n"}): 76808,
@@ -33495,7 +34407,13 @@ def run_verification(
             resource_details.append(f"FAIL: Expected standalone search resource_tail == 58,864B, got {res_tail}B")
         else:
             resource_details.append("PASS: Consolidated resource_tail == 58,864 bytes (standalone search).")
-    elif ('skip_guard' in feat_set or 'about_battery' in feat_set or 'play_next' in feat_set or ('header_battery' in feat_set) or ('sleep_eot' in feat_set) or ('media_restart' in feat_set) or ('jack_resume' in feat_set) or ('np_spoken_meta' in feat_set) or ('hw_tone' in feat_set) or ('artist_chrono' in feat_set) or ('iem_audio' in feat_set) or ('bt_accessory' in feat_set) or ('stopwatch' in feat_set) or ('screen_lock' in feat_set) or ('lyrics' in feat_set) or ('search' in feat_set)):
+    elif feat_set == {"settings_submenus"}:
+        if res_tail != 56972:
+            resource_ok = False
+            resource_details.append(f"FAIL: Expected standalone settings_submenus resource_tail == 56,972B, got {res_tail}B")
+        else:
+            resource_details.append("PASS: Consolidated resource_tail == 56,972 bytes (standalone settings_submenus).")
+    elif ('skip_guard' in feat_set or 'about_battery' in feat_set or 'play_next' in feat_set or ('header_battery' in feat_set) or ('sleep_eot' in feat_set) or ('media_restart' in feat_set) or ('jack_resume' in feat_set) or ('np_spoken_meta' in feat_set) or ('hw_tone' in feat_set) or ('artist_chrono' in feat_set) or ('iem_audio' in feat_set) or ('bt_accessory' in feat_set) or ('stopwatch' in feat_set) or ('screen_lock' in feat_set) or ('lyrics' in feat_set) or ('search' in feat_set) or ('settings_submenus' in feat_set)):
         pn_no_i18n_tails = {
             frozenset({"play_next"}): 57080,
             frozenset({"gapless", "play_next"}): 57080,
@@ -33676,6 +34594,9 @@ def run_verification(
     sr_rom_ok, sr_rom_details = verify_search_rom_strict(
         enhanced_osos, elf_path, manifest["features"], target_name="mini2g", manifest=manifest
     )
+    sm_rom_ok, sm_rom_details = verify_settings_submenus_rom_strict(
+        enhanced_osos, elf_path, manifest["features"], target_name="mini2g", manifest=manifest
+    )
     import verify_mini2g_audio
     elf_dis_full = subprocess.run(
         ["arm-none-eabi-objdump", "-d", str(elf_path)],
@@ -33691,7 +34612,7 @@ def run_verification(
         and pn_emu_ok and qa_emu_ok and ba_emu_ok and hb_emu_ok and se_emu_ok
         and mr_emu_ok and jr_emu_ok and nm_emu_ok and ht_emu_ok and ac_emu_ok
         and bb_emu_ok and un_emu_ok and skp_emu_ok and ss_emu_ok and ia_emu_ok
-        and qs_emu_ok and gp_emu_ok and hm_emu_ok and pa_emu_ok and bt_emu_ok and do_emu_ok and sw_emu_ok and sw_rom_ok and p32d_rom_ok and sl_emu_ok and sl_rom_ok and ly_rom_ok and sr_rom_ok and m2g_ok
+        and qs_emu_ok and gp_emu_ok and hm_emu_ok and pa_emu_ok and bt_emu_ok and do_emu_ok and sw_emu_ok and sw_rom_ok and p32d_rom_ok and sl_emu_ok and sl_rom_ok and ly_rom_ok and sr_rom_ok and sm_rom_ok and m2g_ok
     )
     emu_details.extend(ma_emu_details)
     emu_details.extend(i18n_emu_details)
@@ -33725,6 +34646,7 @@ def run_verification(
     emu_details.extend(sl_rom_details)
     emu_details.extend(ly_rom_details)
     emu_details.extend(sr_rom_details)
+    emu_details.extend(sm_rom_details)
     emu_details.extend(m2g_details)
 
     write_report(
