@@ -224,9 +224,9 @@ def suite_m3_0_static_audit(
     )
 
     if full_40:
-        assert int(manifest["sections"]["text"]) == 137476
+        assert int(manifest["sections"]["text"]) == 137508
         assert int(manifest["sections"]["rodata"]) == 8680
-        assert int(manifest["sections"]["resource_tail"]) == 143028
+        assert int(manifest["sections"]["resource_tail"]) == 144536
         assert int(manifest["new_osos_len"]) == len(enhanced_osos) <= tgt.text_limit
         assert int(manifest["remaining_tail_bytes"]) > 40 * 1024
         assert heap_start == 0x10538850, f"Unexpected heap_floor 0x{heap_start:08X}"
@@ -433,7 +433,7 @@ def suite_m3_1_pixo_i18n_and_parity(
     loc_s = _pixo_locale_directory_1g(stock_1g)
 
     if full_40:
-        exp_counts = {"BMap": 97, "LDTm": 1, "Menu": 41, "Str ": 609, "TCmd": 1, "Type": 116, "View": 368}
+        exp_counts = {"BMap": 97, "LDTm": 1, "Menu": 41, "Str ": 612, "TCmd": 1, "Type": 116, "View": 371}
         got_counts = {k: len(v) for k, v in main_e.items()}
         assert got_counts == exp_counts, f"MAIN counts {got_counts} != {exp_counts}"
         m278d_off, m278d_sz = main_e["Menu"][0x278D]
@@ -489,7 +489,7 @@ def suite_m3_1_pixo_i18n_and_parity(
         m2512_o, m2512_s = main_e["Menu"][0x2512]
         m278f_o, m278f_s = main_e["Menu"][0x278F]
         assert any(_word(r, 20) == 0x6151 for r in b141.pixo_records(enhanced_osos[m2512_o : m2512_o + m2512_s]))
-        assert any(_word(r, 24) == 0x6159 and _word(r, 20) == 0x6151 for r in b141.pixo_records(enhanced_osos[m278f_o : m278f_o + m278f_s]))
+        assert any(_word(r, 24) == 0x6159 and _word(r, 20) == 0x6118 for r in b141.pixo_records(enhanced_osos[m278f_o : m278f_o + m278f_s]))
 
     if "lyrics" in feat_set:
         assert 0x616A in main_e["View"]
@@ -529,7 +529,7 @@ def suite_m3_1_pixo_i18n_and_parity(
         assert len(m2512_ab) == 1 and _word(m2512_r2[m2512_ab[0] + 1], 20) == 0x6124
         m278f_r2 = b141.pixo_records(enhanced_osos[main_e["Menu"][0x278F][0] : main_e["Menu"][0x278F][0] + main_e["Menu"][0x278F][1]])
         m278f_ab = [i for i, r in enumerate(m278f_r2) if len(r) == 40 and (_word(r, 24) & 0xFFFF) == 0x2606]
-        assert len(m278f_ab) == 1 and _word(m278f_r2[m278f_ab[0] + 1], 24) == 0x612B and _word(m278f_r2[m278f_ab[0] + 1], 20) == 0x6124
+        assert len(m278f_ab) == 1 and _word(m278f_r2[m278f_ab[0] + 1], 24) == 0x612B and _word(m278f_r2[m278f_ab[0] + 1], 20) == 0x6116
 
     # 2. Reserved-ID leak & UTF-8 integrity across MAIN Str
     data = json.loads((b141.PATCHES_DIR / "i18n" / "translations.json").read_text(encoding="utf-8"))
@@ -594,13 +594,13 @@ def suite_m3_1_pixo_i18n_and_parity(
 
         banned_chars = ("\u2019", "\u0153", "\u0152", "\u0178")
         non_marquee_114_keys = {
-            0x6103, 0x6104, 0x6120, 0x6124, 0x6125, 0x6126, 0x6130, 0x6132,
+            0x6103, 0x6104, 0x6116, 0x6117, 0x6118, 0x6120, 0x6124, 0x6125, 0x6126, 0x6130, 0x6132,
             *range(0x6133, 0x613E),
             0x6144, 0x6145, 0x614B, *range(0x6151, 0x6159), 0x6166, 0x6167,
             0x6172, *range(0x6173, 0x6177), 0x6186, 0x6196, 0x6197, 0x61A3, 0x61A4, 0x61A5, 0x61A9, 0x61AA,
             0x61C0, 0x61D0, 0x61E5, 0x61F5, 0x61F6, 0x61F7, 0x61FD,
         }
-        toggle_keys = {0x6147, 0x6148, 0x6149, 0x614A, 0x6150, 0x6168, 0x6169, 0x6183, 0x6184, 0x61B0, 0x61BA, 0x61BB}
+        toggle_keys = {0x6116, 0x6117, 0x6118, 0x6147, 0x6148, 0x6149, 0x614A, 0x6150, 0x6168, 0x6169, 0x6183, 0x6184, 0x61B0, 0x61BA, 0x61BB}
         manifest_locales = manifest.get("applied", {}).get("resources", {}).get("locales", {})
         assert set(manifest_locales) == set(configured_locales)
 
@@ -657,10 +657,10 @@ def suite_m3_1_pixo_i18n_and_parity(
             exp_loc_cnt = (
                 496
                 + (3 if "hold_menu" in feat_set else 0)
-                + (11 if "stopwatch" in feat_set else 0)
-                + (8 if "screen_lock" in feat_set else 0)
+                + (12 if "stopwatch" in feat_set else 0)
+                + (9 if "screen_lock" in feat_set else 0)
                 + (1 if "lyrics" in feat_set else 0)
-                + (5 if "search" in feat_set else 0)
+                + (6 if "search" in feat_set else 0)
                 + (3 if "settings_submenus" in feat_set else 0)
             )
             if full_40:
@@ -972,7 +972,7 @@ def suite_m3_2_scriptvm(
     # 2. Static DFS over all rewritten/added TCmd atoms using Mini 1G 0x319A18 table
     targets = sorted(
         {aid for aid in (1731, 1867, 1871, 1917, 1930, 1931, 1946, 1972) if aid in funcs}
-        | {aid for aid in (1708, 1755, 1825, 1826, 1830, 1831, 1868, 1893, 1894, 1900, 1909, 1982) if aid in funcs and funcs[aid] != s_funcs.get(aid)}
+        | {aid for aid in (1708, 1755, 1776, 1825, 1826, 1830, 1831, 1868, 1893, 1894, 1900, 1909, 1982) if aid in funcs and funcs[aid] != s_funcs.get(aid)}
         | {aid for aid in explicit_ids if aid >= 2287 and aid in funcs}
     )
     rel_noop = b141.tcmd_method(0x68, b141.tcmd_int(3), b141.tcmd_int(0x6F), b141.tcmd_sym(1740), owner=0x8A9)
@@ -1208,7 +1208,7 @@ def suite_m3_2_scriptvm(
         m2512_sw = [r for r in m2512_r if (_word(r, 20) & 0xFFFF) == 0x6133]
         m278f_sw = [r for r in m278f_r if (_word(r, 24) & 0xFFFF) == 0x613E]
         assert len(m2512_sw) == 1 and _word(m2512_sw[0], 12) == sw_open * 4 + 2
-        assert len(m278f_sw) == 1 and (_word(m278f_sw[0], 20), _word(m278f_sw[0], 32)) == (0x6133, 0x6133)
+        assert len(m278f_sw) == 1 and (_word(m278f_sw[0], 20), _word(m278f_sw[0], 32)) == (0x6117, 0x6117)
         vm = _new_vm()
         vm.call(sw_open, 0)
         assert ("atom", (1751, (0x80, 0x6133))) in vm.calls
@@ -1253,6 +1253,8 @@ def suite_m3_2_scriptvm(
         assert ("atom", (1718, (0x615A,))) in vm.calls and ("atom", (1741, (sl_open + 10,))) in vm.calls
         assert ("method", (0x8A9, 0x68, (3, 0x6E, sl_open + 9))) in vm.calls
         assert ("method", (0x8A9, 0x68, (2, 0x6E, sl_open + 11))) in vm.calls
+        assert ("method", (0x8A9, 0x68, (2, 0x10, 1979))) in vm.calls
+        assert ("method", (0x8A9, 0x68, (3, 0x10, sl_open + 11))) in vm.calls
         assert ("method", (0x8A9, 0x77, (sl_open + 6,))) in vm.calls
         vm.calls.clear()
         vm.call(sl_open + 6, 0)
@@ -1394,8 +1396,10 @@ def suite_m3_2_scriptvm(
             assert ("atom", (1802, ())) in vm.calls
             vm.calls.clear()
             vm.call(sc_a, 0)
+            assert ("atom", (1751, (0x80, mid))) in vm.calls
             assert ("method", (0x8AA, 0x88, (0x261D,))) in vm.calls
             assert ("atom", (1718, (scr_vid,))) in vm.calls
+            assert ("method", (0x8AA, 0x89, (0x261F,))) in vm.calls
         executed_flows.append("settings_submenus")
 
     return True, [
@@ -3261,7 +3265,7 @@ def suite_m3_6_containers_slices_and_ipepatch(
                     assert int(man_s["sections"]["rodata"]) == 0
                     assert int(man_s["sections"]["bss"]) == 0
                     assert int(man_s["sections"]["elf_bytes"]) == 0
-                    assert int(man_s["sections"]["resource_tail"]) == 56972
+                    assert int(man_s["sections"]["resource_tail"]) == 57644
                     sm_s_ok, sm_s_det = verify_settings_submenus_rom_strict(
                         osos_s, elf_s, feats, target_name="mini1g", manifest=man_s
                     )
@@ -3285,7 +3289,7 @@ def suite_m3_6_containers_slices_and_ipepatch(
                     f"slice:{tag}",
                 )
                 if tag == "stopwatch_solo":
-                    assert int(man_s["sections"]["resource_tail"]) == 57876
+                    assert int(man_s["sections"]["resource_tail"]) == 58020
                 elif tag == "screen_lock_solo":
                     assert int(man_s["sections"]["resource_tail"]) > 0
                     assert int(man_s["sections"]["rodata"]) < 512
@@ -3297,7 +3301,7 @@ def suite_m3_6_containers_slices_and_ipepatch(
                     )
                     assert ly_s_ok, f"lyrics_solo LY-ROM failed: {ly_s_det}"
                 elif tag == "search_solo":
-                    assert int(man_s["sections"]["resource_tail"]) == 58864
+                    assert int(man_s["sections"]["resource_tail"]) == 59008
                     assert int(man_s["sections"]["rodata"]) <= 512
                     sr_s_ok, sr_s_det = verify_search_rom_strict(
                         osos_s, elf_s, feats, target_name="mini1g", manifest=man_s

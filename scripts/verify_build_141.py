@@ -523,7 +523,7 @@ def verify_tcmd_bytecode_integrity(
         {aid for aid in (1731, 1867, 1871, 1917, 1930, 1931, 1946, 1972) if aid in funcs}
         | {
             aid
-            for aid in (1755, 1825, 1826, 1830, 1831, 1868, 1893, 1894, 1900, 1909, 1982)
+            for aid in (1708, 1755, 1776, 1825, 1826, 1830, 1831, 1868, 1893, 1894, 1900, 1909, 1982)
             if aid in funcs and funcs[aid] != stock_funcs.get(aid)
         }
         | {aid for aid in explicit_ids if aid >= 2287 and aid in funcs}
@@ -708,7 +708,7 @@ def audit_resources(
         + (3 if "screen_lock" in features else 0)
         + (1 if "lyrics" in features else 0)
         + (1 if "search" in features else 0)
-        + (6 if "settings_submenus" in features else 0)
+        + (9 if "settings_submenus" in features else 0)
     )
     if len(weiv) != exp_view_cnt:
         ok = False
@@ -744,11 +744,11 @@ def audit_resources(
         + (5 if "bt_accessory" in features else 0)
         + (3 if "album_view" in features else 0)
         + (5 if "menu_scroll" in features else 0)
-        + (11 if "stopwatch" in features else 0)
-        + (8 if "screen_lock" in features else 0)
+        + (12 if "stopwatch" in features else 0)
+        + (9 if "screen_lock" in features else 0)
         + (3 if "hold_menu" in features else 0)
         + (1 if "lyrics" in features else 0)
-        + (5 if "search" in features else 0)
+        + (6 if "search" in features else 0)
         + (3 if "settings_submenus" in features else 0)
     )
     if len(strs) != exp_main_strs:
@@ -1718,10 +1718,11 @@ def audit_resources(
             if (word(rm2512, 4), word(rm2512, 12), word(rm2512, 20), word(rm2512, 32)) != (0x22, sw_open * 4 + 2, 0x6133, 0x6133):
                 sw_ok = False
                 details.append("FAIL: stopwatch Menu 0x2512 inserted row mismatch")
-            if (word(rm278f, 20), word(rm278f, 24), word(rm278f, 32)) != (0x6133, 0x613E, 0x6133):
+            if (word(rm278f, 20), word(rm278f, 24), word(rm278f, 32)) != (0x6117, 0x613E, 0x6117):
                 sw_ok = False
-                details.append("FAIL: stopwatch Menu 0x278F pin row (prop=0x613E, arg=0x6133) mismatch")
+                details.append("FAIL: stopwatch Menu 0x278F pin row (prop=0x613E, arg=0x6117) mismatch")
         for sid, exp_b in (
+            (0x6117, b"\xc2\xa0Stopwatch\x00"),
             (0x6133, b"Stopwatch\x00"), (0x6134, b"Start\x00"), (0x6135, b"Lap\x00"),
             (0x6136, b"Pause\x00"), (0x6137, b"Reset\x00"), (0x6138, b"Shortest\x00"),
             (0x6139, b"Longest\x00"), (0x613A, b"Average\x00"), (0x613B, b"Lap\x00"),
@@ -1732,14 +1733,14 @@ def audit_resources(
                 sw_ok = False
                 details.append(f"FAIL: stopwatch MAIN Str 0x{sid:04X} mismatch")
         if sw_ok:
-            details.append(f"PASS: Phase 32A stopwatch resources verified (View 0x6133/0x613F 138x91, Menu 0x25EB[7], 0x2512/0x278F pin 0x613E, 8 TCmd atoms from {sw_open}, Str 0x6133..0x613D).")
+            details.append(f"PASS: Phase 32A stopwatch resources verified (View 0x6133/0x613F 138x91, Menu 0x25EB[7], 0x2512/0x278F pin 0x613E, 8 TCmd atoms from {sw_open}, Str 0x6117/0x6133..0x613D).")
         else:
             ok = False
     else:
-        leaked_sw_res = [hex(k) for k in range(0x6133, 0x6140) if k in weiv or k in strs]
+        leaked_sw_res = [hex(k) for k in (0x6117, *range(0x6133, 0x6140)) if k in weiv or k in strs]
         if leaked_sw_res:
             ok = False
-            details.append(f"FAIL: stopwatch disabled but resources 0x6133..0x613F leaked: {leaked_sw_res}")
+            details.append(f"FAIL: stopwatch disabled but resources 0x6117/0x6133..0x613F leaked: {leaked_sw_res}")
 
     if "media_actions" in features:
         assert np_base is not None and media_base is not None
@@ -4583,8 +4584,8 @@ def audit_resources(
             ok = False
             details.append(f"FAIL: display_opts disabled but {do_menu_name}/Menu 0x278D contains 0x61BE/0x61BF at {stray_do}")
 
-    # Phase 33 screen_lock resources: Extras chevron row, Menu 0x6151, Main Menu/278F pin 0x6159, Views 0x6151/0x615A/0x615C, Str 0x6151..58
-    sl_keys = range(0x6151, 0x615E)
+    # Phase 33 screen_lock resources: Extras chevron row, Menu 0x6151, Main Menu/278F pin 0x6159, Views 0x6151/0x615A/0x615C, Str 0x6118/0x6151..58
+    sl_keys = (0x6118, *range(0x6151, 0x615E))
     m25eb_sl_rows = pixo_records(enhanced_osos[menus[0x25EB][0] : menus[0x25EB][0] + menus[0x25EB][1]])
     m2512_sl_rows = pixo_records(enhanced_osos[menus[0x2512][0] : menus[0x2512][0] + menus[0x2512][1]])
     m278f_sl_rows = pixo_records(enhanced_osos[menus[0x278F][0] : menus[0x278F][0] + menus[0x278F][1]])
@@ -4625,9 +4626,9 @@ def audit_resources(
             if (word(r2512, 4), word(r2512, 12), word(r2512, 20), word(r2512, 32)) != (0x22, sl_open * 4 + 2, 0x6151, 0x6151):
                 sl_ok = False
                 details.append("FAIL: screen_lock Menu 0x2512 Main Menu row mismatch")
-            if (word(r278f, 20), word(r278f, 24), word(r278f, 32)) != (0x6151, 0x6159, 0x6151):
+            if (word(r278f, 20), word(r278f, 24), word(r278f, 32)) != (0x6118, 0x6159, 0x6118):
                 sl_ok = False
-                details.append("FAIL: screen_lock Menu 0x278F pin row (prop=0x6159, arg=0x6151) mismatch")
+                details.append("FAIL: screen_lock Menu 0x278F pin row (prop=0x6159, arg=0x6118) mismatch")
 
         v615c_pair = weiv.get(0x615C)
         v6151_pair = weiv.get(0x6151)
@@ -4661,6 +4662,7 @@ def audit_resources(
 
         f10_sl = PixoFont(clean_album_osos, *ESPY_10B_FONT)
         sl_main_strs = (
+            (0x6118, b"\xc2\xa0Screen Lock\x00"),
             (0x6151, b"Screen Lock\x00"),
             (0x6152, b"Turn Lock On\x00"),
             (0x6153, b"Set Combination\x00"),
@@ -4692,7 +4694,7 @@ def audit_resources(
         stray_sl = (
             [i for i, r in enumerate(m25eb_sl_rows) if (word(r, 20) & 0xFFFF) == 0x6151]
             + [i for i, r in enumerate(m2512_sl_rows) if (word(r, 20) & 0xFFFF) == 0x6151]
-            + [i for i, r in enumerate(m278f_sl_rows) if (word(r, 24) & 0xFFFF) in (0x6151, 0x6159)]
+            + [i for i, r in enumerate(m278f_sl_rows) if (word(r, 24) & 0xFFFF) in (0x6118, 0x6151, 0x6159)]
         )
         leaked_sl = [
             (tag, hex(k))
@@ -4857,8 +4859,8 @@ def audit_resources(
         else:
             details.append("PASS: lyrics disabled — 0x6169..0x616F unallocated, Menu 0x278D & TCmd 1868/1893/1894/1900 untouched.")
 
-    # Phase 35B Music -> Search (0x6123..0x612B): View 0x6123/0x6129, Menus 0x25EE/0x2512/0x278F, Str 0x6124..0x6128 & 12 TCmd atoms
-    srch_keys = tuple(range(0x6123, 0x612C))
+    # Phase 35B Music -> Search (0x6116, 0x6123..0x612B): View 0x6123/0x6129, Menus 0x25EE/0x2512/0x278F, Str 0x6116/0x6124..0x6128 & 12 TCmd atoms
+    srch_keys = (0x6116, *range(0x6123, 0x612C))
     srch_m25ee_rows = pixo_records(enhanced_osos[menus[0x25EE][0] : menus[0x25EE][0] + menus[0x25EE][1]])
     srch_m2512_rows = pixo_records(enhanced_osos[menus[0x2512][0] : menus[0x2512][0] + menus[0x2512][1]])
     srch_m278f_rows = pixo_records(enhanced_osos[menus[0x278F][0] : menus[0x278F][0] + menus[0x278F][1]])
@@ -4903,7 +4905,7 @@ def audit_resources(
             details.append("FAIL: search Menu 0x278F Audiobooks anchor 0x2606 mismatch")
         else:
             r78f = srch_m278f_rows[a_278f[0] + 1]
-            if (word(r78f, 4), word(r78f, 12), word(r78f, 20), word(r78f, 24), word(r78f, 32)) != (0x22, 2007 * 4 + 2, 0x6124, 0x612B, 0x6124):
+            if (word(r78f, 4), word(r78f, 12), word(r78f, 20), word(r78f, 24), word(r78f, 32)) != (0x22, 2007 * 4 + 2, 0x6116, 0x612B, 0x6116):
                 srch_ok = False
                 details.append(f"FAIL: search Menu 0x278F pin row mismatch: {struct.unpack('<10I', r78f)}")
 
@@ -4931,6 +4933,7 @@ def audit_resources(
 
         f10_sr = PixoFont(clean_album_osos, *ESPY_10B_FONT)
         for sid, exp_b, max_px in (
+            (0x6116, b"\xc2\xa0Search\x00", 114),
             (0x6124, b"Search\x00", 98),
             (0x6125, b"Matches\x00", 114),
             (0x6126, b"No Matches\x00", 114),
@@ -5015,14 +5018,16 @@ def audit_resources(
         else:
             details.append("PASS: search disabled — 0x6123..0x612B unallocated & Menus/Atom 1731 untouched.")
 
-    # Phase 36A settings_submenus (0x6173..0x6175, 0x6110..0x6112)
-    sm_keys = (0x6173, 0x6174, 0x6175, 0x6110, 0x6111, 0x6112)
+    # Phase 36A/36E settings_submenus (0x6173..0x6175, 0x6110..0x6115)
+    sm_keys = (0x6173, 0x6174, 0x6175, 0x6110, 0x6111, 0x6112, 0x6113, 0x6114, 0x6115)
     sm_m278d_rows = pixo_records(enhanced_osos[menus[0x278D][0] : menus[0x278D][0] + menus[0x278D][1]])
     if "settings_submenus" in features:
         assert sm_base is not None
         sm_ok = True
         s278d_v_off, s278d_v_sz = stock_groups["View"][2][0x278D]
         stock_v278d = clean_album_osos[s278d_v_off : s278d_v_off + s278d_v_sz]
+        s2790_v_off, s2790_v_sz = stock_groups["View"][2][0x2790]
+        stock_v2790 = clean_album_osos[s2790_v_off : s2790_v_off + s2790_v_sz]
         v250d_sm_pair = weiv.get(0x250D)
         v250d_sm_ids = {word(r, 12) for r in pixo_records(enhanced_osos[v250d_sm_pair[0] : v250d_sm_pair[0] + v250d_sm_pair[1]])} if v250d_sm_pair else set()
 
@@ -5034,11 +5039,11 @@ def audit_resources(
         f10_sm = PixoFont(clean_album_osos, *ESPY_10B_FONT)
         total_sub_rows = 0
         sub_specs = (
-            (4, 0x6173, 0x6110, b"Sound\x00", sm_base + 0, sm_base + 1, (0x6120, 0x27BE, 0x61E0, 0x6182, 0xFF9F, 0x61D4, 0x61B9, 0xFF9D)),
-            (5, 0x6174, 0x6111, b"Display\x00", sm_base + 2, sm_base + 3, (0xFFAB, 0x6150, 0xFF9E, 0x61B0, 0x61BE, 0x6169, 0x61F0, 0x61BF)),
-            (6, 0x6175, 0x6112, b"Playback\x00", sm_base + 4, sm_base + 5, (0xFFDE, 0x617E, 0x6178, 0x6179)),
+            (4, 0x6173, 0x6110, 0x6113, b"Sound\x00", sm_base + 0, sm_base + 1, (0x6120, 0x27BE, 0x61E0, 0x6182, 0xFF9F, 0x61D4, 0x61B9, 0xFF9D)),
+            (5, 0x6174, 0x6111, 0x6114, b"Display\x00", sm_base + 2, sm_base + 3, (0xFFAB, 0x6150, 0xFF9E, 0x61B0, 0x61BE, 0x6169, 0x61F0, 0x61BF)),
+            (6, 0x6175, 0x6112, 0x6115, b"Playback\x00", sm_base + 4, sm_base + 5, (0xFFDE, 0x617E, 0x6178, 0x6179)),
         )
-        for root_idx, mid, scr_vid, exp_str_b, op_aid, sc_aid, order_keys in sub_specs:
+        for root_idx, mid, scr_vid, list_vid, exp_str_b, op_aid, sc_aid, order_keys in sub_specs:
             if root_idx < len(sm_m278d_rows):
                 exp_chev = (0x24, 0x22, 0x1B42, op_aid * 4 + 2, 0, mid, 0x278F, 0x2780, mid, 0)
                 if struct.unpack("<10I", sm_m278d_rows[root_idx]) != exp_chev:
@@ -5048,16 +5053,33 @@ def audit_resources(
                 sm_ok = False
                 details.append(f"FAIL: View 0x250D missing settings_submenus View 0x{scr_vid:04X}")
             v_scr_pair = weiv.get(scr_vid)
+            v_lvw_pair = weiv.get(list_vid)
             v_lst_pair = weiv.get(mid)
             m_sub_pair = menus.get(mid)
-            if not v_scr_pair or not v_lst_pair or not m_sub_pair:
+            if not v_scr_pair or not v_lvw_pair or not v_lst_pair or not m_sub_pair:
                 sm_ok = False
-                details.append(f"FAIL: settings_submenus missing View/Menu for 0x{mid:04X}/0x{scr_vid:04X}")
+                details.append(f"FAIL: settings_submenus missing View/Menu for 0x{mid:04X}/0x{scr_vid:04X}/0x{list_vid:04X}")
                 continue
             v_scr = enhanced_osos[v_scr_pair[0] : v_scr_pair[0] + v_scr_pair[1]]
-            if len(v_scr) != 96 or word(v_scr, 0) != 1 or word(v_scr, 8) != 0x1800 or word(v_scr, 16) != mid or word(v_scr, 20) != 0xFFFFFFFF or struct.unpack_from("<3I", v_scr, 32) != (0, 0x80000002, 1):
+            v_scr_recs = pixo_records(v_scr)
+            v_lvw = enhanced_osos[v_lvw_pair[0] : v_lvw_pair[0] + v_lvw_pair[1]]
+            if (
+                len(v_scr) != len(stock_v2790)
+                or len(v_scr_recs) != 2
+                or word(v_scr_recs[0], 4) != 0x1F00
+                or word(v_scr_recs[0], 0x5C) != list_vid
+                or word(v_scr_recs[1], 4) != 0x1180
+                or word(v_scr_recs[1], 12) != list_vid
+                or word(v_scr_recs[1], 20) != list_vid
+                or len(v_lvw) != 96
+                or word(v_lvw, 0) != 1
+                or word(v_lvw, 8) != 0x1800
+                or word(v_lvw, 16) != mid
+                or word(v_lvw, 20) != 0xFFFFFFFF
+                or struct.unpack_from("<3I", v_lvw, 32) != (0, 0x80000002, 0)
+            ):
                 sm_ok = False
-                details.append(f"FAIL: settings_submenus View 0x{scr_vid:04X} structure mismatch")
+                details.append(f"FAIL: settings_submenus View 0x{scr_vid:04X}/0x{list_vid:04X} Scroller/ScrollBar/MenuView structure mismatch")
             if enhanced_osos[v_lst_pair[0] : v_lst_pair[0] + v_lst_pair[1]] != stock_v278d:
                 sm_ok = False
                 details.append(f"FAIL: settings_submenus View 0x{mid:04X} != stock View 0x278D")
@@ -5085,9 +5107,11 @@ def audit_resources(
                 + b"\x43\x05"
             )
             exp_sm_scr = (
-                _tcmd_call(1744)
+                _tcmd_call(1751, _tcmd_int(0x80), _tcmd_int(mid))
+                + _tcmd_call(1744)
                 + _tcmd_method(0x88, _tcmd_int(0x261D), owner=0x8AA)
                 + _tcmd_call(1718, _tcmd_int(scr_vid))
+                + _tcmd_method(0x89, _tcmd_int(0x261F), owner=0x8AA)
                 + b"\x43\x05"
             )
             for aid, raw_c in ((op_aid, exp_sm_open), (sc_aid, exp_sm_scr)):
@@ -5106,7 +5130,7 @@ def audit_resources(
             details.append(f"FAIL: settings_submenus zero-orphan mismatch ({len(sm_m278d_rows) - 3} + {total_sub_rows} != {exp_orig_total})")
         if sm_ok:
             details.append(
-                f"PASS: Phase 36A settings_submenus verified (Menu 0x278D 12 rows, View 0x6110..0x6112 + 0x6173..0x6175, "
+                f"PASS: Phase 36A/36E settings_submenus verified (Menu 0x278D 12 rows, View 0x6110..0x6115 + 0x6173..0x6175, "
                 f"Menu 0x6173..0x6175={total_sub_rows} relocated rows [zero orphans vs {exp_orig_total}], "
                 f"TCmd atoms {sm_base}..{sm_base + 5}, MAIN Str 0x6173..0x6175 <= 78px)."
             )
@@ -5127,9 +5151,9 @@ def audit_resources(
         stray_sm = [i for i, r in enumerate(sm_m278d_rows) if word(r, 24) in (0x6173, 0x6174, 0x6175) or word(r, 32) in (0x6173, 0x6174, 0x6175)]
         if leaked_sm or stray_sm:
             ok = False
-            details.append(f"FAIL: settings_submenus disabled but 0x6173..0x6175/0x6110..0x6112 leaked: res={leaked_sm}, stray={stray_sm}")
+            details.append(f"FAIL: settings_submenus disabled but 0x6173..0x6175/0x6110..0x6115 leaked: res={leaked_sm}, stray={stray_sm}")
         else:
-            details.append("PASS: settings_submenus disabled — 0x6173..0x6175 & 0x6110..0x6112 unallocated.")
+            details.append("PASS: settings_submenus disabled — 0x6173..0x6175 & 0x6110..0x6115 unallocated.")
 
     return ok, details
 
@@ -5275,9 +5299,9 @@ def audit_i18n_resources(
             f"FAIL: build_manifest locales {sorted(manifest_locales)} != configured {sorted(configured_locales)}"
         )
 
-    toggle_keys = {0x6124, 0x6147, 0x6148, 0x6149, 0x614A, 0x6150, 0x6168, 0x6169, 0x6183, 0x6184, 0x61B0, 0x61BA, 0x61BB}
+    toggle_keys = {0x6116, 0x6117, 0x6118, 0x6124, 0x6147, 0x6148, 0x6149, 0x614A, 0x6150, 0x6168, 0x6169, 0x6183, 0x6184, 0x61B0, 0x61BA, 0x61BB}
     non_marquee_114_keys = {
-        0x6103, 0x6104, 0x6120, *range(0x6124, 0x6129), 0x6130, 0x6132,
+        0x6103, 0x6104, 0x6116, 0x6117, 0x6118, 0x6120, *range(0x6124, 0x6129), 0x6130, 0x6132,
         *range(0x6133, 0x613E),
         0x6144, 0x6145, 0x614B,
         *range(0x6151, 0x6159),
@@ -28525,7 +28549,7 @@ def emulate_stopwatch_behavior(
                             calls.append(("wheel", int(args[0])))
                         elif sym == 1730:
                             calls.append(("home_row", int(args[0])))
-                        elif sym in (1744, 1775, 1779, 1802):
+                        elif sym in (1737, 1739, 1744, 1775, 1779, 1802):
                             calls.append(("restore", sym))
                         stk.append(1)
                     pc += 3
@@ -28542,9 +28566,9 @@ def emulate_stopwatch_behavior(
                 elif op == 0x58:
                     stk.append(struct.unpack_from(">H", code, pc + 1)[0]); pc += 3
                 elif op == 0x6C:
-                    pc += 3
+                    stk.append(1); pc += 3
                 elif op == 0x6D:
-                    pc += 3
+                    stk.pop(); stk.pop(); stk.append(1); pc += 3
                 else:
                     raise AssertionError(f"Unsupported ScriptVM op 0x{op:02X} in atom {atom_id} pc=0x{pc:X}")
             del lcnt
@@ -28680,7 +28704,7 @@ def emulate_stopwatch_behavior(
                 sosos = (tp / "sw_osos.bin").read_bytes()
                 shooks = {int(h["offset"], 16): h["symbol"] for h in sm["applied"]["branch_hooks"]}
                 assert int(sm["sections"]["bss"]) == 356
-                assert int(sm["sections"]["resource_tail"]) == 57876
+                assert int(sm["sections"]["resource_tail"]) == 58020
                 assert shooks == {
                     0x068840: "home_mask_ext_hook",
                     0x070A30: "stopwatch_settings_get_hook",
@@ -30072,9 +30096,12 @@ def emulate_screen_lock_behavior(
         emu.write32(g_sl + 0x14, 2)
         assert send_ev(KDWN_4CC, 0x6E) == 0 and st["stock_in"] == 1  # MENU allowed when slot > 0
         emu.write32(g_sl + 0x14, 0)
-        for k in (0x10, 0x5A, 0x57):
+        for k in (0x5A, 0x57):
             assert send_ev(KDWN_4CC, k) == 1 and st["stock_in"] == 0
-        assert send_ev(KPH_4CC, 0x6E) == 1 and send_ev(KPH_4CC, 0x10) == 1
+        # Play/Pause (0x10) passes while view_visible==1 so Hold Play/Pause triggers native 1979 sleep
+        for t in (KDWN_4CC, 0x6B486C64, KUP_4CC):  # kDwn, kHld, kUp
+            assert send_ev(t, 0x10) == 0 and st["stock_in"] == 1
+        assert send_ev(KPH_4CC, 0x6E) == 1 and send_ev(KPH_4CC, 0x10) == 0
 
         # While view_visible == 0 (pending push): wheel is neutralized + blocked
         emu.write32(g_sl + 0x00, 0); emu.write32(g_sl + 0x04, 0)
@@ -30145,7 +30172,7 @@ def emulate_screen_lock_behavior(
                             calls.append(("present", int(args[0])))
                         elif sym == 1741:
                             calls.append(("wheel", int(args[0])))
-                        elif sym in (1744, 1775, 1779, 1802):
+                        elif sym in (1737, 1739, 1744, 1775, 1779, 1802):
                             calls.append(("restore", sym))
                         stk.append(1)
                     pc += 3
@@ -30159,6 +30186,10 @@ def emulate_screen_lock_behavior(
                     stk.append(0); pc += 3
                 elif op == 0x58:
                     stk.append(struct.unpack_from(">H", code, pc + 1)[0]); pc += 3
+                elif op == 0x6C:
+                    stk.append(1); pc += 3
+                elif op == 0x6D:
+                    stk.pop(); stk.pop(); stk.append(1); pc += 3
                 else:
                     raise AssertionError(f"Unsupported ScriptVM op 0x{op:02X} in atom {atom_id}")
 
@@ -30168,6 +30199,7 @@ def emulate_screen_lock_behavior(
         run_vm(sl_open + 4)  # sl_lock_open -> sl_lock_screen
         assert ("present", 0x615A) in calls and ("wheel", sl_open + 10) in calls
         assert binds[(3, 0x6E)] == sl_open + 9 and binds[(2, 0x6E)] == sl_open + 11
+        assert binds[(2, 0x10)] == 1979 and binds[(3, 0x10)] == sl_open + 11
         assert leave_hooks == [sl_open + 6, sl_open + 6]
         calls.clear()
         run_vm(sl_open + 6)  # sl_lock_leave
@@ -30498,12 +30530,13 @@ def verify_screen_lock_rom_strict(
         e2.write32(g_locked, 1); e2.write32(g_sl + 0x00, 1)
         sl_ev_st["menu_hits"] = 0; sl_ev_st["menu_keys"].clear(); sl_ev_st["inv"] = 0
 
-        _disp2(0x6B44776E, key=0x10)  # Play blocked
+        _disp2(0x6B44776E, key=0x10)  # Play/Pause passes when view_visible==1 (for Hold Play/Pause -> 1979 sleep)
+        assert sl_ev_st["menu_hits"] == 1 and sl_ev_st["menu_keys"][-1] == (0x6B44776E, 0x10)
         _disp2(0x6B44776E, key=0x5A)  # Next blocked
         _disp2(0x6B44776E, key=0x6E)  # MENU@0 blocked
-        assert sl_ev_st["menu_hits"] == 0
+        assert sl_ev_st["menu_hits"] == 1
         _disp2(0x6B44776E, key=0x46)  # Hold 'F' MUST bypass!
-        assert sl_ev_st["menu_hits"] == 1 and sl_ev_st["menu_keys"][-1] == (0x6B44776E, 0x46)
+        assert sl_ev_st["menu_hits"] == 2 and sl_ev_st["menu_keys"][-1] == (0x6B44776E, 0x46)
         # Native 'Weel' via real WheelEvent::get_delta: accelerated +3 deltas clamp to +1 sub-steps,
         # SL_WHEEL_DIV events = exactly 1 digit + 1 native click, 0 menu leaks
         for k in range(sl_wheel_div - 1):
@@ -30511,7 +30544,7 @@ def verify_screen_lock_rom_strict(
             assert e2.read8(g_sl + 0x20) == 0 and sl_ev_st["inv"] == 0 and sl_ev_st["clicks"] == 0
             assert e2.read8(g_sl + 0x50) == k + 1
         _disp2(0x5765656C, delta=3)
-        assert e2.read8(g_sl + 0x20) == 1 and sl_ev_st["inv"] == 1 and sl_ev_st["clicks"] == 1 and sl_ev_st["menu_hits"] == 1
+        assert e2.read8(g_sl + 0x20) == 1 and sl_ev_st["inv"] == 1 and sl_ev_st["clicks"] == 1 and sl_ev_st["menu_hits"] == 2
         _disp2(0x5765656C, delta=1)   # +1 sub-step, then reversal (-8 clamps to -1) resets accumulator
         for _ in range(sl_wheel_div - 1):
             _disp2(0x5765656C, delta=-8)
@@ -30520,10 +30553,10 @@ def verify_screen_lock_rom_strict(
         assert e2.read8(g_sl + 0x20) == 0 and sl_ev_st["inv"] == 2 and sl_ev_st["clicks"] == 2
         for _ in range(sl_wheel_div):
             _disp2(0x5765656C, delta=-1)  # Wraps 0 - 1 mod 10 -> 9
-        assert e2.read8(g_sl + 0x20) == 9 and sl_ev_st["inv"] == 3 and sl_ev_st["clicks"] == 3 and sl_ev_st["menu_hits"] == 1
+        assert e2.read8(g_sl + 0x20) == 9 and sl_ev_st["inv"] == 3 and sl_ev_st["clicks"] == 3 and sl_ev_st["menu_hits"] == 2
         e2.write32(g_sl + 0x14, 1)
         _disp2(0x6B44776E, key=0x6E)  # MENU@1 passes to View TCmd!
-        assert sl_ev_st["menu_hits"] == 2 and e2.read8(A["input_lock_latch"] + 1) == 1
+        assert sl_ev_st["menu_hits"] == 3 and e2.read8(A["input_lock_latch"] + 1) == 1
         details.append(f"PASS: SL-ROM-2 ({target_name} unlocked cold-boot barrier [input_lock_latch+1]==1/0x{A['post_sensor']:06X} 0-spin + EventDispatcher 'F' bypass & SL_WHEEL_DIV=3 detent/accel-clamp/reversal mod-10 roll, 1 native 0x{A['clicker']:06X} click per digit).")
 
         # 3. SL-ROM-3: Real 2bpp Pixo framebuffer render of BitmapView 0x615B (BMap 0x25A7 padlock, Espy 10B, Chicago 12, pure-white high-contrast slots)
@@ -30632,6 +30665,214 @@ def verify_screen_lock_rom_strict(
         assert e4.run(A["prefs_reset"]) == ARMv4TEmu.SENTINEL_LR and e4.regs[13] == sp0
         assert (e4.read8(prefs4 + 0xB22) & 0x80) == 0 and e4.read8(prefs4 + 0xB23) == 0 and e4.read8(prefs4 + 0xB29) == 0
         details.append(f"PASS: SL-ROM-4 ({target_name} un-stubbed 0x{A['home_mask']:06X}/0x{A['settings_get']:06X}/0x{A['settings_set']:06X}/0x{A['prefs_load']:06X}/0x{A['prefs_reset']:06X}).")
+
+        # 5. SL-ROM Sleep Proof: Hold Play/Pause -> 1979 -> 1978 -> 1980 preserves g_screen_locked == 1 & resets digits on wake,
+        # plus Search / Lyrics / Stopwatch keymaps bind (2, 0x10) -> 1979 + Atom 1776 wake-restore guards.
+        e2.write32(g_locked, 1); e2.write32(g_sl + 0x00, 1)
+        e2.write32(g_sl + 0x04, 0); e2.write32(g_sl + 0x10, 2); e2.write32(g_sl + 0x14, 3); e2.write32(g_sl + 0x18, 1)
+        for idx, dv in enumerate((4, 7, 2, 9)):
+            e2.write8(g_sl + 0x20 + idx, dv)
+        e2.write8(g_sl + 0x50, 2)
+        sl_ev_st["inv"] = 0; sl_ev_st["menu_hits"] = 0; sl_ev_st["menu_keys"].clear()
+        _disp2(0x6B486C64, key=0x10)  # Hold Play/Pause while view_visible==1 passes to UI dispatcher!
+        assert sl_ev_st["menu_hits"] == 1 and sl_ev_st["menu_keys"][-1] == (0x6B486C64, 0x10)
+        _disp2(0x6B44776E, key=0x5A)  # Next stays blocked
+        assert sl_ev_st["menu_hits"] == 1
+        # Simulate wake from sleep with view_visible==1
+        e2.stubs[A["svc_get"]] = lambda em: setattr(em, "regs", [menu2] + em.regs[1:])
+        e2.reset_regs(sp=0x17EFF000)
+        e2.run(syms["screen_lock_on_wake"], max_steps=100_000)
+        assert e2.read32(g_locked) == 1 and e2.read32(g_sl + 0x00) == 1
+        assert e2.read32(g_sl + 0x10) == 0 and e2.read32(g_sl + 0x14) == 0 and e2.read32(g_sl + 0x18) == 0
+        assert [e2.read8(g_sl + 0x20 + i) for i in range(4)] == [0, 0, 0, 0] and sl_ev_st["inv"] >= 1
+        # Simulate wake when View 0x615A was not yet pushed (view_visible==0 -> pending_push==1)
+        e2.write32(g_sl + 0x00, 0); e2.write32(g_sl + 0x04, 0)
+        e2.write32(ui2 + 0x19B4, 1)
+        sl_cmds5: list[int] = []
+        e2.stubs[A["app_8c664"]] = lambda em: (sl_cmds5.append(em.regs[0]), setattr(em, "regs", [1] + em.regs[1:]))[1]
+        e2.reset_regs(sp=0x17EFF000)
+        e2.run(syms["screen_lock_on_wake"], max_steps=100_000)
+        assert e2.read32(g_locked) == 1 and sl_cmds5 and ((sl_cmds5[-1] - 2) // 4) >= 2287
+
+        # Verify TCmd 0x2380 (2, 0x10)->1979 -> 1978 -> 1980 wake-restore chain for Screen Lock (& Search/Lyrics/Stopwatch)
+        if target_name == "mini2g":
+            pdir_sl = {k: grp[2] for k, grp in pixo_directory(enhanced_osos).items()}
+            op_tbl_off = 0x319664
+        else:
+            import verify_mini1g_m1b as m1b_sl
+            pdir_sl = m1b_sl._pixo_main_directory(enhanced_osos, build_enhanced_141.TARGETS["mini1g"])
+            op_tbl_off = 0x319A18
+        to_sl, ts_sl = pdir_sl["TCmd"][0x2380]
+        _, _, _, _, _, sl_funcs, _ = _parse_tcmd_blob(enhanced_osos[to_sl : to_sl + ts_sl])
+
+        def _sl_open_for(vid: int) -> int:
+            rbytes = enhanced_osos[pdir_sl["TCmd"][0x2380][0] : pdir_sl["TCmd"][0x2380][0] + pdir_sl["TCmd"][0x2380][1]]
+            del rbytes
+            for aid, (_, _, _, bc) in sl_funcs.items():
+                if _tcmd_call(1718, _tcmd_int(vid)) in bc:
+                    return aid
+            raise AssertionError(f"Missing screen atom for View 0x{vid:04X}")
+
+        sl_scr_aid = _sl_open_for(0x615A)
+        sl_binds: dict[tuple[int, int], int] = {}
+        sl_timers_arm: dict[int, int] = {}
+        sl_sleep_hw = [0]
+        sl_wake_hw = [0]
+        sl_popped = [0]
+        sl_asleep = [0]
+        sl_globals: dict[int, int] = {0x08BC: 0, 0x08BE: 1801}
+
+        def _run_sl_tcmd(aid_start: int, in_args: list[int] | None = None) -> int:
+            def _exec(aid: int, fargs: list[int]) -> int:
+                argc, _, _, raw = sl_funcs[aid]
+                code = raw.rstrip(b"\x00")
+                args = list(fargs) + [0] * max(0, argc - len(fargs))
+                locs_v = [0] * 8
+                stk: list[object] = []
+                pc = 0
+                def _ival(v: object) -> int:
+                    return int(v[1]) if isinstance(v, tuple) and v[0] == "s" else int(v)
+                steps = 0
+                while pc < len(code):
+                    steps += 1
+                    assert steps < 2000, f"SL TCmd runaway atom {aid} pc=0x{pc:X}"
+                    op = code[pc]
+                    opl = enhanced_osos[op_tbl_off + 4 * op] & 0x0F
+                    if op == 0x00:
+                        return 0
+                    elif op == 0x02:
+                        stk.pop(); pc += 1
+                    elif op in (0x04, 0x05):
+                        return _ival(stk.pop()) if stk else 0
+                    elif op == 0x06:
+                        pc += struct.unpack_from(">h", code, pc + 1)[0]
+                    elif op == 0x07:
+                        pc += struct.unpack_from(">h", code, pc + 1)[0] if not _ival(stk.pop()) else opl
+                    elif op == 0x12:
+                        b, a = _ival(stk.pop()), _ival(stk.pop()); stk.append(1 if a == b else 0); pc += opl
+                    elif op == 0x18:
+                        b, a = _ival(stk.pop()), _ival(stk.pop()); stk.append((a << (b & 31)) & 0xFFFFFFFF); pc += opl
+                    elif op == 0x20:
+                        stk.append(1 if _ival(stk.pop()) == 0 else 0); pc += opl
+                    elif op == 0x22:
+                        stk.append(-_ival(stk.pop())); pc += opl
+                    elif op == 0x35:
+                        sel = struct.unpack_from(">H", code, pc + 1)[0]; obj = _ival(stk.pop())
+                        stk.append(("m", obj, sel)); pc += opl
+                    elif op == 0x39:
+                        stk.append(("mk",)); pc += opl
+                    elif op == 0x3A:
+                        na = struct.unpack_from(">H", code, pc + 1)[0]
+                        ca = [stk.pop() for _ in range(na)][::-1]
+                        assert stk.pop() == ("mk",)
+                        cal = stk.pop()
+                        res = 0
+                        if isinstance(cal, tuple) and cal[0] == "m":
+                            own, sel = cal[1], cal[2]
+                            if own == 0x8A9 and sel == 0x68:
+                                sl_binds[(_ival(ca[0]), _ival(ca[1]))] = _ival(ca[2]); res = 1
+                            elif own == 0x8A9 and sel == 0x69:
+                                sl_binds.pop((_ival(ca[0]), _ival(ca[1])), None); res = 1
+                            elif own == 0x8A9 and sel == 0x62:
+                                sl_timers_arm[_ival(ca[1])] = _ival(ca[0]); res = 1
+                            elif own == 0x8A9 and sel == 0x63:
+                                sl_timers_arm.pop(_ival(ca[0]), None); res = 1
+                            elif own == 0x8A9 and sel == 0x7F:
+                                res = 1 if _ival(ca[0]) == sl_scr_aid else 0
+                            elif own == 0x8A9 and sel == 0x79:
+                                sl_popped[0] += 1; res = 1
+                            elif own == 0x8B8 and sel == 0xCE:
+                                sl_sleep_hw[0] += 1; res = 1
+                            elif own == 0x8B8 and sel in (0xCD, 0xCF):
+                                sl_wake_hw[0] += 1; sl_asleep[0] = 0; res = 1
+                            elif own == 0x8B8 and sel == 0xD5:
+                                res = 1
+                            elif own == 0x8B9 and sel == 0x11F:
+                                sl_asleep[0] = _ival(ca[0]); res = 1
+                            elif own == 0x8B9 and sel == 0x127:
+                                res = sl_asleep[0]
+                            elif own == 0x8B9 and sel == 0x10A:
+                                res = 0
+                            else:
+                                res = 1
+                        else:
+                            sym = _ival(cal)
+                            if sym in (1712, sl_scr_aid + 1):  # 1712 or sl_lock_leave
+                                if sym == 1712:
+                                    sl_popped[0] += 1
+                            elif sym in (1775, 1776, 1777, 1779, 1800, 1801, 1802):
+                                res = _exec(sym, [_ival(x) for x in ca])
+                            elif sym == 1738 or sym == 1740 or sym == 1742:
+                                res = 1
+                        stk.append(res); pc += opl
+                    elif op in (0x3B, 0x3C, 0x58):
+                        imm = struct.unpack_from(">H", code, pc + 1)[0]
+                        if op == 0x3B and imm in sl_globals:
+                            stk.append(sl_globals[imm])
+                        else:
+                            stk.append(("s", imm))
+                        pc += opl
+                    elif op in (0x3E, 0x42):
+                        stk.append(0); pc += opl
+                    elif op in (0x3F, 0x43):
+                        stk.append(1); pc += opl
+                    elif op == 0x44:
+                        if _ival(stk[-1]) != 0:
+                            pc += struct.unpack_from(">h", code, pc + 1)[0]
+                        else:
+                            stk.pop(); pc += opl
+                    elif op == 0x45:
+                        if _ival(stk[-1]) == 0:
+                            pc += struct.unpack_from(">h", code, pc + 1)[0]
+                        else:
+                            stk.pop(); pc += opl
+                    elif op == 0x46:
+                        if _ival(stk[-1]) != 0:
+                            pc += struct.unpack_from(">h", code, pc + 1)[0]
+                        else:
+                            stk.pop(); pc += opl
+                    elif op in (0x54, 0x56):
+                        idx_l = struct.unpack_from(">H", code, pc + 1)[0]
+                        stk.append(args[idx_l] if idx_l < len(args) else 0); pc += opl
+                    elif op in (0x55, 0x57):
+                        idx_l = struct.unpack_from(">H", code, pc + 1)[0]
+                        stk.append(locs_v[idx_l] if idx_l < len(locs_v) else 0); pc += opl
+                    elif op == 0x6C:
+                        stk.append(("s", struct.unpack_from(">H", code, pc + 1)[0])); pc += opl
+                    elif op == 0x6D:
+                        val_v = _ival(stk.pop())
+                        stk.pop()
+                        imm = struct.unpack_from(">H", code, pc + 1)[0]
+                        sl_globals[imm] = val_v
+                        stk.append(val_v); pc += opl
+                    else:
+                        raise AssertionError(f"SL-ROM sleep TCmd unsupported op 0x{op:02X} in atom {aid}")
+                return 0
+            return _exec(aid_start, in_args or [])
+
+        _run_sl_tcmd(sl_scr_aid)
+        assert sl_binds[(2, 0x10)] == 1979 and sl_binds[(3, 0x10)] == sl_scr_aid + 6  # sl_noop
+        assert _tcmd_method(0x7F, _tcmd_sym(sl_scr_aid), owner=0x8A9, keep=True) in sl_funcs[1776][3]
+        _run_sl_tcmd(1979)
+        assert sl_timers_arm.get(1978) == 1000
+        _run_sl_tcmd(1978)
+        assert sl_asleep[0] == 1 and sl_binds[(3, 0x10)] == 1980
+        _run_sl_tcmd(1980)
+        assert sl_wake_hw[0] == 1 and sl_asleep[0] == 0 and sl_popped[0] == 0
+        assert sl_binds[(3, 0x5A)] == sl_scr_aid + 6 and sl_binds[(3, 0x59)] == sl_scr_aid + 3
+        assert sl_binds[(2, 0x10)] == 1979
+
+        # Cross-audit Search (0x6123), Lyrics (0x616A), Stopwatch (0x6133) Hold Play/Pause -> 1979 & Atom 1776 wake guards
+        for f_name, f_vid, f_needs_1776 in (("search", 0x6123, True), ("lyrics", 0x616A, False), ("stopwatch", 0x6133, True)):
+            if f_name in feat_set:
+                f_scr = _sl_open_for(f_vid)
+                f_bc = sl_funcs[f_scr][3]
+                assert _tcmd_call(1802) in f_bc or _tcmd_method(0x68, _tcmd_int(2), _tcmd_int(0x10), _tcmd_sym(1979), owner=0x8A9) in f_bc, f"{f_name} missing Hold Play/Pause->1979"
+                assert _tcmd_method(0x68, _tcmd_int(2), _tcmd_int(0x10), _tcmd_sym(1979), owner=0x8A9) in sl_funcs[1802][3]
+                if f_needs_1776:
+                    assert _tcmd_method(0x7F, _tcmd_sym(f_scr), owner=0x8A9, keep=True) in sl_funcs[1776][3], f"{f_name} missing Atom 1776 wake guard"
+
+        details.append(f"PASS: SL-ROM Sleep Proof ({target_name} key=0x10 passthrough while view_visible==1, Hold Play/Pause->1979->1978->1980 wake preserves g_screen_locked==1 & zeroes digits, Search/Lyrics/Stopwatch Hold Play/Pause->1979 verified).")
     except (AssertionError, RuntimeError) as exc:
         ok = False
         details.append(f"FAIL: Un-stubbed SL-ROM ({target_name}): {exc}")
@@ -31818,7 +32059,7 @@ def verify_lyrics_rom_strict(
         ])
         _bind_singleton(0x8AA, [
             (0x88, _js_native(_view_set), 1),
-            (0x89, _js_native(lambda e, a: False), 0),
+            (0x89, _js_native(lambda e, a: True), 1),
             (0x8C, _js_native(lambda e, a: True), 1),
             (0x8D, _js_native(lambda e, a: True), 1),
             (0x8F, _js_native(_view_set), 1),
@@ -34296,7 +34537,7 @@ def verify_settings_submenus_rom_strict(
         ])
         _bind_singleton(0x8AA, [
             (0x88, _js_native(_view_set), 1),
-            (0x89, _js_native(lambda e, a: False), 0),
+            (0x89, _js_native(lambda e, a: True), 1),
             (0x8C, _js_native(lambda e, a: True), 1),
             (0x8D, _js_native(lambda e, a: True), 1),
             (0x8F, _js_native(_view_set), 1),
@@ -34383,7 +34624,7 @@ def verify_settings_submenus_rom_strict(
             if len(feat_set) == 1:
                 assert int(sec_m["text"]) == 0 and int(sec_m["rodata"]) == 0 and int(sec_m["bss"]) == 0 and int(sec_m["elf_bytes"]) == 0
             elif feat_set == set(build_enhanced_141.DEFAULT_FEATURES.split(",")):
-                exp_txt = 137520 if target_name == "mini2g" else 137476
+                exp_txt = 137552 if target_name == "mini2g" else 137508
                 assert int(sec_m["text"]) == exp_txt and int(sec_m["rodata"]) == 8680 and int(sec_m["bss"]) == 33948
 
         assert 0 < max_excursion < 2560
@@ -34395,6 +34636,447 @@ def verify_settings_submenus_rom_strict(
     except (AssertionError, RuntimeError) as exc:
         ok = False
         details.append(f"FAIL: SM-ROM-2 ({target_name}): {exc}")
+
+    # SM-ROM-3: Structural TCmd Frame-1 header titles (1751 + Str 0x6173..0x6175) & focused 2bpp MenuView + ScrollBar 0x1F00 framebuffer proof
+    try:
+        t_off_sm, t_sz_sm = pixo_main["TCmd"][0x2380]
+        _, _, _, _, _, funcs_sm, _ = _parse_tcmd_blob(enhanced_osos[t_off_sm : t_off_sm + t_sz_sm])
+        m278d_o_fb, m278d_s_fb = pixo_main["Menu"][0x278D]
+        sm_aids = {
+            word(r, 20): (word(r, 12) - 2) // 4
+            for r in pixo_records(enhanced_osos[m278d_o_fb : m278d_o_fb + m278d_s_fb])
+            if word(r, 20) in (0x6173, 0x6174, 0x6175)
+        }
+        sm_specs_fb = (
+            ("Sound", 0x6110, 0x6173, b"Sound\x00"),
+            ("Display", 0x6111, 0x6174, b"Display\x00"),
+            ("Playback", 0x6112, 0x6175, b"Playback\x00"),
+        )
+        for lbl, scr_vid, mid_fb, exp_cstr in sm_specs_fb:
+            op_aid = sm_aids[mid_fb]
+            sc_aid = op_aid + 1
+            so_fb, ssz_fb = pixo_main["Str "][mid_fb]
+            assert enhanced_osos[so_fb : so_fb + ssz_fb] == exp_cstr, f"SM-ROM-3 Str 0x{mid_fb:04X} != {exp_cstr!r}"
+            exp_t = _tcmd_call(1751, _tcmd_int(0x80), _tcmd_int(mid_fb))
+            op_code = funcs_sm[op_aid][3]
+            sc_code = funcs_sm[sc_aid][3]
+            assert op_code.startswith(exp_t + _tcmd_method(0x74, _tcmd_sym(sc_aid), owner=0x8A9)), (
+                f"SM-ROM-3 {lbl} open atom {op_aid} missing Frame-1 1751+push"
+            )
+            assert sc_code.startswith(
+                exp_t
+                + _tcmd_call(1744)
+                + _tcmd_method(0x88, _tcmd_int(0x261D), owner=0x8AA)
+                + _tcmd_call(1718, _tcmd_int(scr_vid))
+                + _tcmd_method(0x89, _tcmd_int(0x261F), owner=0x8AA)
+            ), f"SM-ROM-3 {lbl} screen atom {sc_aid} missing Frame-1 header sequence"
+
+        if target_name == "mini2g":
+            fb_addrs = {
+                "screen_surf_ptr": 0x103CDC68,
+                "ctors": (0x01CC9C, 0x01CD90, 0x01CDEC, 0x01DAF4, 0x01DB08, 0x01DB14),
+                "Surf_base_init": 0x0E1F5C, "Surf_ext_init": 0x0885AC,
+                "pixo_alloc": 0x0D2154, "pixo_free": 0x0D1CF8,
+                "view_cls_init": 0x0B3D9C, "dvmgr_ctor": 0x0EAAE8, "vmgr_init": 0x049288,
+                "app_global": 0x10419D18, "ui_global": 0x1041E7B4,
+                "rtos_mtx": (0x09161C, 0x091644, 0x0916BC, 0x09179C, 0x091AFC, 0x09A21C, 0x09A224, 0x02E158, 0x03C40C, 0x09A85C),
+            }
+        else:
+            fb_addrs = {
+                "screen_surf_ptr": 0x103CDC98,
+                "ctors": (0x01C81C, 0x01C910, 0x01C96C, 0x01D674, 0x01D688, 0x01D694),
+                "Surf_base_init": 0x0E1DFC, "Surf_ext_init": 0x088278,
+                "pixo_alloc": 0x0D1FBC, "pixo_free": 0x0D1B60,
+                "view_cls_init": 0x0B3A88, "dvmgr_ctor": 0x0EA988, "vmgr_init": 0x048E30,
+                "app_global": 0x10419D48, "ui_global": 0x1041E7E4,
+                "rtos_mtx": (0x0912E8, 0x091310, 0x091388, 0x091468, 0x0917C8, 0x099EE8, 0x099EF0, 0x02DCE0, 0x03BFB4, 0x09A528),
+            }
+
+        class _FBStrictEmu(StrictARMv4TEmu):
+            def _check_read(self, addr: int) -> None:
+                a = addr & 0xFFFFFFFF
+                if (0x60000000 <= a < 0x60020000) or (0x70000000 <= a < 0x70010000) or (0xC0000000 <= a < 0xCF010000):
+                    return
+                super()._check_read(a)
+
+            def _check_write(self, addr: int) -> None:
+                a = addr & 0xFFFFFFFF
+                if (0x60000000 <= a < 0x60020000) or (0x70000000 <= a < 0x70010000) or (0xC0000000 <= a < 0xCF010000):
+                    return
+                super()._check_write(a)
+
+        v250d_o, v250d_s = pixo_main["View"][0x250D]
+        keep_ids = {0x250F, 0x6110, 0x6111, 0x6112}
+        v250d_recs = [r for r in pixo_records(enhanced_osos[v250d_o : v250d_o + v250d_s]) if word(r, 12) in keep_ids]
+        assert {word(r, 12) for r in v250d_recs} == keep_ids, f"View 0x250D missing SM views in {target_name}"
+        osos_fb = bytearray(enhanced_osos)
+        trimmed_v250d = struct.pack("<I", len(v250d_recs)) + b"".join(v250d_recs)
+        osos_fb[v250d_o : v250d_o + len(trimmed_v250d)] = trimmed_v250d
+
+        emu_fb = _FBStrictEmu(bytes(osos_fb))
+        for k in range(11):
+            src, d_dst, d_len, z_len, _ = struct.unpack_from("<5I", osos_fb, data_desc + 20 * k)
+            d_src = src & 0xFFFFFF
+            if d_len > 0:
+                emu_fb.write_bytes(d_dst, bytes(osos_fb[d_src : d_src + d_len]))
+            if z_len > 0:
+                for pg in range((d_dst + d_len) & ~0xFFF, (d_dst + d_len + z_len + 0xFFF) & ~0xFFF, 0x1000):
+                    emu_fb._get_page_for_write(pg)
+        for addr in syms.values():
+            if 0x10500000 <= addr < 0x14600000:
+                for pg in range(addr & ~0xFFF, (addr + 0x9000 + 0xFFF) & ~0xFFF, 0x1000):
+                    emu_fb._get_page_for_write(pg)
+
+        heap_fb = {"ptr": 0x18100000}
+        alloc_sz_fb: dict[int, int] = {}
+        js_sizes_fb: dict[int, int] = {}
+
+        def _zalloc_fb(em: ARMv4TEmu, n: int) -> tuple[int, int]:
+            req = max(1, n)
+            al = max(16, (req + 15) & ~15)
+            addr = heap_fb["ptr"]
+            heap_fb["ptr"] += al
+            for pg in range(addr & ~0xFFF, (addr + al + 0xFFF) & ~0xFFF, 0x1000):
+                em._get_page_for_write(pg)
+            em.write_bytes(addr, b"\x00" * al)
+            return addr, req
+
+        def _pixo_alloc_fb(em: ARMv4TEmu) -> None:
+            req, old_ptr = em.regs[0], em.regs[3]
+            addr, _ = _zalloc_fb(em, req)
+            if old_ptr and old_ptr in alloc_sz_fb:
+                nc = min(alloc_sz_fb[old_ptr], req)
+                if nc > 0:
+                    em.write_bytes(addr, bytes(em.read8(old_ptr + i) for i in range(nc)))
+            alloc_sz_fb[addr] = req
+            em.regs[0] = addr
+
+        def _js_alloc_zero_fb(em: ARMv4TEmu, n: int) -> int:
+            addr, req = _zalloc_fb(em, n)
+            js_sizes_fb[addr] = req
+            return addr
+
+        def _js_realloc_fb(em: ARMv4TEmu) -> None:
+            ptr, nsz = em.regs[0], em.regs[1]
+            addr = _js_alloc_zero_fb(em, nsz)
+            if ptr in js_sizes_fb:
+                cn = min(js_sizes_fb[ptr], max(1, nsz))
+                em.write_bytes(addr, bytes(em.read8(ptr + i) for i in range(cn)))
+            em.regs[0] = addr
+
+        tls_blk_fb = emu_fb.alloc(0x100)
+        tls_ctx_fb = emu_fb.alloc(0x80)
+        emu_fb.write32(tls_blk_fb + 12, tls_ctx_fb)
+        emu_fb.stubs[fb_addrs["pixo_alloc"]] = _pixo_alloc_fb
+        emu_fb.stubs[fb_addrs["pixo_free"]] = lambda em: None
+        emu_fb.stubs[A["malloc"]] = lambda em: setattr(em, "regs", [_zalloc_fb(em, em.regs[0])[0]] + em.regs[1:])
+        emu_fb.stubs[A["free"]] = lambda em: None
+        emu_fb.stubs[A["js_malloc"]] = lambda em: setattr(em, "regs", [_js_alloc_zero_fb(em, em.regs[0])] + em.regs[1:])
+        emu_fb.stubs[A["js_free"]] = lambda em: setattr(em, "regs", [0] + em.regs[1:])
+        emu_fb.stubs[A["js_realloc"]] = _js_realloc_fb
+        emu_fb.stubs[A["tls_get"]] = lambda em: setattr(em, "regs", [tls_blk_fb] + em.regs[1:])
+        for raddr in fb_addrs["rtos_mtx"]:
+            emu_fb.stubs[raddr] = lambda em: setattr(em, "regs", [0] + em.regs[1:])
+        emu_fb.stubs[A["os_syscall"]] = lambda em: (
+            em.write32(em.regs[0] + 4, 0) if (em.regs[0] and em.read32(em.regs[0]) == 13) else None,
+            setattr(em, "regs", [0] + em.regs[1:]),
+        )[1]
+        emu_fb.stubs[A["lcd_begin"]] = lambda em: None
+        emu_fb.stubs[A["lcd_end"]] = lambda em: None
+
+        def _call_fb(pc: int, r0: int = 0, r1: int = 0, r2: int = 0, r3: int = 0, max_steps: int = 15_000_000, sp: int = 0x17F00000) -> int:
+            saved_r = list(emu_fb.regs)
+            saved_f = (emu_fb.N, emu_fb.Z, emu_fb.C, emu_fb.V)
+            emu_fb.reset_regs(sp=sp)
+            emu_fb.regs[0], emu_fb.regs[1], emu_fb.regs[2], emu_fb.regs[3] = r0, r1, r2, r3
+            emu_fb.run(pc, max_steps=max_steps)
+            ret = emu_fb.regs[0]
+            emu_fb.regs = saved_r
+            emu_fb.N, emu_fb.Z, emu_fb.C, emu_fb.V = saved_f
+            return ret
+
+        _call_fb(A["svc_reg_init"])
+        _call_fb(A["font_init"])
+        for ctor_pc in fb_addrs["ctors"]:
+            _call_fb(ctor_pc)
+        _call_fb(A["rsrc_mount"])
+        rprov_fb = _call_fb(A["rsrc_mgr_init"])
+
+        stride_fb = 36
+        fb_ptr = emu_fb.alloc(stride_fb * 110, fill=0)
+        screen_surf_fb = emu_fb.alloc(0xC0)
+        rect0_fb = emu_fb.alloc(16)
+        for idx, v in enumerate((0, 0, 110, 138)):
+            emu_fb.write32(rect0_fb + 4 * idx, v)
+        _call_fb(fb_addrs["Surf_base_init"], screen_surf_fb)
+        sp0_fb = 0x17F00000
+        emu_fb.reset_regs(sp=sp0_fb - 12)
+        emu_fb.regs[0], emu_fb.regs[1], emu_fb.regs[2], emu_fb.regs[3] = screen_surf_fb, rect0_fb, fb_ptr, stride_fb
+        emu_fb.write32(emu_fb.regs[13], 2); em_fb_sp = emu_fb.regs[13]; emu_fb.write32(em_fb_sp + 4, 0); emu_fb.write32(em_fb_sp + 8, 0)
+        emu_fb.run(fb_addrs["Surf_ext_init"])
+        emu_fb.write32(fb_addrs["screen_surf_ptr"], screen_surf_fb)
+
+        s_obj_fb = _call_fb(A["settings_ctor"], 0, 0)
+        query_fb = emu_fb.alloc(0xB00)
+        prefs_fb = emu_fb.alloc(0xC00)
+        emu_fb.write32(query_fb, prefs_fb)
+        emu_fb.write32(s_obj_fb + 0x58, query_fb)
+
+        app_fb = emu_fb.alloc(0x300)
+        app_vt_fb = emu_fb.alloc(0x200)
+        ui_fb = emu_fb.alloc(0x2000)
+        noop_vt_pc = 0x17E0F000
+        emu_fb.stubs[noop_vt_pc] = lambda em: setattr(em, "regs", [0] + em.regs[1:])
+        for sl_off in range(0, 0x200, 4):
+            emu_fb.write32(app_vt_fb + sl_off, (noop_vt_pc - app_vt_fb) & 0xFFFFFFFF)
+        emu_fb.write32(app_fb, app_vt_fb)
+        emu_fb.write32(fb_addrs["app_global"], app_fb)
+        emu_fb.write32(fb_addrs["ui_global"], ui_fb)
+        emu_fb.write32(app_fb + 0x18, ui_fb)
+        emu_fb.write32(app_fb + 0x124, prefs_fb)
+        emu_fb.write32(ui_fb + 0x1C, query_fb)
+
+        _call_fb(fb_addrs["view_cls_init"])
+        vmgr_fb = _call_fb(fb_addrs["dvmgr_ctor"], 0, 0)
+        emu_fb.write32(ui_fb + 0x19B4, vmgr_fb)
+        _call_fb(fb_addrs["vmgr_init"], vmgr_fb, max_steps=20_000_000)
+        win_fb = emu_fb.read32(vmgr_fb + 0x18)
+
+        def _vt_fb(obj: int, off: int, *args: int) -> int:
+            vt = emu_fb.read32(obj)
+            return _call_fb((vt + emu_fb._s32(emu_fb.read32(vt + off))) & 0xFFFFFFFF, obj, *args)
+
+        _vt_fb(win_fb, 0x84)
+        _vt_fb(win_fb, 0x90, 1)
+        for cid in (0x2502, 0x2503, 0x250D):
+            cv = _vt_fb(win_fb, 0xC8, 0x2A2A2A2A, cid)
+            assert cv != 0, f"SM-ROM-3 missing window child 0x{cid:04X}"
+            _vt_fb(cv, 0x90, 1)
+        emu_fb.write32(vmgr_fb + 0x20, emu_fb.read32(vmgr_fb + 0x28))
+
+        emu_fb.write32(A["script_mgr_global"], rprov_fb)
+        assert _call_fb(A["script_boot"]) == 1
+        vm_root_fb = emu_fb.read32(A["script_vm_global"] + 0x84)
+        obj_proto_fb = emu_fb.read32(vm_root_fb + 0x24) & ~0xC0000001
+        obj_cls_fb = emu_fb.read32(obj_proto_fb + 8) if obj_proto_fb else emu_fb.read32(vm_root_fb + 8)
+        g_first_fb = emu_fb.read32(A["script_g_first"])
+        g_arr_fb = emu_fb.read32(A["script_g_arr"])
+        out_vm_js = emu_fb.alloc(8)
+        out_s_js = emu_fb.alloc(8)
+        assert _call_fb(A["script_wrap_cpp"], vmgr_fb, 3, out_vm_js) == 1
+        emu_fb.write32(g_arr_fb + (0x8AA - g_first_fb) * 4, emu_fb.read32(out_vm_js))
+        assert _call_fb(A["script_wrap_cpp"], s_obj_fb, 4, out_s_js) == 1
+        emu_fb.write32(g_arr_fb + (0x8C6 - g_first_fb) * 4, emu_fb.read32(out_s_js))
+        emu_fb.write32(g_arr_fb + (0x8AB - g_first_fb) * 4, 0xC0000000)
+        emu_fb.write32(g_arr_fb + (0x8AC - g_first_fb) * 4, 0xC0000000)
+        emu_fb.write32(g_arr_fb + (0x8B2 - g_first_fb) * 4, (1 << 1) | 1)
+
+        fb_stub_pc = 0x17E10000
+
+        def _js_native_fb(fn):
+            nonlocal fb_stub_pc
+            addr = fb_stub_pc
+            fb_stub_pc += 4
+
+            def _wrap(e: ARMv4TEmu) -> None:
+                argc, argv, rval = e.regs[1], e.regs[2], e.regs[3]
+                args = [e.read32(argv + 4 * i) for i in range(min(argc, 4))] if argv > 0x100000 else []
+                res = fn(e, args)
+                e.write32(
+                    rval,
+                    (0xC0000002 if res else 0xC0000000) if isinstance(res, bool) else (((int(res) << 1) | 1) & 0xFFFFFFFF),
+                )
+                e.regs[0] = 1
+
+            emu_fb.stubs[addr] = _wrap
+            return addr
+
+        def _bind_singleton_fb(sym_id: int, methods: list[tuple[int, int, int]]) -> None:
+            obj = _call_fb(A["new_jsobj"], obj_cls_fb, 0, vm_root_fb)
+            emu_fb.write32(g_arr_fb + (sym_id - g_first_fb) * 4, obj)
+            tbl = emu_fb.alloc(12 * (len(methods) + 1))
+            for idx, (msym, fna, na) in enumerate(methods):
+                emu_fb.write16(tbl + 12 * idx, msym)
+                emu_fb.write32(tbl + 12 * idx + 4, fna)
+                emu_fb.write8(tbl + 12 * idx + 8, na)
+            assert _call_fb(A["def_methods"], obj, tbl) != 0
+
+        def _fn_aid_fb(e: ARMv4TEmu, val: int) -> int:
+            if val != 0 and (val & 0xC0000001) == 0:
+                priv = e.read32(val + 0x2C)
+                fun = priv & ~1
+                if (priv & 1) and fun >= 0x18000000:
+                    av = e.read32(fun + 0x44)
+                    if (av & 3) == 2:
+                        return (av >> 2) & 0xFFFF
+            return 0
+
+        fb_stack = [1734]
+        tmp_top_js_fb = emu_fb.alloc(8)
+
+        def _app_top_raw_fb(e: ARMv4TEmu) -> None:
+            rval = e.regs[3]
+            top_aid = fb_stack[-1] if fb_stack else 0
+            e.write32(tmp_top_js_fb, 0x80000001)
+            if top_aid:
+                _call_fb(A["script_get_prop"], vm_root_fb, top_aid * 4 + 2, tmp_top_js_fb, sp=e.regs[13] - 0x80)
+            e.write32(rval, e.read32(tmp_top_js_fb))
+            e.regs[0] = 1
+
+        top_stub_fb = fb_stub_pc
+        fb_stub_pc += 4
+        emu_fb.stubs[top_stub_fb] = _app_top_raw_fb
+
+        def _push_74(e: ARMv4TEmu, a: list[int]) -> bool:
+            aid = _fn_aid_fb(e, a[0])
+            fb_stack.append(aid)
+            _call_fb(A["send_cmd"], aid * 4 + 2, 0, max_steps=1_500_000, sp=e.regs[13] - 0x80)
+            return True
+
+        def _pop_79(e: ARMv4TEmu, a: list[int]) -> bool:
+            del a
+            if fb_stack:
+                fb_stack.pop()
+            if fb_stack and fb_stack[-1] not in (1734,):
+                _call_fb(A["send_cmd"], fb_stack[-1] * 4 + 2, 0, max_steps=1_500_000, sp=e.regs[13] - 0x80)
+            return True
+
+        _bind_singleton_fb(0x8A9, [
+            (0x5E, _js_native_fb(lambda e, a: True), 3),
+            (0x5F, _js_native_fb(lambda e, a: True), 1),
+            (0x62, _js_native_fb(lambda e, a: True), 2),
+            (0x63, _js_native_fb(lambda e, a: True), 1),
+            (0x64, _js_native_fb(lambda e, a: False), 1),
+            (0x68, _js_native_fb(lambda e, a: True), 3),
+            (0x69, _js_native_fb(lambda e, a: True), 2),
+            (0x6A, _js_native_fb(lambda e, a: True), 2),
+            (0x6B, _js_native_fb(lambda e, a: True), 2),
+            (0x6D, _js_native_fb(lambda e, a: True), 1),
+            (0x6F, _js_native_fb(lambda e, a: True), 2),
+            (0x74, _js_native_fb(_push_74), 1),
+            (0x75, _js_native_fb(_push_74), 2),
+            (0x76, top_stub_fb, 0),
+            (0x77, _js_native_fb(lambda e, a: True), 1),
+            (0x78, _js_native_fb(lambda e, a: True), 1),
+            (0x79, _js_native_fb(_pop_79), 0),
+            (0x7C, _js_native_fb(lambda e, a: False), 0),
+            (0x7E, _js_native_fb(lambda e, a: False), 1),
+            (0x7F, _js_native_fb(lambda e, a: False), 1),
+        ])
+        _bind_singleton_fb(0x8B8, [(m, _js_native_fb(lambda e, a: True), na) for m, na in ((0xCB, 1), (0xD8, 1), (0xD9, 0), (0xDA, 0), (0xDC, 0))])
+        _bind_singleton_fb(0x8B9, [
+            (0x10D, _js_native_fb(lambda e, a: True), 0),
+            (0x112, _js_native_fb(lambda e, a: False), 0),
+            (0x113, _js_native_fb(lambda e, a: False), 0),
+            (0x116, _js_native_fb(lambda e, a: False), 0),
+            (0x118, _js_native_fb(lambda e, a: False), 1),
+            (0x136, _js_native_fb(lambda e, a: False), 0),
+            (0x137, _js_native_fb(lambda e, a: False), 0),
+            (0x13A, _js_native_fb(lambda e, a: False), 0),
+        ])
+
+        def _draw_fb() -> list[list[int]]:
+            emu_fb.write_bytes(fb_ptr, b"\x00" * (stride_fb * 110))
+            _vt_fb(win_fb, 0x60, emu_fb.read32(win_fb + 0x14), rect0_fb)
+            return _fb_2bpp_pixels(emu_fb, fb_ptr)
+
+        sm_fb_stats: list[str] = []
+        for lbl, _, mid_fb, _ in sm_specs_fb:
+            op_aid = sm_aids[mid_fb]
+            n_rows = struct.unpack_from("<I", enhanced_osos, pixo_main["Menu"][mid_fb][0])[0]
+            assert _call_fb(A["send_cmd"], op_aid * 4 + 2, 0, max_steps=1_500_000) == 1, f"{lbl} open failed"
+            px0 = _draw_fb()
+            hair_ink = sum(1 for x in range(0, 138) if px0[18][x] == 3)
+            assert hair_ink >= 130, f"SM-ROM-3 {lbl} header hairline missing (hair={hair_ink})"
+            sel0 = [y for y in range(19, 110) if sum(1 for x in range(0, 128) if px0[y][x] == 3) >= 70]
+            assert sel0 and 19 <= sel0[0] <= 24 and sel0[-1] <= 38, f"SM-ROM-3 {lbl} row-0 highlight={sel0}"
+
+            foc_mv = emu_fb.read32(vmgr_fb + 0x24)
+            assert foc_mv != 0, f"SM-ROM-3 {lbl} missing focused MenuView"
+            for r_idx in range(1, n_rows):
+                _vt_fb(foc_mv, 0x120, r_idx)
+            px1 = _draw_fb()
+            sel1 = [y for y in range(19, 110) if sum(1 for x in range(0, 128) if px1[y][x] == 3) >= 70]
+            sb0 = sum(1 for y in range(19, 110) for x in range(128, 138) if px0[y][x])
+            th0 = [y for y in range(21, 108) if sum(1 for x in range(130, 136) if px0[y][x] == 3) >= 4]
+            sb1 = sum(1 for y in range(19, 110) for x in range(128, 138) if px1[y][x])
+            th1 = [y for y in range(21, 108) if sum(1 for x in range(130, 136) if px1[y][x] == 3) >= 4]
+            if n_rows > 5:
+                assert px0[109][128] == 0 and all(px0[109][x] == 3 for x in range(129, 138)), (
+                    f"SM-ROM-3 {lbl} ScrollBar bottom cap invalid: {px0[109][128:138]}"
+                )
+                assert sb0 >= 120 and sb1 >= 120 and th0 and th1 and th1[0] > th0[0] and th1[-1] > th0[-1], (
+                    f"SM-ROM-3 {lbl} ({n_rows}r) ScrollBar 0x1F00 thumb travel invalid: sb0={sb0} th0={th0} sb1={sb1} th1={th1}"
+                )
+                assert sel1 and 85 <= sel1[0] and sel1[-1] <= 109, f"SM-ROM-3 {lbl} bottom row offscreen: sel1={sel1}"
+            else:
+                assert all(px0[109][x] == 0 for x in range(129, 138)), f"SM-ROM-3 {lbl} unexpected ScrollBar bottom cap"
+                below_ink = sum(1 for y in range(19 + n_rows * 18 + 2, 110) for x in range(128, 138) if px0[y][x])
+                assert below_ink == 0, f"SM-ROM-3 {lbl} ({n_rows}r) unexpected scrollbar below rows: {below_ink}"
+                exp_row_y = 19 + (n_rows - 1) * 18
+                assert sel1 and exp_row_y <= sel1[0] and sel1[-1] <= exp_row_y + 19, f"SM-ROM-3 {lbl} sel1={sel1}"
+            sm_fb_stats.append(f"{lbl}({n_rows}r):th={th0[0] if th0 else '-' }->{th1[0] if th1 else '-'},sel={sel1[0]}..{sel1[-1]}")
+            assert _call_fb(A["send_cmd"], 1712 * 4 + 2, 0, max_steps=1_500_000) == 1
+
+        details.append(f"PASS: SM-ROM-3 ({target_name} structural 1751+Str titles + 2bpp MenuView/ScrollBar FB: {', '.join(sm_fb_stats)}).")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False
+        details.append(f"FAIL: SM-ROM-3 ({target_name}): {exc}")
+
+    # MM-ROM-1: Menu 0x278F child row NBSP indentation across all 6 UI locales, while Hold Menu & source submenus stay un-indented
+    try:
+        stock_child_w6 = {0x2605, 0x25F1, 0x25F5, 0x25F2, 0x260C, 0x25F6, 0x25F7, 0x2606, 0x25F8, 0x25FC, 0x25FD, 0x2600, 0x25FB}
+        top_level_w6 = {0x610B, 0x25F3, 0x2604, 0x260B, 0x2602, 0x2603, 0x2839}
+        custom_child_w6 = {0x612B, 0x6147, 0x6148, 0x6149, 0x614A, 0x613E, 0x6159}
+        m278f_o, m278f_s = pixo_main["Menu"][0x278F]
+        m278f_recs = pixo_records(enhanced_osos[m278f_o : m278f_o + m278f_s])
+        src_menus_unindented = (
+            (0x25EE, {0x6124}),
+            (0x2512, {0x6124, 0x6133, 0x6151}),
+            (0x25EB, {0x6133, 0x6151}),
+        )
+        mi_mm = emu.alloc(0x28)
+        mm_checks = 0
+        for lcode, rp in rprovs:
+            _call(A["set_rprov"], rp)
+            for j, r in enumerate(m278f_recs):
+                w5 = word(r, 20)
+                w6 = word(r, 24)
+                assert _call(A["MenuItem_ctor"], mi_mm, rp, m278f_o + 4 + j * 40 + 4) == mi_mm
+                lt = _read_cstr(_call(A["get_left_text"], mi_mm))
+                rt = _read_cstr(_call(A["get_right_text"], mi_mm))
+                assert lt and not f10.measure(lt)[1], f"{lcode} Menu 0x278F[{j}] bad text {lt!r}"
+                wl = f10.measure(lt)[0]
+                wr = f10.measure(rt)[0] if rt else 0
+                if w6 in stock_child_w6 or w6 in custom_child_w6:
+                    assert lt.startswith("\u00a0") and not lt.startswith("\u00a0\u00a0"), (
+                        f"{target_name}/{lcode} Menu 0x278F[{j}] w6=0x{w6:04X} w5=0x{w5:04X} missing single NBSP indent: {lt!r}"
+                    )
+                    gap = 0 if (lcode == "esES" and w6 == 0x6147) else 6
+                    assert wl <= 114, f"{target_name}/{lcode} Menu 0x278F[{j}] {lt!r} width {wl} > 114"
+                    if w6 in custom_child_w6 or lcode in ("MAIN", "fiFI"):
+                        assert not rt or wl + gap + wr <= 114, (
+                            f"{target_name}/{lcode} Menu 0x278F[{j}] {lt!r}+{rt!r} width {wl}+{gap}+{wr} > 114"
+                        )
+                elif w6 in top_level_w6:
+                    assert not lt.startswith(("\u00a0", " ")), (
+                        f"{target_name}/{lcode} Menu 0x278F[{j}] top-level w6=0x{w6:04X} unexpectedly indented: {lt!r}"
+                    )
+                mm_checks += 1
+            for smid, target_w8s in src_menus_unindented:
+                smo, sms = pixo_main["Menu"][smid]
+                for sj, sr in enumerate(pixo_records(enhanced_osos[smo : smo + sms])):
+                    if word(sr, 32) in target_w8s:
+                        assert _call(A["MenuItem_ctor"], mi_mm, rp, smo + 4 + sj * 40 + 4) == mi_mm
+                        slt = _read_cstr(_call(A["get_left_text"], mi_mm))
+                        assert slt and not slt.startswith(("\u00a0", " ")), (
+                            f"{target_name}/{lcode} Menu 0x{smid:04X}[{sj}] custom row unexpectedly indented: {slt!r}"
+                        )
+                        mm_checks += 1
+        details.append(f"PASS: MM-ROM-1 ({target_name} Menu 0x278F child NBSP indentation & <=114px across {len(rprovs)} locales [{mm_checks} rows], Hold Menu & Menu 0x25EE/0x2512/0x25EB un-indented).")
+    except (AssertionError, RuntimeError) as exc:
+        ok = False
+        details.append(f"FAIL: MM-ROM-1 ({target_name}): {exc}")
 
     return ok, details
 
@@ -34615,7 +35297,7 @@ def verify_portuguese_locale_rom_strict(
 
         on_off_w = max(f10.measure(_loc_str("fiFI", 0x27A1))[0], f10.measure(_loc_str("fiFI", 0x27A2))[0])
         two_col_checks = 0
-        toggle_ids = (0x6147, 0x6148, 0x6149, 0x614A, 0x6150, 0x6168, 0x6169, 0x6183, 0x6184, 0x61B0, 0x61BA, 0x61BB)
+        toggle_ids = (0x6116, 0x6117, 0x6118, 0x6147, 0x6148, 0x6149, 0x614A, 0x6150, 0x6168, 0x6169, 0x6183, 0x6184, 0x61B0, 0x61BA, 0x61BB)
         for tid in toggle_ids:
             if key_owners.get(tid) in feat_set:
                 w = f10.measure(_loc_str("fiFI", tid))[0]
@@ -35091,12 +35773,12 @@ def run_verification(
                 + (564 if "menu_scroll" in feat_set else 0)
                 + (376 if "album_view" in feat_set else 0)
                 + (388 if "hold_menu" in feat_set else 0)
-                + (2280 if "stopwatch" in feat_set else 0)
-                + (2544 if "screen_lock" in feat_set else 0)
+                + (2424 if "stopwatch" in feat_set else 0)
+                + (2700 if "screen_lock" in feat_set else 0)
                 + (1792 if "lyrics" in feat_set else 0)
-                + (2592 if "search" in feat_set else 0)
-                + (1676 if "settings_submenus" in feat_set else 0)
-                + (14328 if "i18n" in feat_set else 0)
+                + (2736 if "search" in feat_set else 0)
+                + (2348 if "settings_submenus" in feat_set else 0)
+                + (14720 if "i18n" in feat_set else 0)
             )
             n_feat_label = f"{len(feat_set)}-feature"
             if res_tail != exp_full_tail:
@@ -35189,23 +35871,23 @@ def run_verification(
         else:
             resource_details.append("PASS: Consolidated resource_tail == 6,640 bytes (standalone artist_chrono).")
     elif feat_set == {"stopwatch"}:
-        if res_tail != 57876:
+        if res_tail != 58020:
             resource_ok = False
-            resource_details.append(f"FAIL: Expected standalone stopwatch resource_tail == 57,876B, got {res_tail}B")
+            resource_details.append(f"FAIL: Expected standalone stopwatch resource_tail == 58,020B, got {res_tail}B")
         else:
-            resource_details.append("PASS: Consolidated resource_tail == 57,876 bytes (standalone stopwatch).")
+            resource_details.append("PASS: Consolidated resource_tail == 58,020 bytes (standalone stopwatch).")
     elif feat_set == {"search"}:
-        if res_tail != 58864:
+        if res_tail != 59008:
             resource_ok = False
-            resource_details.append(f"FAIL: Expected standalone search resource_tail == 58,864B, got {res_tail}B")
+            resource_details.append(f"FAIL: Expected standalone search resource_tail == 59,008B, got {res_tail}B")
         else:
-            resource_details.append("PASS: Consolidated resource_tail == 58,864 bytes (standalone search).")
+            resource_details.append("PASS: Consolidated resource_tail == 59,008 bytes (standalone search).")
     elif feat_set == {"settings_submenus"}:
-        if res_tail != 56972:
+        if res_tail != 57644:
             resource_ok = False
-            resource_details.append(f"FAIL: Expected standalone settings_submenus resource_tail == 56,972B, got {res_tail}B")
+            resource_details.append(f"FAIL: Expected standalone settings_submenus resource_tail == 57,644B, got {res_tail}B")
         else:
-            resource_details.append("PASS: Consolidated resource_tail == 56,972 bytes (standalone settings_submenus).")
+            resource_details.append("PASS: Consolidated resource_tail == 57,644 bytes (standalone settings_submenus).")
     elif ('skip_guard' in feat_set or 'about_battery' in feat_set or 'play_next' in feat_set or ('header_battery' in feat_set) or ('sleep_eot' in feat_set) or ('media_restart' in feat_set) or ('jack_resume' in feat_set) or ('np_spoken_meta' in feat_set) or ('hw_tone' in feat_set) or ('artist_chrono' in feat_set) or ('iem_audio' in feat_set) or ('bt_accessory' in feat_set) or ('stopwatch' in feat_set) or ('screen_lock' in feat_set) or ('lyrics' in feat_set) or ('search' in feat_set) or ('settings_submenus' in feat_set)):
         pn_no_i18n_tails = {
             frozenset({"play_next"}): 57080,

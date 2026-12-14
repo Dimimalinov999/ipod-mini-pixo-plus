@@ -1650,10 +1650,10 @@ def mutate_lyrics_resources(composer: PixoResourceComposer) -> dict:
 
 
 def mutate_search_resources(composer: PixoResourceComposer) -> dict:
-    """Compose Phase 35B Music -> Search (0x6123..0x612B) View, TCmd, Menu & Str resources."""
-    view_id, bmp_id, pin_prop = 0x6123, 0x6129, 0x612B
+    """Compose Phase 35B Music -> Search (0x6123..0x612B & Main Menu child Str 0x6116) resources."""
+    view_id, bmp_id, pin_prop, child_str_id = 0x6123, 0x6129, 0x612B, 0x6116
 
-    for k in range(0x6123, 0x612C):
+    for k in (*range(0x6123, 0x612C), child_str_id):
         for tag in composer.headers:
             if composer.has_key(tag, k):
                 raise ValueError(f"search key {tag} 0x{k:04X} already allocated")
@@ -1736,6 +1736,8 @@ def mutate_search_resources(composer: PixoResourceComposer) -> dict:
         + vm_call(0x6129)
         + tcmd_call(1718, tcmd_int(view_id))
         + tcmd_call(1802)
+        + tcmd_call(1739, tcmd_sym(srch_select))
+        + tcmd_call(1737, tcmd_sym(srch_menu))
         + b"".join(
             tcmd_method(0x68, tcmd_int(t), tcmd_int(k), tcmd_sym(a), owner=0x8A9)
             for t, k, a in binds
@@ -1865,6 +1867,11 @@ def mutate_search_resources(composer: PixoResourceComposer) -> dict:
         updated_funcs.append((atom, argc, local, stack, code))
     if not (patched_1708 and patched_1731):
         raise ValueError(f"Missing stock TCmd atoms for search (1708={patched_1708}, 1731={patched_1731})")
+    updated_funcs = _prepend_atom_1776_guard(
+        updated_funcs,
+        srch_screen,
+        ((3, 0x5A, srch_next), (3, 0x59, srch_prev), (2, 0x5A, srch_hold_next), (2, 0x59, srch_hold_prev)),
+    )
 
     added = [
         (srch_open, 1, 0, 5, opening),
@@ -1919,7 +1926,7 @@ def mutate_search_resources(composer: PixoResourceComposer) -> dict:
             for off, val in ((4, 0x22), (12, srch_open * 4 + 2), (20, 0x6124), (32, 0x6124)):
                 struct.pack_into("<I", row, off, val)
         else:
-            for off, val in ((4, 0x22), (20, 0x6124), (24, pin_prop), (32, 0x6124)):
+            for off, val in ((4, 0x22), (20, child_str_id), (24, pin_prop), (32, child_str_id)):
                 struct.pack_into("<I", row, off, val)
         ins_at = at + 1
         new_rows = orig_rows[:ins_at] + [bytes(row)] + orig_rows[ins_at:]
@@ -1927,8 +1934,9 @@ def mutate_search_resources(composer: PixoResourceComposer) -> dict:
         menu_counts[f"0x{menu_key:04X}"] = len(new_rows)
         menu_indices[f"0x{menu_key:04X}"] = ins_at
 
-    # 4. MAIN Str resources 0x6124..0x6128
+    # 4. MAIN Str resources 0x6124..0x6128 + Settings -> Main Menu child Str 0x6116
     str_entries = (
+        (child_str_id, "\u00a0Search".encode("utf-8") + b"\x00"),
         (0x6124, b"Search\x00"),
         (0x6125, b"Matches\x00"),
         (0x6126, b"No Matches\x00"),
@@ -2084,6 +2092,36 @@ def _append_root_view_row(composer: PixoResourceComposer, template_id: int, new_
     new_count = len(root_rows) + 1
     composer.put("View", 0x250D, struct.pack("<I", new_count) + b"".join(root_rows) + bytes(row))
     return new_count
+
+
+def _prepend_atom_1776_guard(
+    funcs_list: list[tuple[int, int, int, int, bytes]],
+    screen_atom: int,
+    binds: tuple[tuple[int, int, int], ...],
+) -> list[tuple[int, int, int, int, bytes]]:
+    """Prepend an isTopScreen(screen_atom) Prev/Next binding guard to stock TCmd Atom 1776 (wake restore)."""
+    finish = b"\x43\x05"
+    cond = tcmd_method(0x7F, tcmd_sym(screen_atom), owner=0x8A9, keep=True)
+    body = b"".join(
+        tcmd_method(0x68, tcmd_int(t), tcmd_int(k), tcmd_sym(a), owner=0x8A9)
+        for t, k, a in binds
+    ) + finish
+    guard = cond + tcmd_op(0x07, 3 + len(body)) + body
+    out: list[tuple[int, int, int, int, bytes]] = []
+    found = False
+    for atom, argc, local, stack, code in funcs_list:
+        if atom == 1776:
+            raw = code[:-1] if (not code.endswith(finish) and code.endswith(finish + b"\x00")) else code
+            merged = guard + raw
+            if len(merged) % 2:
+                merged += b"\x00"
+            out.append((atom, argc, local, max(stack, 6), merged))
+            found = True
+        else:
+            out.append((atom, argc, local, stack, code))
+    if not found:
+        raise ValueError("Missing stock TCmd Atom 1776")
+    return out
 
 
 def _add_menu_screen_views(
@@ -2756,14 +2794,19 @@ def mutate_clock_shortcuts_resources(composer: PixoResourceComposer) -> dict:
 
 
 def mutate_stopwatch_resources(composer: PixoResourceComposer) -> dict:
-    """Compose Phase 32A Extras -> Stopwatch View/Menu/Str/TCmd resources (0x6133..0x613F)."""
+    """Compose Phase 32A Extras -> Stopwatch View/Menu/Str/TCmd resources (0x6133..0x613F & Str 0x6117)."""
     view_id = 0x6133
     pin_prop = 0x613E
+    child_str_id = 0x6117
     if composer.has_key("View", view_id):
         raise ValueError(f"Stopwatch resource View 0x{view_id:04X} already exists")
-    for key in range(0x6133, 0x613E):
-        if composer.has_key("Str ", key):
-            raise ValueError(f"Stopwatch resource Str  0x{key:04X} already exists")
+    for key in (*range(0x6133, 0x613E), child_str_id):
+        for tag in ("View", "Menu", "Str "):
+            if key != view_id and composer.has_key(tag, key):
+                raise ValueError(f"Stopwatch resource {tag} 0x{key:04X} already exists")
+        for code in composer.locales:
+            if composer.has_locale_str(code, key):
+                raise ValueError(f"Stopwatch locale {code!r} Str 0x{key:04X} already allocated")
 
     # Validate stock 1.4.1 Clock digits (24x3 colon, 24x16 digits, stride=4, 2bpp)
     for key in range(0x25B9, 0x25C4):
@@ -2817,6 +2860,8 @@ def mutate_stopwatch_resources(composer: PixoResourceComposer) -> dict:
     screen = (
         tcmd_call(1744)
         + tcmd_call(1802)
+        + tcmd_call(1739, tcmd_sym(sw_select))
+        + b"\x6c\x08\xbe" + tcmd_sym(sw_play) + b"\x6d\x08\xbe\x02"
         + tcmd_method(0x88, tcmd_int(0x261D), owner=0x8AA)
         + tcmd_call(1718, tcmd_int(view_id))
         + b"".join(
@@ -2860,6 +2905,11 @@ def mutate_stopwatch_resources(composer: PixoResourceComposer) -> dict:
         updated_funcs.append((atom, argc, local, stack, code))
     if not patched_1731:
         raise ValueError("Missing stock TCmd atom 1731 for stopwatch")
+    updated_funcs = _prepend_atom_1776_guard(
+        updated_funcs,
+        sw_screen,
+        ((3, 0x5A, sw_reset), (3, 0x59, sw_reset), (2, 0x5A, sw_reset), (2, 0x59, sw_reset)),
+    )
 
     added = [
         (sw_open, 1, 0, 6, opening),
@@ -2918,13 +2968,14 @@ def mutate_stopwatch_resources(composer: PixoResourceComposer) -> dict:
             for off, val in ((4, 0x22), (12, sw_open * 4 + 2), (20, view_id), (32, view_id)):
                 struct.pack_into("<I", row, off, val)
         else:
-            for off, val in ((20, view_id), (24, pin_prop), (32, view_id)):
+            for off, val in ((20, child_str_id), (24, pin_prop), (32, child_str_id)):
                 struct.pack_into("<I", row, off, val)
         new_rows = orig_rows[: at + 1] + [bytes(row)] + orig_rows[at + 1 :]
         composer.put("Menu", menu_key, struct.pack("<I", len(new_rows)) + b"".join(new_rows))
         menu_counts[f"0x{menu_key:04X}"] = len(new_rows)
 
     for key, text in (
+        (child_str_id, "\u00a0Stopwatch".encode("utf-8") + b"\x00"),
         (0x6133, b"Stopwatch\x00"),
         (0x6134, b"Start\x00"),
         (0x6135, b"Lap\x00"),
@@ -5705,14 +5756,15 @@ def mutate_display_opts_resources(composer: PixoResourceComposer) -> dict:
 
 
 def mutate_screen_lock_resources(composer: PixoResourceComposer) -> dict:
-    """Compose Phase 33 Extras -> Screen Lock View/Menu/Str/TCmd resources (0x6151..0x615C)."""
+    """Compose Phase 33 Extras -> Screen Lock View/Menu/Str/TCmd resources (0x6151..0x615C & Str 0x6118)."""
     menu_id = 0x6151
     lock_view_id = 0x615A
     lock_bmp_id = 0x615B
     menu_screen_id = 0x615C
     pin_prop = 0x6159
+    child_str_id = 0x6118
 
-    for k in range(0x6151, 0x615E):
+    for k in (*range(0x6151, 0x615E), child_str_id):
         for tag in composer.headers:
             if composer.has_key(tag, k):
                 raise ValueError(f"screen_lock key {tag} 0x{k:04X} already allocated")
@@ -5826,13 +5878,16 @@ def mutate_screen_lock_resources(composer: PixoResourceComposer) -> dict:
         (0, 0x57, sl_noop),
         (2, 0x5A, sl_noop),
         (3, 0x10, sl_noop),
-        (2, 0x10, sl_noop),
+        (2, 0x10, 1979),
     )
     lock_screen = (
         tcmd_call(1744)
         + tcmd_call(1802)
         + tcmd_method(0x88, tcmd_int(0x261D), owner=0x8AA)
         + tcmd_call(1718, tcmd_int(lock_view_id))
+        + tcmd_call(1739, tcmd_sym(sl_select))
+        + tcmd_call(1737, tcmd_sym(sl_menu))
+        + b"\x6c\x08\xbe" + tcmd_sym(sl_noop) + b"\x6d\x08\xbe\x02"
         + b"".join(
             tcmd_method(0x68, tcmd_int(t), tcmd_int(k), tcmd_sym(a), owner=0x8A9)
             for t, k, a in binds
@@ -5879,6 +5934,11 @@ def mutate_screen_lock_resources(composer: PixoResourceComposer) -> dict:
         updated_funcs.append((atom, argc, local, stack, code))
     if not patched_1731:
         raise ValueError("Missing stock TCmd atom 1731 for screen_lock")
+    updated_funcs = _prepend_atom_1776_guard(
+        updated_funcs,
+        sl_lock_screen,
+        ((3, 0x5A, sl_noop), (3, 0x59, sl_prev), (2, 0x5A, sl_noop), (2, 0x59, sl_noop)),
+    )
 
     added = [
         (sl_menu_open, 1, 0, 6, menu_opening),
@@ -5962,14 +6022,15 @@ def mutate_screen_lock_resources(composer: PixoResourceComposer) -> dict:
             for off, val in ((4, 0x22), (12, sl_menu_open * 4 + 2), (20, menu_id), (32, menu_id)):
                 struct.pack_into("<I", row, off, val)
         else:
-            for off, val in ((20, menu_id), (24, pin_prop), (32, menu_id)):
+            for off, val in ((20, child_str_id), (24, pin_prop), (32, child_str_id)):
                 struct.pack_into("<I", row, off, val)
         new_rows = orig_rows[: at + 1] + [bytes(row)] + orig_rows[at + 1 :]
         composer.put("Menu", menu_key, struct.pack("<I", len(new_rows)) + b"".join(new_rows))
         menu_counts[f"0x{menu_key:04X}"] = len(new_rows)
 
-    # 4. MAIN Str resources (0x6151..0x6158)
+    # 4. MAIN Str resources (0x6151..0x6158 + Settings -> Main Menu child Str 0x6118)
     str_entries = (
+        (child_str_id, "\u00a0Screen Lock".encode("utf-8") + b"\x00"),
         (0x6151, b"Screen Lock\x00"),
         (0x6152, b"Turn Lock On\x00"),
         (0x6153, b"Set Combination\x00"),
@@ -5998,11 +6059,11 @@ def mutate_screen_lock_resources(composer: PixoResourceComposer) -> dict:
 def mutate_settings_submenus_resources(composer: PixoResourceComposer) -> dict:
     """Reorganize Settings Menu 0x278D into Sound (0x6173), Display (0x6174), and Playback (0x6175) submenus."""
     specs = (
-        (0x6173, 0x6110, b"Sound\x00", (0x6120, 0x27BE, 0x61E0, 0x6182, 0xFF9F, 0x61D4, 0x61B9, 0xFF9D)),
-        (0x6174, 0x6111, b"Display\x00", (0xFFAB, 0x6150, 0xFF9E, 0x61B0, 0x61BE, 0x6169, 0x61F0, 0x61BF)),
-        (0x6175, 0x6112, b"Playback\x00", (0xFFDE, 0x617E, 0x6178, 0x6179)),
+        (0x6173, 0x6110, 0x6113, b"Sound\x00", (0x6120, 0x27BE, 0x61E0, 0x6182, 0xFF9F, 0x61D4, 0x61B9, 0xFF9D)),
+        (0x6174, 0x6111, 0x6114, b"Display\x00", (0xFFAB, 0x6150, 0xFF9E, 0x61B0, 0x61BE, 0x6169, 0x61F0, 0x61BF)),
+        (0x6175, 0x6112, 0x6115, b"Playback\x00", (0xFFDE, 0x617E, 0x6178, 0x6179)),
     )
-    reserved_ids = (0x6173, 0x6174, 0x6175, 0x6110, 0x6111, 0x6112)
+    reserved_ids = (0x6173, 0x6174, 0x6175, 0x6110, 0x6111, 0x6112, 0x6113, 0x6114, 0x6115)
     for k in reserved_ids:
         for tag in composer.headers:
             if composer.has_key(tag, k):
@@ -6036,8 +6097,8 @@ def mutate_settings_submenus_resources(composer: PixoResourceComposer) -> dict:
         by_w8.setdefault(word(rec, 32), []).append((idx, rec))
 
     harvested_idxs: set[int] = set()
-    active_submenus: list[tuple[int, int, bytes, list[bytes]]] = []
-    for menu_id, screen_view_id, main_str, w8_order in specs:
+    active_submenus: list[tuple[int, int, int, bytes, list[bytes]]] = []
+    for menu_id, screen_view_id, list_view_id, main_str, w8_order in specs:
         sub_rows: list[bytes] = []
         for key in w8_order:
             hits = by_w8.get(key, ())
@@ -6050,28 +6111,19 @@ def mutate_settings_submenus_resources(composer: PixoResourceComposer) -> dict:
                 harvested_idxs.add(idx)
                 sub_rows.append(rec)
         if sub_rows:
-            active_submenus.append((menu_id, screen_view_id, main_str, sub_rows))
+            active_submenus.append((menu_id, screen_view_id, list_view_id, main_str, sub_rows))
 
     kept_before = [rows[i] for i in range(repeat_idx + 1) if i not in harvested_idxs]
     kept_after = [rows[i] for i in range(repeat_idx + 1, orig_len) if i not in harvested_idxs]
     kept_idxs = [i for i in range(orig_len) if i not in harvested_idxs]
     if (
-        len(kept_before) + len(kept_after) + sum(len(s[3]) for s in active_submenus) != orig_len
+        len(kept_before) + len(kept_after) + sum(len(s[4]) for s in active_submenus) != orig_len
         or set(kept_idxs) | harvested_idxs != set(range(orig_len))
         or set(kept_idxs) & harvested_idxs
     ):
         raise ValueError("Zero-orphan partition invariant failed for Menu 0x278D")
     if not kept_after or word(kept_after[-1], 32) != 0xFF99:
         raise ValueError("Expected Reset All Settings (w8=0xFF99) to remain last in Menu 0x278D")
-
-    v261a_tpl = composer.get("View", 0x261A)
-    if (
-        len(v261a_tpl) != 96
-        or word(v261a_tpl, 0) != 1
-        or word(v261a_tpl, 8) != 0x1800
-        or struct.unpack_from("<3I", v261a_tpl, 32) != (0, 0x80000002, 1)
-    ):
-        raise ValueError("Unexpected stock View 0x261A layout for settings_submenus")
 
     v278d_tpl = composer.get("View", 0x278D)
     v278d_recs = pixo_records(v278d_tpl)
@@ -6091,14 +6143,14 @@ def mutate_settings_submenus_resources(composer: PixoResourceComposer) -> dict:
     added_ids: list[int] = []
     parent_rows: list[bytes] = []
     submenu_meta: list[dict] = []
+    added_views: list[str] = []
     root_rows = len(pixo_records(composer.get("View", 0x250D)))
 
-    for menu_id, screen_view_id, main_str, sub_rows in active_submenus:
+    for menu_id, screen_view_id, list_view_id, main_str, sub_rows in active_submenus:
         root_rows = _append_root_view_row(composer, 0x2790, screen_view_id)
-        container = bytearray(v261a_tpl)
-        struct.pack_into("<II", container, 16, menu_id, 0xFFFFFFFF)
-        composer.put("View", screen_view_id, bytes(container), require_new=True)
+        _add_menu_screen_views(composer, screen_view_id, list_view_id, menu_id)
         composer.put("View", menu_id, v278d_tpl, require_new=True)
+        added_views.extend((f"0x{screen_view_id:04X}", f"0x{list_view_id:04X}", f"0x{menu_id:04X}"))
         composer.put("Menu", menu_id, struct.pack("<I", len(sub_rows)) + b"".join(sub_rows), require_new=True)
         composer.put("Str ", menu_id, main_str, require_new=True)
 
@@ -6111,9 +6163,11 @@ def mutate_settings_submenus_resources(composer: PixoResourceComposer) -> dict:
             + b"\x43\x05"
         )
         screen = (
-            tcmd_call(1744)
+            tcmd_call(1751, tcmd_int(0x80), tcmd_int(menu_id))
+            + tcmd_call(1744)
             + tcmd_method(0x88, tcmd_int(0x261D), owner=0x8AA)
             + tcmd_call(1718, tcmd_int(screen_view_id))
+            + tcmd_method(0x89, tcmd_int(0x261F), owner=0x8AA)
             + b"\x43\x05"
         )
         added_funcs.extend((
@@ -6129,13 +6183,14 @@ def mutate_settings_submenus_resources(composer: PixoResourceComposer) -> dict:
         submenu_meta.append({
             "menu": f"0x{menu_id:04X}",
             "screen_view": f"0x{screen_view_id:04X}",
+            "list_view": f"0x{list_view_id:04X}",
             "rows": len(sub_rows),
             "w8_keys": [f"0x{word(r, 32):04X}" for r in sub_rows],
             "atoms": [open_atom, screen_atom],
         })
 
     new_278d = kept_before + parent_rows + kept_after
-    if (len(new_278d) - len(parent_rows)) + sum(len(s[3]) for s in active_submenus) != orig_len:
+    if (len(new_278d) - len(parent_rows)) + sum(len(s[4]) for s in active_submenus) != orig_len:
         raise ValueError("Final Menu 0x278D zero-orphan row count check failed")
     composer.put("Menu", 0x278D, struct.pack("<I", len(new_278d)) + b"".join(new_278d))
 
@@ -6158,6 +6213,7 @@ def mutate_settings_submenus_resources(composer: PixoResourceComposer) -> dict:
         "root_view_rows": root_rows,
         "menu_278d_orig_rows": orig_len,
         "menu_278d_rows": len(new_278d),
+        "views": added_views,
         "submenus": submenu_meta,
         "tcmd_atoms": added_ids,
     }

@@ -364,9 +364,11 @@ void screen_lock_on_db_loaded(u8 *query, int load_rc) {
 void screen_lock_on_wake(void) {
     if (g_screen_locked == 0u)
         return;
+    sl_stop_timer();
     g_sl.mode = SL_MODE_UNLOCK;
     g_sl.slot = 0u;
     g_sl.flash_kind = SL_FLASH_NONE;
+    g_sl.arm_after_save = 0u;
     sl_zero_digits();
     if (g_sl.view_visible == 0u) {
         g_sl.pending_push = 1u;
@@ -485,6 +487,10 @@ int screen_lock_on_event(void *bf, void *app, void *ev) {
         return 0;
 
     if (is_key_ev) {
+        /* Play/Pause (0x10): pass full key state machine (kDwn/kHld/kUp) so Hold Play/Pause
+         * triggers native sleep (1979 -> 1978 -> 1980) while short tap hits SL_CMD_NOOP. */
+        if (key == 0x10u)
+            return 0;
         if (ev_tag != SL_KDWN_4CC && ev_tag != SL_KUP_4CC)
             return 1;
         if (key == 0x6Fu || key == 0x58u || key == 0x59u)
