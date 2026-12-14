@@ -140,7 +140,9 @@ typedef struct {
     u8        res_sel;        /* +0x343: 0..63 */
     u8        res_top;        /* +0x344: 0..59 */
     u8        swallow_sel_up; /* +0x345: swallow Select release after Hold-Select */
-    u8        pad[10];        /* +0x346..0x34F: 848 B boundary */
+    u8        btn_w_clr;      /* +0x346: cached [clr] box width (>=24) */
+    u8        btn_w_done;     /* +0x347: cached [Done] box width (>=24) */
+    u8        pad[8];         /* +0x348..0x34F: 848 B boundary */
     char      row_utf8[128];  /* +0x350..0x3CF: shared paint / t1_idx[64] scratch */
 } SearchState;
 
@@ -962,8 +964,12 @@ static inline char search_dock_char(u32 slot) {
     return (char)('0' + (slot - 26u));
 }
 
-static inline u32 search_slot_units(u32 slot) {
-    return (slot >= SRCH_SLOT_CLR) ? 3u : 1u;
+static inline u32 search_slot_px_w(u32 slot) {
+    if (slot == 12u || slot == 22u) return 13u; /* 'm', 'w' */
+    if (slot < SRCH_SLOT_CLR) return 11u;
+    if (slot == SRCH_SLOT_CLR)
+        return 1u + (u32)(g_search.btn_w_clr ? g_search.btn_w_clr : 24u);
+    return 1u + (u32)(g_search.btn_w_done ? g_search.btn_w_done : 35u);
 }
 
 static void search_sync_dock_window(void) {
@@ -971,9 +977,9 @@ static void search_sync_dock_window(void) {
     u32 win = (u32)g_search.dock_win;
     if (sel < win) win = sel;
     for (;;) {
-        u32 u = 0u;
-        for (u32 k = win; k <= sel; ++k) u += search_slot_units(k);
-        if (u <= 12u || win >= sel) break;
+        u32 w = 0u;
+        for (u32 k = win; k <= sel; ++k) w += search_slot_px_w(k);
+        if (w <= 132u || win >= sel) break;
         win++;
     }
     g_search.dock_win = (u8)win;
@@ -1178,10 +1184,11 @@ static int search_extract_wheel_delta(void *event, short *out_delta) {
 
 static int search_wheel_step(i32 delta) {
     if (search_is_locked() || delta == 0) return 0;
+    i32 unit = (delta > 0) ? 1 : -1;
     i32 acc = (i32)g_search.wheel_acc;
-    if ((acc > 0 && delta < 0) || (acc < 0 && delta > 0))
+    if ((acc > 0 && unit < 0) || (acc < 0 && unit > 0))
         acc = 0;
-    acc += delta;
+    acc += unit;
 
     i32 steps = 0;
     while (acc >= SRCH_WHEEL_DETENT) {
@@ -1291,8 +1298,10 @@ static void search_fill_box(void *ctx, i32 top, i32 left, i32 bottom, i32 right)
     CALL(FW_A_0009F054, void (*)(void *, const i32 *))(ctx, rect);
 }
 
-static void search_draw_str_or(void *ctx, i32 x, i32 baseline, i32 max_w, u32 align, const char *s) {
-    CALL(FW_A_000C4AA8, void (*)(void *, i32))(ctx, 1);
+static void search_draw_str(void *ctx, i32 x, i32 baseline, i32 max_w, u32 align, const char *s, int inverted) {
+    u32 black = SRCH_COL_BLACK;
+    CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
+    CALL(FW_A_000C4AA8, void (*)(void *, i32))(ctx, inverted ? 3 : 1);
     CALL(FW_A_000978A0, void (*)(void *, i32, i32))(ctx, x, baseline);
     CALL(FW_A_00058C18, void (*)(void *, const char *, i32, u32))(ctx, s, max_w, align);
     CALL(FW_A_000C4AA8, void (*)(void *, i32))(ctx, 0);
@@ -1341,28 +1350,38 @@ static void search_load_hit_label(u32 hit_pos) {
     CALL(FW_A_000D8170, void (*)(u8 *))(db);
 }
 
-static void search_draw_badge(void *view, void *ctx, i32 top, u8 hit_type, int inverted) {
-    static const u32 style_espy9b[4] = {0x252Fu, 9u, 0u, 1u};
+static void search_draw_badge(void *ctx, i32 top, u8 hit_type, int inverted) {
+    static const u8 k_badge_glyphs[3][7] = {
+        {0x0Eu, 0x11u, 0x11u, 0x1Fu, 0x11u, 0x11u, 0x11u}, /* 'A' (18 px) */
+        {0x18u, 0x18u, 0x18u, 0x18u, 0x18u, 0x18u, 0x1Fu}, /* 'L' (17 px) */
+        {0x0Eu, 0x11u, 0x10u, 0x0Eu, 0x01u, 0x11u, 0x0Eu}, /* 'S' (15 px) */
+    };
     u32 black = SRCH_COL_BLACK;
     u32 white = SRCH_COL_WHITE;
     u32 border = inverted ? white : black;
     u32 fill = inverted ? black : white;
-    u8 align = 0u;
-    char lbl[2];
-
-    lbl[0] = (hit_type == SRCH_HIT_ARTIST) ? 'A' : ((hit_type == SRCH_HIT_ALBUM) ? 'L' : 'S');
-    lbl[1] = '\0';
+    u32 gi = (hit_type == SRCH_HIT_ARTIST) ? 0u : ((hit_type == SRCH_HIT_ALBUM) ? 1u : 2u);
 
     CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &border);
-    search_fill_box(ctx, top, 3, top + 12, 14);
+    search_fill_box(ctx, top, 3, top + 11, 14);
     CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &fill);
-    search_fill_box(ctx, top + 1, 4, top + 11, 13);
+    search_fill_box(ctx, top + 1, 4, top + 10, 13);
 
-    CALL(FW_A_000C3DAC, void (*)(void *, const void *, void *, void *))(view, style_espy9b, ctx, &align);
     CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &border);
-    i32 lw = CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, lbl);
-    i32 lx = 3 + ((11 - lw) >> 1);
-    search_draw_str_or(ctx, lx, top + 9, 10, (u32)align, lbl);
+    for (i32 ry = 0; ry < 7; ++ry) {
+        u32 bits = (u32)k_badge_glyphs[gi][ry];
+        i32 rx = 0;
+        while (rx < 5) {
+            if ((bits & (1u << (4 - rx))) == 0u) {
+                rx++;
+                continue;
+            }
+            i32 r0 = rx;
+            while (rx < 5 && (bits & (1u << (4 - rx))) != 0u)
+                rx++;
+            search_fill_box(ctx, top + 2 + ry, 6 + r0, top + 3 + ry, 6 + rx);
+        }
+    }
 }
 
 static void search_paint_dock(void *view, void *ctx) {
@@ -1374,97 +1393,113 @@ static void search_paint_dock(void *view, void *ctx) {
     u32 black  = SRCH_COL_BLACK;
     u8 align = 0u;
 
-    /* 1. Top 3 Preview Rows (local y = 0..47) */
+    /* 1. Top 3 Preview Rows (local y = 1..45, 3 x 15 px) */
     if (g_search.qlen > 0u && g_search.hit_count == 0u) {
         const char *none = search_loc_str(SRCH_STR_NOMATCH, "No Matches");
         CALL(FW_A_000C3DAC, void (*)(void *, const void *, void *, void *))(view, style_espy10b, ctx, &align);
-        CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
         i32 nw = CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, none);
         i32 nx = (138 - nw) >> 1;
         if (nx < 4) nx = 4;
-        search_draw_str_or(ctx, nx, 28, 134 - nx, (u32)align, none);
+        search_draw_str(ctx, nx, 27, 134 - nx, (u32)align, none, 0);
     } else {
         u32 show = (g_search.hit_count < 3u) ? (u32)g_search.hit_count : 3u;
         for (u32 k = 0u; k < show; ++k) {
-            i32 rtop = (i32)(k * 16u);
-            search_draw_badge(view, ctx, rtop + 2, g_search.hits[k].type, 0);
+            i32 rtop = 1 + (i32)(k * 15u);
+            u8 htype = g_search.hits[k].type;
+            search_draw_badge(ctx, rtop + 2, htype, 0);
             search_load_hit_label(k);
             CALL(FW_A_000C3DAC, void (*)(void *, const void *, void *, void *))(view, style_espy10, ctx, &align);
-            CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
-            search_draw_str_or(ctx, 17, rtop + 12, 117, (u32)align, g_search.row_utf8);
+            i32 max_w = (htype != SRCH_HIT_SONG) ? 109 : 117;
+            search_draw_str(ctx, 17, rtop + 11, max_w, (u32)align, g_search.row_utf8, 0);
+            if (htype != SRCH_HIT_SONG) {
+                CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
+                for (i32 d = 0; d < 5; ++d) {
+                    search_fill_box(ctx, rtop + 3 + d, 129 + d, rtop + 4 + d, 130 + d);
+                    if (d < 4)
+                        search_fill_box(ctx, rtop + 11 - d, 129 + d, rtop + 12 - d, 130 + d);
+                }
+            }
         }
     }
 
-    /* 2. Framed White Query Input Box (local y = 48..66, 134x19) */
+    /* 2. 2px White Gap (y = 46..47) + Framed White Query Input Box (local y = 48..65, 132x18 at x = 3..134) */
     CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
-    search_fill_box(ctx, 48, 2, 67, 136);
+    search_fill_box(ctx, 48, 3, 66, 135);
     CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &white);
-    search_fill_box(ctx, 49, 3, 66, 135);
+    search_fill_box(ctx, 49, 4, 65, 134);
 
     CALL(FW_A_000C3DAC, void (*)(void *, const void *, void *, void *))(view, style_espy10b, ctx, &align);
-    CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
     const char *qp = g_search.query;
-    while (*qp != '\0' && CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, qp) > 114)
+    while (*qp != '\0' && CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, qp) > 122)
         qp++;
     i32 qw = 0;
     if (*qp != '\0') {
         qw = CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, qp);
-        search_draw_str_or(ctx, 6, 61, 118, (u32)align, qp);
+        search_draw_str(ctx, 7, 60, 124, (u32)align, qp, 0);
     }
-    i32 cx = 6 + qw + 1;
-    if (cx > 130) cx = 130;
-    search_fill_box(ctx, 51, cx, 62, cx + 2);
+    i32 cx = (qw > 0) ? (7 + qw + 1) : 7;
+    if (cx > 132) cx = 132;
+    CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
+    search_fill_box(ctx, 51, cx, 63, cx + 1);
 
-    /* 3. Light-Grey Sprout Ribbon (local y = 67..90, 12 units = 132 px) */
+    /* 3. 2px White Gap (y = 66..67) + Outlined Sprout Ribbon (local y = 68..88, 132x21 at x = 3..134) */
+    const char *clr_lbl = search_loc_str(SRCH_STR_CLR, "clr");
+    const char *done_lbl = search_loc_str(SRCH_STR_DONE, "Done");
+    i32 cw = CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, clr_lbl) + 6;
+    i32 dw = CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, done_lbl) + 6;
+    if (cw < 24) cw = 24;
+    if (cw > 60) cw = 60;
+    if (dw < 24) dw = 24;
+    if (dw > 60) dw = 60;
+    g_search.btn_w_clr = (u8)cw;
+    g_search.btn_w_done = (u8)dw;
+    search_sync_dock_window();
+
     CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &dkgrey);
-    search_fill_box(ctx, 67, 0, 68, 138);
-    CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &ltgrey);
-    search_fill_box(ctx, 68, 0, 91, 138);
+    search_fill_box(ctx, 68, 3, 69, 135);
+    search_fill_box(ctx, 88, 3, 89, 135);
 
-    CALL(FW_A_000C3DAC, void (*)(void *, const void *, void *, void *))(view, style_espy10b, ctx, &align);
-    u32 used_u = 0u;
-    i32 px = 2;
+    i32 px = 3;
     char ch_buf[2];
     ch_buf[1] = '\0';
 
     for (u32 s = (u32)g_search.dock_win; s <= SRCH_SLOT_MAX; ++s) {
-        u32 units = search_slot_units(s);
-        if (used_u + units > 12u) break;
-
-        i32 bw = (s == SRCH_SLOT_CLR) ? 32 : ((s == SRCH_SLOT_DONE) ? 35 : 11);
-        i32 adv = (s == SRCH_SLOT_CLR) ? 34 : bw;
-        const char *lbl;
-        if (s == SRCH_SLOT_CLR) {
-            lbl = search_loc_str(SRCH_STR_CLR, "clr");
-        } else if (s == SRCH_SLOT_DONE) {
-            lbl = search_loc_str(SRCH_STR_DONE, "Done");
-        } else {
-            ch_buf[0] = search_dock_char(s);
-            lbl = ch_buf;
-        }
-
+        i32 sw = (i32)search_slot_px_w(s);
+        if (px + sw > 135) break;
         int active = (s == (u32)g_search.dock_sel) ? 1 : 0;
-        if (active) {
-            CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
-            search_fill_box(ctx, 71, px, 88, px + bw);
-            CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &white);
-        } else {
-            if (s >= SRCH_SLOT_CLR) {
-                CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &dkgrey);
-                search_fill_box(ctx, 71, px, 88, px + bw);
+
+        if (s < SRCH_SLOT_CLR) {
+            ch_buf[0] = search_dock_char(s);
+            if (active) {
+                CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
+                search_fill_box(ctx, 69, px, 88, px + sw);
+            } else {
                 CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &ltgrey);
-                search_fill_box(ctx, 72, px + 1, 87, px + bw - 1);
+                search_fill_box(ctx, 70, px, 87, px + sw);
             }
-            CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
+            i32 lw = CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, ch_buf);
+            i32 tx = px + ((sw - lw) >> 1);
+            search_draw_str(ctx, tx, 82, 24, (u32)align, ch_buf, active);
+        } else {
+            i32 bx = px + 1;
+            i32 bw = sw - 1;
+            const char *lbl = (s == SRCH_SLOT_CLR) ? clr_lbl : done_lbl;
+            if (active) {
+                CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &black);
+                search_fill_box(ctx, 70, bx, 87, bx + bw);
+            } else {
+                CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &dkgrey);
+                search_fill_box(ctx, 70, bx, 71, bx + bw);
+                search_fill_box(ctx, 86, bx, 87, bx + bw);
+                search_fill_box(ctx, 71, bx, 86, bx + 1);
+                search_fill_box(ctx, 71, bx + bw - 1, 86, bx + bw);
+            }
+            i32 lw = CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, lbl);
+            i32 tx = bx + ((bw - lw) >> 1);
+            search_draw_str(ctx, tx, 82, bw, (u32)align, lbl, active);
         }
 
-        i32 lw = CALL(FW_A_000962A0, i32 (*)(void *, const char *))(ctx, lbl);
-        i32 tx = px + ((bw - lw) >> 1);
-        if (tx < px + 1) tx = px + 1;
-        search_draw_str_or(ctx, tx, 83, bw - 2, (u32)align, lbl);
-
-        px += adv;
-        used_u += units;
+        px += sw;
     }
 }
 
@@ -1489,16 +1524,16 @@ static void search_paint_results(void *view, void *ctx) {
         }
 
         u8 htype = g_search.hits[r].type;
-        search_draw_badge(view, ctx, rtop + 3, htype, active);
+        search_draw_badge(ctx, rtop + 3, htype, active);
         search_load_hit_label(r);
 
-        u32 ink = active ? white : black;
         CALL(FW_A_000C3DAC, void (*)(void *, const void *, void *, void *))(view, style_espy10b, ctx, &align);
-        CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &ink);
         i32 max_w = (htype != SRCH_HIT_SONG) ? (bar_r - 27) : (bar_r - 21);
-        search_draw_str_or(ctx, 17, rtop + 13, max_w, (u32)align, g_search.row_utf8);
+        search_draw_str(ctx, 17, rtop + 13, max_w, (u32)align, g_search.row_utf8, active);
 
         if (htype != SRCH_HIT_SONG) {
+            u32 chev_col = active ? white : black;
+            CALL(FW_A_000C3DA4, void (*)(void *, const void *))(ctx, &chev_col);
             i32 cx = bar_r - 7;
             for (i32 d = 0; d < 5; ++d) {
                 search_fill_box(ctx, rtop + 5 + d, cx + d, rtop + 6 + d, cx + d + 2);

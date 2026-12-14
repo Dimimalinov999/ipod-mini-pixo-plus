@@ -4586,13 +4586,19 @@ def audit_resources(
                 lyr_ok = False
                 details.append(f"FAIL: lyrics MAIN Str 0x6169 width {w_ly} > 114 or miss={miss_ly}")
 
-        for tid in (1868, 1893, 1894, 1900):
+        for tid in (1708, 1868, 1893, 1894, 1900):
             if tid not in funcs or funcs[tid] == stock_funcs.get(tid):
                 lyr_ok = False
                 details.append(f"FAIL: lyrics TCmd atom {tid} unmodified or missing")
+        if 1708 in funcs and _tcmd_method(0x7F, _tcmd_sym(lyr_screen), owner=0x8A9, keep=True) not in funcs[1708][3]:
+            lyr_ok = False
+            details.append(f"FAIL: TCmd atom 1708 missing sym({lyr_screen}) 10s-idle suppression guard")
         if 1868 in funcs and _tcmd_sym(lyr_screen) not in funcs[1868][3]:
             lyr_ok = False
             details.append(f"FAIL: TCmd atom 1868 missing sym({lyr_screen})")
+        if lyr_screen in funcs and _tcmd_call(1842) not in funcs[lyr_screen][3]:
+            lyr_ok = False
+            details.append(f"FAIL: TCmd atom lyr_screen ({lyr_screen}) missing 1842() idle cancel")
         if 1893 in funcs and _tcmd_sym(lyr_rating_timeout) not in funcs[1893][3]:
             lyr_ok = False
             details.append(f"FAIL: TCmd atom 1893 missing sym({lyr_rating_timeout})")
@@ -4638,7 +4644,8 @@ def audit_resources(
             for k in lyr_keys
             if k in linfo["entries"]
         ]
-        bad_lyr_atoms = [tid for tid in (1868, 1893, 1894, 1900) if funcs.get(tid) != stock_funcs.get(tid)]
+        chk_lyr_atoms = (1868, 1893, 1894, 1900) + ((1708,) if "search" not in features else ())
+        bad_lyr_atoms = [tid for tid in chk_lyr_atoms if funcs.get(tid) != stock_funcs.get(tid)]
         if stray_lyr or leaked_lyr or bad_lyr_atoms:
             ok = False
             details.append(f"FAIL: lyrics disabled but resources/atoms leaked: stray={stray_lyr}, res={leaked_lyr}, atoms={bad_lyr_atoms}")
@@ -4736,6 +4743,15 @@ def audit_resources(
                     srch_ok = False
                     details.append(f"FAIL: search MAIN Str 0x{sid:04X} ({txt_s!r}) width {w_s} > {max_px} or miss={miss_s}")
 
+        if 1708 not in funcs or _tcmd_method(0x7F, _tcmd_sym(_srch_screen), owner=0x8A9, keep=True) not in funcs[1708][3]:
+            srch_ok = False
+            details.append(f"FAIL: TCmd atom 1708 missing sym({_srch_screen}) search 10s-idle guard")
+        if _srch_screen not in funcs or _tcmd_call(1842) not in funcs[_srch_screen][3]:
+            srch_ok = False
+            details.append(f"FAIL: srch_screen ({_srch_screen}) missing 1842() idle cancel")
+        if _srch_leave not in funcs or _tcmd_call(1843) not in funcs[_srch_leave][3]:
+            srch_ok = False
+            details.append(f"FAIL: srch_leave ({_srch_leave}) missing conditional 1843() restore")
         if 1731 not in funcs or _tcmd_call(1730, _tcmd_int(0x6124)) not in funcs[1731][3]:
             srch_ok = False
             details.append("FAIL: TCmd atom 1731 missing Search 1730(0x6124) visibility call")
@@ -4786,6 +4802,7 @@ def audit_resources(
             or any(word(r, 32) == 0x6124 for r in srch_m2512_rows)
             or any(word(r, 24) == 0x612B for r in srch_m278f_rows)
             or _tcmd_call(1730, _tcmd_int(0x6124)) in funcs.get(1731, (0, 0, 0, b""))[3]
+            or ("lyrics" not in features and funcs.get(1708) != stock_funcs.get(1708))
         )
         if leaked_srch or bad_srch_menu:
             ok = False
@@ -31050,7 +31067,7 @@ def verify_lyrics_rom_strict(
     except (AssertionError, RuntimeError) as exc:
         ok = False; details.append(f"FAIL: LY-ROM-11 ({target_name}): {exc}")
 
-    # 12. LY-ROM-12: Wheel isolation, clicker parity & all 5 exits restoring Atom 1865
+    # 12. LY-ROM-12: 3-event wheel detent (LYR_WHEEL_DIV=3), velocity clamp, sign reversal, preview refresh & all 5 exits
     try:
         st["cmds"].clear(); st["next_cmds"].clear(); st["clicks"] = 0; st["now_us"] = 0xFFFFFF00
         _zero_lyr(emu); emu.write32(env["audio"] + 0x2A8, item_a); st["offset_ms"] = 105_000
@@ -31058,22 +31075,60 @@ def verify_lyrics_rom_strict(
         _call(emu, syms["lyrics_dispatch"], ly_cmd_screen, 0)
         assert emu.read16(g_lyr + 0x30) == 2
         wev = emu.alloc(0x20); emu.write8(wev, 0); emu.write32(wev + 4, 0x5765656C)
+        # Events 1 & 2 (clamped to -1 each) keep preview inactive and emit 0 clicks; event 3 triggers -1 cue step
+        st["wheel_d"] = -10
+        assert _call(emu, syms["lyrics_ui_event"], env["owner"], wev) == 1
+        assert emu.read8(g_lyr + 0x40) == 0 and emu.read8(g_lyr + 0x4E) == 0xFF and st["clicks"] == 0
+        st["wheel_d"] = -1
+        assert _call(emu, syms["lyrics_ui_event"], env["owner"], wev) == 1
+        assert emu.read8(g_lyr + 0x40) == 0 and st["clicks"] == 0
         st["wheel_d"] = -1
         assert _call(emu, syms["lyrics_ui_event"], env["owner"], wev) == 1
         assert emu.read8(g_lyr + 0x40) == 1 and emu.read16(g_lyr + 0x32) == 1 and st["clicks"] == 1
+        assert emu.read32(g_lyr + 0x2C) == 0xFFFFFF00
+
+        # Sub-detent sign-reversal touch while preview_active==1 resets accumulator AND refreshes preview_start_us
+        st["now_us"] = 0x000F4140
+        st["wheel_d"] = 5
+        assert _call(emu, syms["lyrics_ui_event"], env["owner"], wev) == 1
+        assert emu.read16(g_lyr + 0x32) == 1 and st["clicks"] == 1 and emu.read8(g_lyr + 0x4E) == 1
+        assert emu.read32(g_lyr + 0x2C) == 0x000F4140
+
+        # 3 events in -1 direction reset +1 -> -1, -2, then step cue 1 -> 0 with click #2
+        st["now_us"] = 0xFFFFFF00
+        for exp_k in range(2):
+            st["wheel_d"] = -1
+            _call(emu, syms["lyrics_ui_event"], env["owner"], wev)
+            assert emu.read16(g_lyr + 0x32) == 1 and st["clicks"] == 1, f"sub-detent {exp_k}"
         st["wheel_d"] = -1
         _call(emu, syms["lyrics_ui_event"], env["owner"], wev)
         assert emu.read16(g_lyr + 0x32) == 0 and st["clicks"] == 2
-        st["wheel_d"] = -1
-        _call(emu, syms["lyrics_ui_event"], env["owner"], wev)
-        assert emu.read16(g_lyr + 0x32) == 0 and st["clicks"] == 2
+
+        # 3 more -1 events at stop (cue 0) emit 0 clicks
+        for _ in range(3):
+            st["wheel_d"] = -1
+            _call(emu, syms["lyrics_ui_event"], env["owner"], wev)
+            assert emu.read16(g_lyr + 0x32) == 0 and st["clicks"] == 2
         assert not any(c[0] == (1865 * 4 + 2) for c in st["cmds"]), "Volume atom leaked during Lyrics wheel!"
+
+        # Wrap-safe 2.5s hold expiry (0xFFFFFF00 -> 0x00300000)
         st["now_us"] = 0x00300000
         _call(emu, syms["lyrics_ui_event"], env["owner"], tev)
         assert emu.read8(g_lyr + 0x40) == 0, "2.5s USEC_TIMER wrap-safe preview did not snap back!"
+
+        # Unsynced LYR_WHEEL_DIV=3 detent check
+        emu.write8(g_lyr + 0x3C, 1); emu.write8(g_lyr + 0x41, 1)
+        emu.write16(g_lyr + 0x36, 12); emu.write16(g_lyr + 0x38, 0); emu.write8(g_lyr + 0x4E, 0)
+        st["wheel_d"] = 1
+        _call(emu, syms["lyrics_ui_event"], env["owner"], wev)
+        _call(emu, syms["lyrics_ui_event"], env["owner"], wev)
+        assert emu.read16(g_lyr + 0x38) == 0 and st["clicks"] == 2
+        _call(emu, syms["lyrics_ui_event"], env["owner"], wev)
+        assert emu.read16(g_lyr + 0x38) == 1 and st["clicks"] == 3
+
         scr_code = t_funcs[ly_screen][3]
         lv_code = t_funcs[ly_leave][3]
-        assert _tcmd_sym(ly_leave) in scr_code and _tcmd_sym(1972) in scr_code and _tcmd_sym(ly_exit_np) in scr_code and _tcmd_sym(ly_exit_menu) in scr_code
+        assert _tcmd_call(1842) in scr_code and _tcmd_sym(ly_leave) in scr_code and _tcmd_sym(1972) in scr_code and _tcmd_sym(ly_exit_np) in scr_code and _tcmd_sym(ly_exit_menu) in scr_code
         assert _tcmd_sym(1972) in lv_code and _tcmd_method(0x6D, _tcmd_int(9), owner=0x8A9) in lv_code
         assert _tcmd_call(1720, _tcmd_sym(1712)) in t_funcs[ly_exit_np][3] and _tcmd_call(1882, b"\x42") in t_funcs[ly_exit_np][3]
         assert _tcmd_call(1720, _tcmd_sym(1712)) in t_funcs[ly_hold_select][3] and _tcmd_call(1882, b"\x42") in t_funcs[ly_hold_select][3]
@@ -31081,7 +31136,7 @@ def verify_lyrics_rom_strict(
         assert _tcmd_sym(1865) in t_funcs[1882][3]
         st["cmds"].clear(); st["t_stop"] = 0
         _call(emu, syms["lyrics_dispatch"], ly_cmd_leave, 0)
-        assert emu.read8(g_lyr + 0x3D) == 0 and st["t_stop"] >= 1
+        assert emu.read8(g_lyr + 0x3D) == 0 and emu.read8(g_lyr + 0x4E) == 0 and st["t_stop"] >= 1
         _call(emu, syms["lyrics_dispatch"], ly_cmd_screen, 0)
         st["files"]["/untagged.m4a"] = {"bytes": lrc_untagged, "size": len(lrc_untagged), "traps": ()}
         emu.write32(env["audio"] + 0x2A8, item_u)
@@ -31091,7 +31146,7 @@ def verify_lyrics_rom_strict(
         st["cmds"].clear()
         _call(emu, syms["lyrics_ui_event"], env["owner"], tev)
         assert emu.read8(g_lyr + 0x3D) == 0 and (ly_cmd_exit_np, 0) in st["cmds"]
-        details.append(f"PASS: LY-ROM-12 ({target_name}) clicker bounds (2 interior / 0 at stop), 2.5s wrap-safe hold & all 5 exits verified.")
+        details.append(f"PASS: LY-ROM-12 ({target_name}) 3-event wheel detent, velocity clamp, sub-detent preview refresh, 2.5s wrap-safe hold & 5 exits verified.")
     except (AssertionError, RuntimeError) as exc:
         ok = False; details.append(f"FAIL: LY-ROM-12 ({target_name}): {exc}")
 
@@ -31163,6 +31218,8 @@ def verify_lyrics_rom_strict(
             _call(emu, syms["lyrics_dispatch"], ly_cmd_wheel, wev)
             assert st["clicks"] == 0 and emu.read8(g_lyr + 0x40) == 0
             emu.write32(syms["g_screen_locked"], 0)
+            assert _call(emu, syms["lyrics_ui_event"], env["owner"], wev) == 1 and st["clicks"] == 0
+            assert _call(emu, syms["lyrics_ui_event"], env["owner"], wev) == 1 and st["clicks"] == 0
             assert _call(emu, syms["lyrics_ui_event"], env["owner"], wev) == 1 and emu.read8(g_lyr + 0x40) == 1 and st["clicks"] == 1
             details.append(f"PASS: LY-ROM-14 ({target_name}) g_screen_locked confinement & post-unlock recovery verified.")
         else:
@@ -31186,10 +31243,18 @@ def verify_lyrics_rom_strict(
         atom_to_fn: dict[int, int] = {}
         fn_to_atom: dict[int, int] = {}
         tmp_js = em_vm.alloc(8)
-        for aid in (
-            1712, 1865, 1867, 1882, 1892, 1894, 1900,
+        ly_vm_atoms = [
+            1708, 1709, 1712, 1718, 1720, 1737, 1738, 1739, 1740, 1741, 1742, 1744,
+            1751, 1775, 1779, 1802, 1841, 1842, 1843, 1844, 1845, 1846,
+            1862, 1863, 1864, 1865, 1867, 1868, 1871, 1872, 1877, 1881, 1882,
+            1892, 1893, 1894, 1895, 1899, 1900, 1901, 1927, 1928, 1930, 1932,
             *range(ly_open, ly_open + 13),
-        ):
+        ]
+        if manifest is not None and "np_actions" in feat_set:
+            np_mut_ly = next((m for m in manifest["applied"]["resources"]["mutations"] if m["feature"] == "np_actions"), None)
+            if np_mut_ly:
+                ly_vm_atoms.extend(int(a) for a in np_mut_ly["tcmd_atoms"])
+        for aid in ly_vm_atoms:
             em_vm.write32(tmp_js, 0x80000001)
             assert _call(em_vm, A["script_get_prop"], vm_root, aid * 4 + 2, tmp_js) == 1
             fn_obj = em_vm.read32(tmp_js)
@@ -31199,7 +31264,7 @@ def verify_lyrics_rom_strict(
 
         vm_st: dict[str, object] = {
             "stack": [], "keys": {}, "leave_cb": {}, "suspend_cb": {},
-            "timers": {}, "view": 0, "rating_commits": 0, "audiobook": False,
+            "timers": {}, "view": 0, "rating_commits": 0, "audiobook": False, "playing": False,
         }
         vm_stub_pc = 0x17E10000
 
@@ -31269,6 +31334,11 @@ def verify_lyrics_rom_strict(
             return 0
 
         def _app_push(e: ARMv4TEmu, args: list[int]) -> bool:
+            if vm_st["stack"]:
+                top = vm_st["stack"][-1]
+                su = vm_st["suspend_cb"].get(top, 0)
+                if su:
+                    _exec_real_cmd(e, su)
             aid = _fn_aid(e, args[0]) if args else 0
             vm_st["stack"].append(aid)
             if aid:
@@ -31279,9 +31349,14 @@ def verify_lyrics_rom_strict(
             del args
             if vm_st["stack"]:
                 popped_aid = vm_st["stack"].pop()
+                vm_st["suspend_cb"].pop(popped_aid, None)
                 laid = vm_st["leave_cb"].pop(popped_aid, 0)
                 if laid:
                     _exec_real_cmd(e, laid)
+            if vm_st["stack"]:
+                resumed_aid = vm_st["stack"][-1]
+                if resumed_aid:
+                    _exec_real_cmd(e, resumed_aid)
             return True
 
         def _app_istop(e: ARMv4TEmu, args: list[int]) -> bool:
@@ -31346,14 +31421,17 @@ def verify_lyrics_rom_strict(
             (0x64, _js_native(lambda e, a: False), 1),
             (0x68, _js_native(_app_bind_key), 3),
             (0x69, _js_native(_app_unbind_key), 2),
+            (0x6A, _js_native(lambda e, a: True), 2),
             (0x6B, _js_native(lambda e, a: True), 2),
             (0x6D, _js_native(lambda e, a: (vm_st["keys"].clear(), True)[-1]), 1),
             (0x74, _js_native(_app_push), 1),
+            (0x75, _js_native(_app_push), 2),
             (0x76, app_top_stub, 0),
             (0x77, _js_native(_app_set_leave), 1),
-            (0x78, _js_native(lambda e, a: True), 1),
+            (0x78, _js_native(lambda e, a: (vm_st["suspend_cb"].__setitem__(vm_st["stack"][-1], _fn_aid(e, a[0])) if (vm_st["stack"] and a) else None, True)[-1]), 1),
             (0x79, _js_native(_app_pop), 0),
             (0x7C, _js_native(lambda e, a: False), 0),
+            (0x7E, _js_native(lambda e, a: bool(a and _fn_aid(e, a[0]) in vm_st["stack"])), 1),
             (0x7F, _js_native(_app_istop), 1),
         ])
         _bind_singleton(0x8AA, [
@@ -31364,16 +31442,27 @@ def verify_lyrics_rom_strict(
             (0x8F, _js_native(_view_set), 1),
             (0x97, _js_native(_view_set), 4),
             (0x98, _js_native(_view_set), 4),
+            (0x9A, _js_native(lambda e, a: True), 0),
+            (0xA8, _js_native(lambda e, a: False), 0),
         ])
         _bind_singleton(0x8B8, [
+            (0xD8, _js_native(lambda e, a: True), 1),
             (0xD9, _js_native(lambda e, a: True), 0),
             (0xDA, _js_native(lambda e, a: True), 0),
             (0xDC, _js_native(lambda e, a: True), 0),
         ])
         _bind_singleton(0x8B9, [
+            (0xEC, _js_native(lambda e, a: True), 2),
+            (0xFC, _js_native(lambda e, a: True), 0),
+            (0xFE, _js_native(lambda e, a: True), 0),
+            (0x102, _js_native(lambda e, a: True), 0),
+            (0x104, _js_native(lambda e, a: True), 0),
+            (0x105, _js_native(lambda e, a: True), 0),
             (0x109, _js_native(lambda e, a: True), 0),
-            (0x10A, _js_native(lambda e, a: False), 0),
+            (0x10A, _js_native(lambda e, a: bool(vm_st["playing"])), 0),
+            (0x10B, _js_native(lambda e, a: False), 0),
             (0x10D, _js_native(lambda e, a: False), 0),
+            (0x111, _js_native(lambda e, a: True), 0),
             (0x112, _js_native(lambda e, a: True), 0),
             (0x113, _js_native(lambda e, a: False), 0),
             (0x116, _js_native(lambda e, a: (vm_st.__setitem__("rating_commits", int(vm_st["rating_commits"]) + 1), False)[-1]), 0),
@@ -31591,8 +31680,58 @@ def verify_lyrics_rom_strict(
         assert int(vm_st["rating_commits"]) == 1 and em_vm.read8(g_lyr + 0x3D) == 0 and vm_st["view"] == 0x2634
         assert _fn_aid(em_vm, em_vm.read32(g_arr + (0x8B1 - g_first) * 4)) == 1865
 
+        # (d) Phase 35C: 10-cycle NP->Stars->Lyrics->Select->NP stack invariance + 1-press MENU to Browse (1927),
+        #     duplicate push guard, 1-press MENU directly from Lyrics to Browse, 15s idle suppression & C untagged exit
+        _zero_lyr(em_vm)
+        vm_st["playing"] = True
+        vm_st["stack"] = [1927]
+        vm_st["keys"].clear(); vm_st["leave_cb"].clear(); vm_st["suspend_cb"].clear(); vm_st["timers"].clear()
+        em_vm.write8(env_vm["prefs"] + 0xB22, 0x00)
+        em_vm.write32(env_vm["audio"] + 0x2768, 0)
+        em_vm.write32(env_vm["audio"] + 0x2A8, item_hfs)
+        em_vm.write32(env_vm["audio"] + 0x29D0, trch_hfs)
+        assert _send_cmd_4k(1864) == 1
+        assert vm_st["stack"] == [1927, 1867], f"After 1864: {vm_st['stack']}"
+
+        for cyc in range(10):
+            assert _send_cmd_4k(1894) == 1
+            assert _send_cmd_4k(ly_from_rating) == 1
+            assert vm_st["stack"] == [1927, 1867, ly_screen], f"Cycle {cyc} enter stack: {vm_st['stack']}"
+            assert vm_st["view"] == 0x616A and 1846 not in vm_st["timers"], f"Idle timer armed on Lyrics: {vm_st['timers']}"
+            assert _send_cmd_4k(ly_exit_np) == 1
+            assert vm_st["stack"] == [1927, 1867], f"Cycle {cyc} exit stack: {vm_st['stack']}"
+            assert vm_st["view"] == 0x2634 and 1846 not in vm_st["timers"]
+
+        # One single MENU press from Now Playing returns to Browse (1927, View 0x260E) & arms 10s idle return
+        assert vm_st["keys"].get((3, 0x6E)) == 1712
+        assert _send_cmd_4k(vm_st["keys"][(3, 0x6E)]) == 1
+        assert vm_st["stack"] == [1927] and vm_st["view"] == 0x260E, f"MENU from NP failed: {vm_st['stack']} view=0x{vm_st['view']:X}"
+        assert vm_st["timers"].get(1846) == 10000
+
+        # Duplicate push guard + 1-press MENU directly from Lyrics -> Browse (1927) + 15s idle suppression
+        assert _send_cmd_4k(1864) == 1 and _send_cmd_4k(1894) == 1 and _send_cmd_4k(ly_from_rating) == 1
+        assert _send_cmd_4k(ly_push_instant) == 1
+        assert vm_st["stack"] == [1927, 1867, ly_screen], f"Duplicate 0x616A HistNode leaked: {vm_st['stack']}"
+        _advance_timers(15000)
+        assert _send_cmd_4k(1846) == 1
+        assert vm_st["stack"] == [1927, 1867, ly_screen] and vm_st["view"] == 0x616A, f"15s idle snapped back from Lyrics: {vm_st['stack']}"
+        assert vm_st["keys"].get((3, 0x6E)) == ly_exit_menu
+        assert _send_cmd_4k(vm_st["keys"][(3, 0x6E)]) == 1
+        assert vm_st["stack"] == [1927] and vm_st["view"] == 0x260E, f"MENU from Lyrics took >1 press: {vm_st['stack']}"
+        assert vm_st["timers"].get(1846) == 10000
+
+        # C untagged track-change auto-exit (0x08C664(LYR_CMD_EXIT_NP, 0)) + idempotency guard
+        assert _send_cmd_4k(1864) == 1 and _send_cmd_4k(1894) == 1 and _send_cmd_4k(ly_from_rating) == 1
+        assert vm_st["stack"] == [1927, 1867, ly_screen]
+        em_vm.write32(env_vm["audio"] + 0x29D0, 0)
+        em_vm.write32(env_vm["audio"] + 0x2A8, item_none15)
+        _call(em_vm, syms["lyrics_on_progress_tick"], env_vm["ui"], max_steps=3_000_000)
+        assert vm_st["stack"] == [1927, 1867] and vm_st["view"] == 0x2634, f"C auto-exit failed: {vm_st['stack']} view=0x{vm_st['view']:X}"
+        assert _send_cmd_4k(ly_exit_np) == 1
+        assert vm_st["stack"] == [1927, 1867], f"Double LYR_CMD_EXIT_NP popped NP!: {vm_st['stack']}"
+
         assert 0 < max_lyr_c_excursion < 2560, f"Unexpected lyrics_c_peak={max_lyr_c_excursion}B"
-        details.append(f"PASS: LY-ROM-15 ({target_name}) un-stubbed 0x8C6::0x13F & 0x093A78/0x0A6D2C, 4096B stack lyrics_c_peak={max_lyr_c_excursion}B<2560B (js_2lvl_peak={max_excursion}B<3072B), Manual 30MB HFS+ (+6000ms non-revert) & Shuffle unhydrated verified.")
+        details.append(f"PASS: LY-ROM-15 ({target_name}) un-stubbed 0x8C6::0x13F & 0x093A78/0x0A6D2C, 4096B stack lyrics_c_peak={max_lyr_c_excursion}B<2560B (js_2lvl_peak={max_excursion}B<3072B), 10-cycle HistNode invariance + 1-press MENU + 15s idle suppression & C untagged exit verified.")
     except (AssertionError, RuntimeError) as exc:
         ok = False; details.append(f"FAIL: LY-ROM-15 ({target_name}): {exc}")
 
@@ -32449,7 +32588,7 @@ def verify_search_rom_strict(
     except (AssertionError, RuntimeError) as exc:
         ok = False; details.append(f"FAIL: SR-ROM-6 ({target_name}): {exc}")
 
-    # 7. SR-ROM-7: Strict 2bpp 138x91 GrafPort rendering (Dock hits + No Matches + Results + 2px udiv scrollbar + y=0..18 hairline)
+    # 7. SR-ROM-7: Strict 2bpp 138x91 Sprout UI overhaul (white-on-black, 'm'/'w', centered badges, ribbon outline & transparent clr/Done)
     try:
         emu7, st7, env7 = _boot_srch_emu(strict=True)
         fb_ptr, stride = int(env7["fb_ptr"]), int(env7["stride"])
@@ -32466,51 +32605,178 @@ def verify_search_rom_strict(
         for k, v in enumerate((19, 0, 110, 138)):
             emu7.write32(view_srch + 0x58 + 4 * k, v)
         paint_target = (A["bmp_vt"] + emu7._s32(word(enhanced_osos, A["bmp_paint_slot"]))) & 0xFFFFFFFF
+        hdr_sentinel = bytes((0xAA if y < 18 else 0x55) for y in range(19) for _ in range(stride))
+
+        def _render_srch_fb():
+            emu7.write_bytes(fb_ptr, b"\x00" * (stride * 110))
+            emu7.write_bytes(fb_ptr, hdr_sentinel)
+            _call(emu7, paint_target, view_srch, max_steps=1_800_000)
+            assert bytes(emu7.read8(fb_ptr + i) for i in range(19 * stride)) == hdr_sentinel, "Clobbered y=0..18 header/hairline!"
+            return _fb_2bpp_pixels(emu7, fb_ptr)
+
+        def _assert_badge_centered(px_g: list[list[int]], badge_local_top: int, inverted: bool, label: str) -> None:
+            exp_border = 0 if inverted else 3
+            exp_fill = 3 if inverted else 0
+            sy0 = 19 + badge_local_top
+            for x in range(3, 14):
+                assert px_g[sy0][x] == exp_border and px_g[sy0 + 10][x] == exp_border, f"{label} h-border"
+            for y in range(sy0, sy0 + 11):
+                assert px_g[y][3] == exp_border and px_g[y][13] == exp_border, f"{label} v-border"
+            ink_pts = []
+            for dy in range(9):
+                for dx in range(9):
+                    v = px_g[sy0 + 1 + dy][4 + dx]
+                    assert v in (exp_fill, exp_border), f"{label} unexpected shade {v}"
+                    if v == exp_border:
+                        ink_pts.append((dx, dy))
+            assert len(ink_pts) >= 10, f"{label} too few badge ink pixels: {len(ink_pts)}"
+            xs = [p[0] for p in ink_pts]
+            ys = [p[1] for p in ink_pts]
+            assert (min(xs), 8 - max(xs), min(ys), 8 - max(ys)) == (2, 2, 1, 1), (
+                f"{label} badge asymmetric padding: L={min(xs)} R={8 - max(xs)} T={min(ys)} B={8 - max(ys)}"
+            )
 
         _populate_db(emu7, st7, env7, ["Sting", "Steely Dan"], ["Sabbath", "Superunknown"], [(f"Song {k}", 0) for k in range(8)])
         _call(emu7, syms["search_vm_action"], SRCH_ACT_FRESH)
         emu7.write8(g_search + 0x340, 18)  # 's'
         _call(emu7, syms["search_vm_action"], SRCH_ACT_SELECT)
-        emu7.write8(g_search + 0x340, 37)  # [Done] highlighted in light-grey dock
-        emu7.write8(g_search + 0x341, 28)
 
-        hdr_sentinel = bytes((0xAA if y < 18 else 0x55) for y in range(19) for _ in range(stride))
-        emu7.write_bytes(fb_ptr, b"\x00" * (stride * 110))
-        emu7.write_bytes(fb_ptr, hdr_sentinel)
-        _call(emu7, paint_target, view_srch, max_steps=1_500_000)
-        assert bytes(emu7.read8(fb_ptr + i) for i in range(19 * stride)) == hdr_sentinel, "Dock clobbered y=0..18 header/hairline!"
-        px_d = _fb_2bpp_pixels(emu7, fb_ptr)
-        assert any(px_d[y][x] == 3 for y in range(21, 65) for x in range(3, 13)), "Preview badges missing"
-        assert sum(1 for x in range(2, 136) if px_d[19 + 48][x] == 3) >= 130, "Query box top frame missing"
-        assert sum(1 for x in range(138) if px_d[19 + 67][x] == 2) >= 134, "Dock dk-grey divider missing"
-        assert sum(1 for y in range(19 + 68, 110) for x in range(138) if px_d[y][x] == 1) > 400, "Dock lt-grey tray missing"
+        # (7a) Exact Sprout MODE_DOCK geometry, margins, borders, 1px caret, preview chevrons & unselected badge centering
+        emu7.write8(g_search + 0x340, 11)  # 'l' active
+        emu7.write8(g_search + 0x341, 0)
+        px_d = _render_srch_fb()
+        for gy in (46, 47, 66, 67, 89, 90):
+            assert all(px_d[19 + gy][x] == 0 for x in range(138)), f"Local gap y={gy} not pure white!"
+        assert all(px_d[19 + 48][x] == 3 and px_d[19 + 65][x] == 3 for x in range(3, 135)), "Query box x=3..134 frame broken!"
+        assert all(px_d[19 + 48][x] == 0 and px_d[19 + 65][x] == 0 for x in (0, 1, 2, 135, 136, 137)), "Query box misaligned!"
+        caret_cols = [x for x in range(6, 134) if sum(1 for y in range(19 + 51, 19 + 63) if px_d[y][x] == 3) == 12 and sum(1 for y in range(19 + 51, 19 + 63) if px_d[y][x + 1] == 3) == 0]
+        assert len(caret_cols) == 1, f"Expected exact 1px caret in query box, got {caret_cols}"
+        assert all(px_d[19 + 68][x] == 2 and px_d[19 + 88][x] == 2 for x in range(3, 135)), "Ribbon x=3..134 dk-grey top/bottom outline missing!"
+        assert all(px_d[19 + 68][x] == 0 and px_d[19 + 88][x] == 0 for x in (0, 1, 2, 135, 136, 137)), "Ribbon outline extends past x=3..134!"
+        for k_pv in range(3):
+            rtop_pv = 1 + k_pv * 15
+            ht_pv = emu7.read8(g_search + 0x004 + k_pv * 4)
+            _assert_badge_centered(px_d, rtop_pv + 2, False, f"DockPreview{k_pv}")
+            chev_px = sum(1 for y in range(19 + rtop_pv + 3, 19 + rtop_pv + 12) for x in range(129, 134) if px_d[y][x] == 3)
+            assert chev_px >= 9 if ht_pv != 2 else chev_px == 0, f"Dock preview chevron mismatch k={k_pv} px={chev_px}"
 
-        # MODE_DOCK "No Matches" state
+        # (7b) Song preview row has NO right chevron
+        _set_query(emu7, b"song 0")
+        _call(emu7, syms["search_run_query"])
+        assert emu7.read8(g_search + 0x342) == 1 and emu7.read8(g_search + 0x004) == 2
+        px_sp = _render_srch_fb()
+        assert sum(1 for y in range(23, 32) for x in range(129, 134) if px_sp[y][x] == 3) == 0, "Song preview drew chevron!"
+
+        # (7c) White-on-black selection contrast across 'b'(1), 'm'(12), 'w'(22), [clr](36), [Done](37)
+        _set_query(emu7, b"s")
+        _call(emu7, syms["search_run_query"])
+        for sel_s in (1, 12, 22, 36, 37):
+            emu7.write8(g_search + 0x340, sel_s)
+            emu7.write8(g_search + 0x341, max(0, sel_s - 4))
+            px_sel = _render_srch_fb()
+            ry0 = 19 + (69 if sel_s < 36 else 70)
+            ry1 = 19 + (87 if sel_s < 36 else 86)
+            blk_cols = [x for x in range(3, 135) if px_sel[ry0][x] == 3 and px_sel[ry1][x] == 3 and all(px_sel[y][x] in (0, 3) for y in range(ry0, ry1 + 1))]
+            assert len(blk_cols) >= 11, f"Selection box for slot {sel_s} missing black fill: cols={blk_cols}"
+            x0, x1 = min(blk_cols), max(blk_cols)
+            white_ink = sum(1 for y in range(ry0 + 2, ry1 - 1) for x in range(x0 + 1, x1) if px_sel[y][x] == 0)
+            assert white_ink >= 10, f"Blacked-out white highlight ink on dock slot {sel_s}: white_ink={white_ink}"
+
+        # (7d) All 38 ribbon slots unselected + 'm'/'w' neighbor gaps + transparent [clr]/[Done] buttons
+        clr_bw = max(24, emu7.read8(g_search + 0x346))
+        done_bw = max(24, emu7.read8(g_search + 0x347))
+        def _slot_w(si: int) -> int:
+            if si in (12, 22): return 13
+            if si < 36: return 11
+            return 1 + (clr_bw if si == 36 else done_bw)
+
+        unselected_ink: dict[int, int] = {}
+        windows_to_scan = ((0, 11, range(0, 11)), (11, 21, range(11, 21)), (21, 31, range(21, 31)), (30, 30, range(31, 38)))
+        for win_s, sel_s, rng_s in windows_to_scan:
+            emu7.write8(g_search + 0x341, win_s)
+            emu7.write8(g_search + 0x340, sel_s)
+            px_w = _render_srch_fb()
+            cx = 3
+            for s in range(win_s, 38):
+                sw = _slot_w(s)
+                if cx + sw > 135:
+                    break
+                if s in rng_s:
+                    if s < 36:
+                        ink_n = sum(1 for y in range(19 + 71, 19 + 86) for x in range(cx, cx + sw) if px_w[y][x] == 3)
+                        assert ink_n >= 12, f"Slot {s} ({chr(97+s) if s<26 else chr(22+s)!r}) clipped/missing: {ink_n} px"
+                        assert all(px_w[19 + 69][x] == 0 and px_w[19 + 87][x] == 0 for x in range(cx, cx + sw)), f"Slot {s} leaked into white inner row"
+                        if s in (12, 22):
+                            l_gap = sum(1 for y in range(19 + 71, 19 + 86) if px_w[y][cx] == 3)
+                            r_gap = sum(1 for y in range(19 + 71, 19 + 86) if px_w[y][cx + sw - 1] == 3)
+                            assert l_gap == 0 and r_gap == 0, f"Wide glyph {s} touches neighbor boundary: l={l_gap} r={r_gap}"
+                        unselected_ink[s] = ink_n
+                    else:
+                        assert all(px_w[y][cx] == 0 for y in range(19 + 69, 19 + 88)), f"Missing 1px white gap before button {s}"
+                        bx, bw = cx + 1, sw - 1
+                        assert all(px_w[19 + 70][x] == 2 and px_w[19 + 86][x] == 2 for x in range(bx, bx + bw)), f"Btn {s} top/bot outline missing"
+                        assert all(px_w[y][bx] == 2 and px_w[y][bx + bw - 1] == 2 for y in range(19 + 70, 19 + 87)), f"Btn {s} L/R outline missing"
+                        bad_fill = sum(1 for y in range(19 + 71, 19 + 86) for x in range(bx + 1, bx + bw - 1) if px_w[y][x] in (1, 2))
+                        ink_n = sum(1 for y in range(19 + 71, 19 + 86) for x in range(bx + 1, bx + bw - 1) if px_w[y][x] == 3)
+                        assert bad_fill == 0 and ink_n >= 18, f"Btn {s} not transparent: bad_fill={bad_fill} ink={ink_n}"
+                        unselected_ink[s] = ink_n
+                cx += sw
+        assert len(unselected_ink) == 38, f"Missing slots from scan: {set(range(38)) - set(unselected_ink)}"
+
+        # (7e) DE locale ("lösch" + "Fertig") sliding window fit inside 132px column
+        de_strs = {0x6126: b"Keine Treffer\x00", 0x6127: b"l\xc3\xb6sch\x00", 0x6128: b"Fertig\x00"}
+        de_bufs = {sid: emu7.alloc(len(b)) for sid, b in de_strs.items()}
+        for sid, b in de_strs.items():
+            emu7.write_bytes(de_bufs[sid], b)
+        orig_loc_stub = emu7.stubs.get(A["loc_str"])
+        emu7.stubs[A["loc_str"]] = lambda e: setattr(e, "regs", [de_bufs.get(e.regs[1], 0)] + e.regs[1:])
+        emu7.write8(g_search + 0x340, 37); emu7.write8(g_search + 0x341, 30)
+        px_de = _render_srch_fb()
+        assert emu7.read8(g_search + 0x341) == 31, f"DE [Fertig] dock_win={emu7.read8(g_search+0x341)} != 31"
+        de_done_blk = [x for x in range(3, 135) if px_de[19 + 70][x] == 3 and px_de[19 + 86][x] == 3 and all(px_de[y][x] in (0, 3) for y in range(19 + 70, 19 + 87))]
+        assert de_done_blk and max(de_done_blk) <= 134 and sum(1 for y in range(19 + 72, 19 + 85) for x in range(min(de_done_blk) + 1, max(de_done_blk)) if px_de[y][x] == 0) >= 20
+        if orig_loc_stub is not None:
+            emu7.stubs[A["loc_str"]] = orig_loc_stub
+        else:
+            emu7.stubs.pop(A["loc_str"], None)
+
+        # (7f) MODE_DOCK "No Matches" state
         _set_query(emu7, b"z")
         _call(emu7, syms["search_run_query"])
         assert emu7.read8(g_search + 0x342) == 0
-        _call(emu7, paint_target, view_srch, max_steps=1_000_000)
-        px_nm = _fb_2bpp_pixels(emu7, fb_ptr)
+        px_nm = _render_srch_fb()
         assert sum(1 for y in range(28, 52) for x in range(35, 105) if px_nm[y][x] == 3) > 30, "Centered 'No Matches' missing"
 
-        # MODE_RESULTS (10 hits > 5 -> 5 rows, row 1 black inverted, right chevron, 2px scrollbar x=135..136)
+        # (7g) MODE_RESULTS (Artist/Album/Song badges unselected + selected white-on-black highlight + 2px scrollbar)
         _set_query(emu7, b"s")
         _call(emu7, syms["search_run_query"])
-        assert emu7.read8(g_search + 0x342) >= 10
-        emu7.write8(g_search + 0x33D, 1); emu7.write8(g_search + 0x343, 1); emu7.write8(g_search + 0x344, 0)
-        emu7.write_bytes(fb_ptr, b"\x00" * (stride * 110))
-        emu7.write_bytes(fb_ptr, hdr_sentinel)
-        _call(emu7, paint_target, view_srch, max_steps=1_500_000)
-        assert bytes(emu7.read8(fb_ptr + i) for i in range(19 * stride)) == hdr_sentinel, "Results clobbered y=0..18 hairline!"
-        px_r = _fb_2bpp_pixels(emu7, fb_ptr)
-        row1_black = sum(1 for y in range(19 + 18, 19 + 36) for x in range(134) if px_r[y][x] == 3)
-        sb_dark = sum(1 for y in range(20, 108) if px_r[y][135] in (2, 3) and px_r[y][136] in (2, 3))
-        assert row1_black > 1200 and sb_dark >= 80, f"Results render anomaly row1_black={row1_black}, sb_dark={sb_dark}"
-        details.append(f"PASS: SR-ROM-7 ({target_name}) Strict 2bpp 138x91 Dock, No Matches, Results inverted bar + 2px udiv scrollbar & y=0..18 preserved.")
+        hits7 = _read_hits(emu7)
+        assert len(hits7) >= 10
+        row_by_t = {tp: next(i for i, h in enumerate(hits7[:5]) if h[0] == tp) for tp in (0, 1, 2)}
+        emu7.write8(g_search + 0x33D, 1); emu7.write8(g_search + 0x344, 0)
+        for ht_t, r_idx in row_by_t.items():
+            emu7.write8(g_search + 0x343, r_idx)
+            px_r = _render_srch_fb()
+            sy = 19 + r_idx * 18
+            _assert_badge_centered(px_r, r_idx * 18 + 3, True, f"ResultsSel{ht_t}")
+            if ht_t == 0:
+                _assert_badge_centered(px_r, row_by_t[2] * 18 + 3, False, "ResultsUnselSong")
+            row_title_white = sum(1 for y in range(sy + 2, sy + 16) for x in range(17, 122) if px_r[y][x] == 0)
+            row_black = sum(1 for y in range(sy, sy + 18) for x in range(134) if px_r[y][x] == 3)
+            chev_white = sum(1 for y in range(sy + 4, sy + 15) for x in range(126, 133) if px_r[y][x] == 0)
+            sb_dark = sum(1 for y in range(20, 108) if px_r[y][135] in (2, 3) and px_r[y][136] in (2, 3))
+            assert row_black > 1200 and row_title_white >= 40, f"Blacked-out results title row={r_idx} white={row_title_white} blk={row_black}"
+            assert (chev_white >= 8 if ht_t != 2 else chev_white == 0), f"Results chevron white={chev_white} ht={ht_t}"
+            assert sb_dark >= 80, f"Results scrollbar missing: {sb_dark}"
+
+        details.append(
+            f"PASS: SR-ROM-7 ({target_name}) 2bpp Sprout UI (white-on-black dock/results, all 38 slots 'm'/'w'>={min(unselected_ink[12], unselected_ink[22])}px, "
+            f"DE fit win=31, centered A/L/S badges, x=3..134 outline & transparent clr/Done) verified."
+        )
     except (AssertionError, RuntimeError) as exc:
         ok = False; details.append(f"FAIL: SR-ROM-7 ({target_name}): {exc}")
 
-    # 8. SR-ROM-8: Wheel detent=4, clicker only on move, sign reversal, Next=Space/Prev=Bksp & MENU hierarchy
+    # 8. SR-ROM-8: Wheel detent=4 + +-1 velocity clamp, clamp-silent clicker, Next=Space/Prev=Bksp & MENU hierarchy
     try:
         emu8, st8, env8 = _boot_srch_emu()
         _populate_db(emu8, st8, env8, ["Art0"], ["Alb0"], [(f"A{k}", 0) for k in range(8)])
@@ -32519,20 +32785,24 @@ def verify_search_rom_strict(
         wev = emu8.alloc(0x20); emu8.write32(wev + 4, 0x5765656C)
 
         st8["clicks"] = 0
-        for d in (2, 1):
+        for d in (20, 1, 1):
             st8["wheel_d"] = d
             assert _call(emu8, syms["search_ui_event"], env8["owner"], wev) == 1
             assert emu8.read8(g_search + 0x340) == 0 and st8["clicks"] == 0
         st8["wheel_d"] = -1  # sign reversal resets +3 accumulator -> -1
         assert _call(emu8, syms["search_ui_event"], env8["owner"], wev) == 1
         assert emu8.read8(g_search + 0x340) == 0 and st8["clicks"] == 0
-        st8["wheel_d"] = -4  # still clamped at dock_sel=0 -> NO clicker!
-        _call(emu8, syms["search_dispatch"], sr_cmd_wheel, wev)
-        assert emu8.read8(g_search + 0x340) == 0 and st8["clicks"] == 0
+        for _ in range(4):  # -10 clamped at dock_sel=0 -> NO clicker!
+            st8["wheel_d"] = -10
+            _call(emu8, syms["search_dispatch"], sr_cmd_wheel, wev)
+            assert emu8.read8(g_search + 0x340) == 0 and st8["clicks"] == 0
 
-        st8["wheel_d"] = 148  # +37 steps -> clamps to 37 [Done], 1 click
-        assert _call(emu8, syms["search_ui_event"], env8["owner"], wev) == 1
-        assert emu8.read8(g_search + 0x340) == 37 and st8["clicks"] == 1 and emu8.read8(g_search + 0x341) > 25
+        for step_k in range(1, 38):  # 37 * 4 events (including +50 burst) -> dock_sel == 37, 37 clicks
+            for sub in range(4):
+                st8["wheel_d"] = 50 if (step_k == 1 and sub == 0) else 1
+                assert _call(emu8, syms["search_ui_event"], env8["owner"], wev) == 1
+            assert emu8.read8(g_search + 0x340) == step_k and st8["clicks"] == step_k
+        assert emu8.read8(g_search + 0x340) == 37 and st8["clicks"] == 37 and emu8.read8(g_search + 0x341) > 25
 
         # Next=Space (blocked leading/double), Prev=Bksp in MODE_DOCK
         assert _call(emu8, syms["search_vm_action"], SRCH_ACT_NEXT) == 0 and _query_bytes(emu8) == b""
@@ -32548,11 +32818,12 @@ def verify_search_rom_strict(
         assert emu8.read8(g_search + 0x33D) == 1
         assert _call(emu8, syms["search_vm_action"], SRCH_ACT_NEXT) == 1
         assert _call(emu8, syms["search_vm_action"], SRCH_ACT_PREV) == 1
-        st8["wheel_d"] = 4; _call(emu8, syms["search_ui_event"], env8["owner"], wev)
+        for _ in range(4):
+            st8["wheel_d"] = 4; _call(emu8, syms["search_ui_event"], env8["owner"], wev)
         assert emu8.read8(g_search + 0x343) == 1
         assert _call(emu8, syms["search_vm_action"], SRCH_ACT_MENU) == 0 and emu8.read8(g_search + 0x33D) == 0
         assert _call(emu8, syms["search_vm_action"], SRCH_ACT_MENU) == 1 and emu8.read8(g_search + 0x33E) == 0
-        details.append(f"PASS: SR-ROM-8 ({target_name}) wheel detent=4, clamp-silent clicker, Next=Space/Prev=Bksp vs transport & MENU 2-step unwind.")
+        details.append(f"PASS: SR-ROM-8 ({target_name}) wheel detent=4 + velocity clamp, clamp-silent clicker, Next=Space/Prev=Bksp vs transport & MENU 2-step unwind.")
     except (AssertionError, RuntimeError) as exc:
         ok = False; details.append(f"FAIL: SR-ROM-8 ({target_name}): {exc}")
 
@@ -32631,9 +32902,9 @@ def verify_search_rom_strict(
         fn_to_atom: dict[int, int] = {}
         tmp_js = em_vm.alloc(8)
         vm_atoms = [
-            1712, 1718, 1720, 1730, 1731, 1737, 1739, 1740, 1741, 1744, 1751,
-            1775, 1779, 1783, 1784, 1802, 1842, 1862, 1863, 1864, 1865, 1867,
-            1871, 1872, 1926, 1927, 1928, 1930, 1932, 1942, 1944, 1945, 1946, 1947, 1972,
+            1708, 1709, 1712, 1718, 1720, 1730, 1731, 1737, 1739, 1740, 1741, 1744, 1751,
+            1775, 1779, 1783, 1784, 1802, 1841, 1842, 1843, 1844, 1845, 1846,
+            1862, 1863, 1864, 1865, 1867, 1871, 1872, 1926, 1927, 1928, 1930, 1932, 1942, 1944, 1945, 1946, 1947, 1972,
             *range(sr_open, sr_open + 12),
         ]
         if pn_screen:
@@ -32647,8 +32918,8 @@ def verify_search_rom_strict(
                 fn_to_atom[fn_obj] = aid
 
         vm_st: dict[str, object] = {
-            "stack": [1731], "keys": {}, "leave_cb": {}, "suspend_cb": {},
-            "view": 0, "view_log": [], "last_title_arg": 0, "transport": [],
+            "stack": [1731], "keys": {}, "leave_cb": {}, "suspend_cb": {}, "timers": {},
+            "view": 0, "view_log": [], "last_title_arg": 0, "transport": [], "playing": False,
         }
         vm_stub_pc = 0x17E10000
         stk_base = em_vm.alloc(4096 + 64)
@@ -32809,8 +33080,8 @@ def verify_search_rom_strict(
         _bind_singleton(0x8A9, [
             (0x5E, _js_native(lambda e, a: True), 3),
             (0x5F, _js_native(lambda e, a: True), 1),
-            (0x62, _js_native(lambda e, a: True), 2),
-            (0x63, _js_native(lambda e, a: True), 1),
+            (0x62, _js_native(lambda e, a: (vm_st["timers"].__setitem__(_fn_aid(e, a[1]), int(a[0] >> 1)) if len(a) >= 2 else None, True)[-1]), 2),
+            (0x63, _js_native(lambda e, a: (vm_st["timers"].pop(_fn_aid(e, a[0]), None) if a else None, True)[-1]), 1),
             (0x64, _js_native(lambda e, a: False), 1),
             (0x68, _js_native(_app_bind_key), 3),
             (0x69, _js_native(_app_unbind_key), 2),
@@ -32824,6 +33095,7 @@ def verify_search_rom_strict(
             (0x78, _js_native(lambda e, a: (vm_st["suspend_cb"].__setitem__(vm_st["stack"][-1], _fn_aid(e, a[0])) if (vm_st["stack"] and a) else None, True)[-1]), 1),
             (0x79, _js_native(_app_pop), 0),
             (0x7C, _js_native(lambda e, a: False), 0),
+            (0x7E, _js_native(lambda e, a: bool(a and _fn_aid(e, a[0]) in vm_st["stack"])), 1),
             (0x7F, _js_native(lambda e, a: bool(vm_st["stack"] and a and vm_st["stack"][-1] == _fn_aid(e, a[0]))), 1),
         ])
         _bind_singleton(0x8AA, [
@@ -32848,7 +33120,8 @@ def verify_search_rom_strict(
             (0x104, _js_native(lambda e, a: (vm_st["transport"].append("next"), True)[-1]), 0),
             (0x105, _js_native(lambda e, a: (vm_st["transport"].append("prev"), True)[-1]), 0),
             (0x109, _js_native(lambda e, a: True), 0),
-            (0x10A, _js_native(lambda e, a: False), 0),
+            (0x10A, _js_native(lambda e, a: bool(vm_st["playing"])), 0),
+            (0x10B, _js_native(lambda e, a: False), 0),
             (0x10D, _js_native(lambda e, a: False), 0),
             (0x112, _js_native(lambda e, a: True), 0),
             (0x113, _js_native(lambda e, a: False), 0),
@@ -32859,6 +33132,7 @@ def verify_search_rom_strict(
             (0x13A, _js_native(lambda e, a: True), 0),
         ])
         _bind_singleton(0x8B8, [
+            (0xD8, _js_native(lambda e, a: True), 1),
             (0xD9, _js_native(lambda e, a: True), 0),
             (0xDA, _js_native(lambda e, a: True), 0),
             (0xDC, _js_native(lambda e, a: True), 0),
@@ -32873,10 +33147,14 @@ def verify_search_rom_strict(
         em_vm.write32(g_arr + (0x8AB - g_first) * 4, 0xC0000000)
         em_vm.stubs[A["svc_get"]] = lambda e: setattr(e, "regs", [(env_vm["owner"] if e.regs[0] == 0x2500 else 0)] + e.regs[1:])
 
-        # (1) Open Search via srch_open -> srch_screen (View 0x6123, keys bound)
+        # (1) Open Search via srch_open while playing -> pre-armed 10s NP idle timer cancelled, 15s idle suppressed
         _zero_srch(em_vm)
+        vm_st["playing"] = True
+        assert _send_cmd_4k(1843) == 1 and vm_st["timers"].get(1846) == 10000
         assert _send_cmd_4k(sr_open) == 1
         assert vm_st["stack"][-1] == sr_screen and vm_st["view"] == 0x6123
+        assert 1846 not in vm_st["timers"], f"10s idle timer not disarmed on Search entry: {vm_st['timers']}"
+        assert _send_cmd_4k(1846) == 1 and vm_st["stack"][-1] == sr_screen and vm_st["view"] == 0x6123
         assert em_vm.read8(g_search + 0x33E) == 1 and vm_st["keys"].get((3, 0x6E)) == sr_menu
 
         # (2) Type 's' -> Next (' ') -> Prev (backspace) -> Select [Done] -> Artist -> pop back!
@@ -32919,12 +33197,13 @@ def verify_search_rom_strict(
         assert _send_cmd_4k(sr_next) == 1 and vm_st["transport"][-1] == "next"
         assert _send_cmd_4k(sr_prev) == 1 and vm_st["transport"][-1] == "prev"
 
-        # MENU twice: RESULTS -> DOCK, then Atom 1712 pops View 0x6123 cleanly (visible == 0)
+        # MENU twice: RESULTS -> DOCK, then Atom 1712 pops View 0x6123 cleanly (visible == 0) & re-arms 10s NP timer while playing
         assert _send_cmd_4k(sr_menu) == 1 and em_vm.read8(g_search + 0x33D) == 0 and vm_st["stack"][-1] == sr_screen
         assert _send_cmd_4k(sr_menu) == 1 and vm_st["stack"] == [1731] and em_vm.read8(g_search + 0x33E) == 0
+        assert vm_st["timers"].get(1846) == 10000, f"10s NP timer not re-armed on Search leave: {vm_st['timers']}"
         assert 0 < max_excursion < 2560
         details.append(
-            f"PASS: SR-ROM-11 ({target_name}) un-stubbed 0x8C6::0x13F ScriptVM lifecycle (Artist/Singles/Album/Song/play_next/MENU), "
+            f"PASS: SR-ROM-11 ({target_name}) un-stubbed 0x8C6::0x13F ScriptVM lifecycle (Artist/Singles/Album/Song/play_next/MENU/10s-idle-suppress), "
             f"4096B stack peak={max_excursion}B < 2560B."
         )
     except (AssertionError, RuntimeError) as exc:
@@ -33111,8 +33390,8 @@ def run_verification(
                 + (388 if "hold_menu" in feat_set else 0)
                 + (2280 if "stopwatch" in feat_set else 0)
                 + (2544 if "screen_lock" in feat_set else 0)
-                + (1604 if "lyrics" in feat_set else 0)
-                + (2544 if "search" in feat_set else 0)
+                + (1792 if "lyrics" in feat_set else 0)
+                + (2592 if "search" in feat_set else 0)
             )
             n_feat_label = f"{len(feat_set)}-feature"
             if res_tail != exp_full_tail:
@@ -33211,11 +33490,11 @@ def run_verification(
         else:
             resource_details.append("PASS: Consolidated resource_tail == 57,876 bytes (standalone stopwatch).")
     elif feat_set == {"search"}:
-        if res_tail != 58816:
+        if res_tail != 58864:
             resource_ok = False
-            resource_details.append(f"FAIL: Expected standalone search resource_tail == 58,816B, got {res_tail}B")
+            resource_details.append(f"FAIL: Expected standalone search resource_tail == 58,864B, got {res_tail}B")
         else:
-            resource_details.append("PASS: Consolidated resource_tail == 58,816 bytes (standalone search).")
+            resource_details.append("PASS: Consolidated resource_tail == 58,864 bytes (standalone search).")
     elif ('skip_guard' in feat_set or 'about_battery' in feat_set or 'play_next' in feat_set or ('header_battery' in feat_set) or ('sleep_eot' in feat_set) or ('media_restart' in feat_set) or ('jack_resume' in feat_set) or ('np_spoken_meta' in feat_set) or ('hw_tone' in feat_set) or ('artist_chrono' in feat_set) or ('iem_audio' in feat_set) or ('bt_accessory' in feat_set) or ('stopwatch' in feat_set) or ('screen_lock' in feat_set) or ('lyrics' in feat_set) or ('search' in feat_set)):
         pn_no_i18n_tails = {
             frozenset({"play_next"}): 57080,

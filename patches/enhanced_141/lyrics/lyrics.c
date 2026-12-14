@@ -59,6 +59,7 @@ typedef signed short s16;
 #define LYR_MAX_VLINES   512u
 #define LYR_TEXT_CAP     5120u
 #define LYR_PREVIEW_US   2500000u
+#define LYR_WHEEL_DIV    3
 
 #define LYR_CMD_OPEN           (((u32)(LYR_OPEN_ATOM) + 0u) * 4u + 2u)
 #define LYR_CMD_SCREEN         (((u32)(LYR_OPEN_ATOM) + 1u) * 4u + 2u)
@@ -136,7 +137,9 @@ typedef struct {
     u8  pm_held;           /* +0x43 */
     const u8 *active_trch; /* +0x44: matching TrackCache* during LYR_FD_TRCH load */
     u32 fallback_sz;       /* +0x48: cached file size during LYR_FD_TRCH load */
-    i32 lazy_fd;           /* +0x4C: lazily opened VFS fd on trch miss */
+    s16 lazy_fd;             /* +0x4C: lazily opened VFS fd on trch miss */
+    signed char wheel_accum; /* +0x4E: Click Wheel 3-event detent accumulator */
+    u8  pad0;                /* +0x4F */
     union {
         lyr_cue_t   cues[LYR_MAX_CUES];     /* 1,792 B (Synced) */
         lyr_vline_t vlines[LYR_MAX_VLINES]; /* 2,048 B (Unsynced) */
@@ -435,7 +438,7 @@ static int lyr_ensure_lazy_fd(void) {
     }
     int fd = lyr_vfs_open_ro(&g_lyr_io.px);
     if (fd >= 0) {
-        g_lyr.lazy_fd = fd;
+        g_lyr.lazy_fd = (s16)fd;
         g_lyr.lazy_open_state = 1u;
         return fd;
     }
@@ -1612,6 +1615,7 @@ static void lyr_clear_payload(void) {
     g_lyr.mode = LYR_NONE;
     g_lyr.preview_active = 0u;
     g_lyr.wrapped_ready = 0u;
+    g_lyr.wheel_accum = 0;
     g_lyr.text_buf[0] = '\0';
 }
 
@@ -1753,11 +1757,25 @@ static int lyr_extract_wheel_delta(void *event, short *out_delta) {
 static int lyr_scroll_step(i32 delta) {
     if (delta == 0)
         return 0;
+    i32 unit = (delta > 0) ? 1 : -1;
+    i32 acc = (i32)g_lyr.wheel_accum;
+    if ((acc > 0 && unit < 0) || (acc < 0 && unit > 0))
+        acc = 0;
+    acc += unit;
+    if (acc > -LYR_WHEEL_DIV && acc < LYR_WHEEL_DIV) {
+        g_lyr.wheel_accum = (signed char)acc;
+        if (g_lyr.mode == LYR_SYNCED && g_lyr.preview_active != 0u)
+            g_lyr.preview_start_us = CALL(FW_A_0008385C, u32 (*)(void))();
+        return 0;
+    }
+    i32 step = (acc >= LYR_WHEEL_DIV) ? 1 : -1;
+    g_lyr.wheel_accum = 0;
+
     if (g_lyr.mode == LYR_SYNCED) {
         if (g_lyr.cue_count == 0u)
             return 0;
         i32 cur = g_lyr.preview_active ? (i32)g_lyr.preview_cue : (i32)g_lyr.active_cue;
-        i32 nxt = cur + delta;
+        i32 nxt = cur + step;
         i32 max_idx = (i32)g_lyr.cue_count - 1;
         if (nxt < 0) nxt = 0;
         if (nxt > max_idx) nxt = max_idx;
@@ -1775,7 +1793,7 @@ static int lyr_scroll_step(i32 delta) {
     if (g_lyr.mode == LYR_UNSYNCED && g_lyr.wrapped_ready) {
         u32 max_top = (g_lyr.vline_count > 6u) ? (u32)(g_lyr.vline_count - 6u) : 0u;
         i32 old_top = (i32)g_lyr.top_vline;
-        i32 nxt = old_top + delta;
+        i32 nxt = old_top + step;
         if (nxt < 0) nxt = 0;
         if ((u32)nxt > max_top) nxt = (i32)max_top;
         g_lyr.top_vline = (u16)nxt;
@@ -1827,6 +1845,7 @@ int lyrics_dispatch(u32 command, void *event) {
         lyr_stop_timer();
         g_lyr.visible = 0u;
         g_lyr.preview_active = 0u;
+        g_lyr.wheel_accum = 0;
         return lyr_next_dispatch(command, event);
     }
     if (command == LYR_CMD_WHEEL) {
@@ -1845,6 +1864,7 @@ int lyrics_dispatch(u32 command, void *event) {
         void *owner = lyr_renderer();
         g_lyr.visible = 1u;
         g_lyr.preview_active = 0u;
+        g_lyr.wheel_accum = 0;
         lyr_sync_after_load(audio);
         lyr_arm_timer_ms(owner, 200u);
         lyr_invalidate(owner);

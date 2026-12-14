@@ -1442,7 +1442,19 @@ def mutate_lyrics_resources(composer: PixoResourceComposer) -> dict:
     patched_atoms: set[int] = set()
     updated_funcs: list[tuple[int, int, int, int, bytes]] = []
     for atom, argc, local, stack, code in orig_funcs:
-        if atom == 1868:
+        if atom == 1708:
+            if not code.endswith(b"\x43\x05") and code.endswith(b"\x43\x05\x00"):
+                code = code[:-1]
+            if not code.endswith(b"\x43\x05"):
+                raise ValueError(f"Unexpected TCmd atom 1708 bytecode tail: {code.hex()}")
+            guard_1708_lyr = (
+                tcmd_method(0x7F, tcmd_sym(lyr_screen), owner=0x8A9, keep=True)
+                + tcmd_op(0x07, 5)
+                + b"\x42\x05"
+            )
+            updated_funcs.append((atom, argc, local, max(stack, 3), guard_1708_lyr + code))
+            patched_atoms.add(1708)
+        elif atom == 1868:
             if code != old_1868:
                 raise ValueError(f"Unexpected TCmd atom 1868 bytecode: {code.hex()}")
             updated_funcs.append((atom, argc, local, stack, new_1868))
@@ -1468,23 +1480,41 @@ def mutate_lyrics_resources(composer: PixoResourceComposer) -> dict:
             patched_atoms.add(1900)
         else:
             updated_funcs.append((atom, argc, local, stack, code))
-    if patched_atoms != {1868, 1893, 1894, 1900}:
+    if patched_atoms != {1708, 1868, 1893, 1894, 1900}:
         raise ValueError(f"Missing expected TCmd 0x2380 atoms for lyrics: {sorted(patched_atoms)}")
 
     finish = b"\x43\x05"
+    open_push = tcmd_method(0x74, tcmd_sym(lyr_screen), owner=0x8A9)
+    open_refresh = tcmd_call(lyr_screen)
     code_open = (
         tcmd_call(1751, tcmd_int(0x80), tcmd_int(prop_id))
-        + tcmd_method(0x74, tcmd_sym(lyr_screen), owner=0x8A9)
+        + tcmd_method(0x76, owner=0x8A9, keep=True)
+        + tcmd_sym(lyr_screen)
+        + b"\x12\x20"
+        + tcmd_op(0x07, 3 + len(open_push) + 3)
+        + open_push
+        + tcmd_op(0x06, 3 + len(open_refresh))
+        + open_refresh
         + finish
     )
-    push_inline = (
-        tcmd_call(1751, tcmd_int(0x80), tcmd_int(prop_id))
-        + b"\x6c\x08\xac\x42\x6d\x08\xac\x02"
+    do_push_lyr = (
+        b"\x6c\x08\xac\x42\x6d\x08\xac\x02"
         + tcmd_method(0x74, tcmd_sym(lyr_screen), owner=0x8A9)
         + b"\x6c\x08\xac\x43\x6d\x08\xac\x02"
     )
+    push_inline = (
+        tcmd_call(1751, tcmd_int(0x80), tcmd_int(prop_id))
+        + tcmd_method(0x76, owner=0x8A9, keep=True)
+        + tcmd_sym(lyr_screen)
+        + b"\x12\x20"
+        + tcmd_op(0x07, 3 + len(do_push_lyr) + 3)
+        + do_push_lyr
+        + tcmd_op(0x06, 3 + len(open_refresh))
+        + open_refresh
+    )
     code_screen = (
-        tcmd_method(0x63, tcmd_sym(lyr_rating_timeout), owner=0x8A9)
+        tcmd_call(1842)
+        + tcmd_method(0x63, tcmd_sym(lyr_rating_timeout), owner=0x8A9)
         + tcmd_method(0x63, tcmd_sym(1895), owner=0x8A9)
         + tcmd_method(0x63, tcmd_sym(1901), owner=0x8A9)
         + b"\x6c\x08\xaf" + tcmd_sym(lyr_exit_menu) + b"\x6d\x08\xaf\x02"
@@ -1531,8 +1561,13 @@ def mutate_lyrics_resources(composer: PixoResourceComposer) -> dict:
         + te_else
     )
     code_try_enter = try_enter_body + finish
+    pop_sync = tcmd_call(1720, tcmd_sym(1712))
     code_exit_np = (
-        tcmd_call(1720, tcmd_sym(1712))
+        tcmd_method(0x76, owner=0x8A9, keep=True)
+        + tcmd_sym(1867)
+        + b"\x12\x20"
+        + tcmd_op(0x07, 3 + len(pop_sync))
+        + pop_sync
         + tcmd_call(1882, b"\x42")
         + (tcmd_method(0x68, tcmd_int(2), tcmd_int(0x6F), tcmd_sym(np_open), owner=0x8A9) if np_open is not None else b"")
         + finish
@@ -1692,7 +1727,8 @@ def mutate_search_resources(composer: PixoResourceComposer) -> dict:
         (2, 0x6E, 1972),
     )
     screen = (
-        tcmd_call(1744)
+        tcmd_call(1842)
+        + tcmd_call(1744)
         + tcmd_method(0x88, tcmd_int(0x261D), owner=0x8AA)
         + tcmd_call(1751, tcmd_int(0x80), tcmd_int(0x6124))
         + vm_call(0x6129)
@@ -1707,6 +1743,7 @@ def mutate_search_resources(composer: PixoResourceComposer) -> dict:
         + tcmd_method(0x78, tcmd_sym(srch_leave), owner=0x8A9)
         + finish
     )
+    rearm_1843 = tcmd_call(1843)
     leave_code = (
         vm_call(0x6126)
         + b"".join(
@@ -1719,6 +1756,9 @@ def mutate_search_resources(composer: PixoResourceComposer) -> dict:
         + tcmd_method(0x68, tcmd_int(2), tcmd_int(0x6E), tcmd_sym(1972), owner=0x8A9)
         + tcmd_call(1779)
         + tcmd_call(1744)
+        + tcmd_method(0x10A, owner=0x8B9, keep=True)
+        + tcmd_op(0x07, 3 + len(rearm_1843))
+        + rearm_1843
         + finish
     )
     release_noop = tcmd_method(0x68, tcmd_int(3), tcmd_int(0x6F), tcmd_sym(1740), owner=0x8A9)
@@ -1784,11 +1824,25 @@ def mutate_search_resources(composer: PixoResourceComposer) -> dict:
     menu_code = if_vm_then(0x612C, tcmd_call(1712, b"\x42") + finish)
 
     extra_1731 = tcmd_call(1730, tcmd_int(0x6124))
+    guard_1708_srch = (
+        tcmd_method(0x7F, tcmd_sym(srch_screen), owner=0x8A9, keep=True)
+        + tcmd_op(0x07, 5)
+        + b"\x42\x05"
+    )
     updated_funcs: list[tuple[int, int, int, int, bytes]] = []
+    patched_1708 = False
     patched_1731 = False
     atom_1731_len = 0
     for atom, argc, local, stack, code in orig_funcs:
-        if atom == 1731:
+        if atom == 1708:
+            if not code.endswith(finish) and code.endswith(finish + b"\x00"):
+                code = code[:-1]
+            if not code.endswith(finish):
+                raise ValueError(f"Unexpected TCmd atom 1708 bytecode tail for search: {code.hex()}")
+            code = guard_1708_srch + code
+            stack = max(stack, 3)
+            patched_1708 = True
+        elif atom == 1731:
             anchor = None
             for cand_id in (0x6151, 0x6133, 0x25FB):
                 cand = tcmd_call(1730, tcmd_int(cand_id))
@@ -1807,8 +1861,8 @@ def mutate_search_resources(composer: PixoResourceComposer) -> dict:
             atom_1731_len = len(code) + (len(code) % 2)
             patched_1731 = True
         updated_funcs.append((atom, argc, local, stack, code))
-    if not patched_1731:
-        raise ValueError("Missing stock TCmd atom 1731 for search")
+    if not (patched_1708 and patched_1731):
+        raise ValueError(f"Missing stock TCmd atoms for search (1708={patched_1708}, 1731={patched_1731})")
 
     added = [
         (srch_open, 1, 0, 5, opening),

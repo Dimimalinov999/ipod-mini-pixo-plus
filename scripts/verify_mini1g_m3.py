@@ -222,9 +222,9 @@ def suite_m3_0_static_audit(
     )
 
     if full_40:
-        assert int(manifest["sections"]["text"]) == 134588
-        assert int(manifest["sections"]["rodata"]) == 8676
-        assert int(manifest["sections"]["resource_tail"]) == 126788
+        assert int(manifest["sections"]["text"]) == 135224
+        assert int(manifest["sections"]["rodata"]) == 8684
+        assert int(manifest["sections"]["resource_tail"]) == 127024
         assert int(manifest["new_osos_len"]) == len(enhanced_osos) <= tgt.text_limit
         assert int(manifest["remaining_tail_bytes"]) > 60 * 1024
         assert heap_start == 0x10538850, f"Unexpected heap_floor 0x{heap_start:08X}"
@@ -912,7 +912,7 @@ def suite_m3_2_scriptvm(
     # 2. Static DFS over all rewritten/added TCmd atoms using Mini 1G 0x319A18 table
     targets = sorted(
         {aid for aid in (1731, 1867, 1871, 1917, 1930, 1931, 1946, 1972) if aid in funcs}
-        | {aid for aid in (1755, 1825, 1826, 1830, 1831, 1868, 1893, 1894, 1900, 1909, 1982) if aid in funcs and funcs[aid] != s_funcs.get(aid)}
+        | {aid for aid in (1708, 1755, 1825, 1826, 1830, 1831, 1868, 1893, 1894, 1900, 1909, 1982) if aid in funcs and funcs[aid] != s_funcs.get(aid)}
         | {aid for aid in explicit_ids if aid >= 2287 and aid in funcs}
     )
     rel_noop = b141.tcmd_method(0x68, b141.tcmd_int(3), b141.tcmd_int(0x6F), b141.tcmd_sym(1740), owner=0x8A9)
@@ -3205,7 +3205,7 @@ def suite_m3_6_containers_slices_and_ipepatch(
                     )
                     assert ly_s_ok, f"lyrics_solo LY-ROM failed: {ly_s_det}"
                 elif tag == "search_solo":
-                    assert int(man_s["sections"]["resource_tail"]) == 58816
+                    assert int(man_s["sections"]["resource_tail"]) == 58864
                     assert int(man_s["sections"]["rodata"]) <= 512
                     sr_s_ok, sr_s_det = verify_search_rom_strict(
                         osos_s, elf_s, feats, target_name="mini1g", manifest=man_s
