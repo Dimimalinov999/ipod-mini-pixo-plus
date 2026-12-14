@@ -162,6 +162,11 @@ screen_lock_settings_set_hook:
     .type screen_lock_input_hook, %function
 screen_lock_input_hook:
     push    {r0-r3, r12, lr}
+#ifdef SL_WITH_NP_CTX_TIMEOUT
+    mov     r0, r2
+    bl      np_ctx_note_input           /* observe-only: Now Playing menu idle reset */
+    ldmia   sp, {r0-r3}
+#endif
     bl      screen_lock_on_event
     cmp     r0, #0
     bne     .Lsl_input_consumed

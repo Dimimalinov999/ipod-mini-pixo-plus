@@ -167,6 +167,7 @@
 #define FW_A_00078DA0            0x00078A6C  /* ROM: MediaUI::on_usb_connect+0x2C */
 #define FW_A_0007B278            0x0007AF44  /* ROM: FW_LIST_KEY_141 */
 #define FW_A_0007C954            0x0007C620  /* ROM */
+#define FW_A_0007C958            0x0007C624  /* ROM: renderer ui_event+4 */
 #define FW_A_0007D4C8            0x0007D194  /* ROM: FW_LIST_EVENT_141 */
 #define FW_A_0007EE68            0x0007EB34  /* ROM */
 #define FW_A_00082498            0x00082164  /* ROM */
@@ -633,6 +634,7 @@
 #define FW_A_00078DA0            0x00078DA0  /* ROM: MediaUI::on_usb_connect+0x2C */
 #define FW_A_0007B278            0x0007B278  /* ROM: FW_LIST_KEY_141 */
 #define FW_A_0007C954            0x0007C954  /* ROM */
+#define FW_A_0007C958            0x0007C958  /* ROM: renderer ui_event+4 */
 #define FW_A_0007D4C8            0x0007D4C8  /* ROM: FW_LIST_EVENT_141 */
 #define FW_A_0007EE68            0x0007EE68  /* ROM */
 #define FW_A_00082498            0x00082498  /* ROM */

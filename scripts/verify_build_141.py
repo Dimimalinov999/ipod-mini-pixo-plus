@@ -6380,7 +6380,8 @@ def audit_elf_and_hooks(
     features: list[str] = manifest["features"]
 
     exp_bss = (
-        (21124 if "gapless" in features else 0)
+        (21132 if "gapless" in features else 0)
+        + (60 if "np_actions" in features else 0)
         + (4 if "volume_limit" in features else 0)
         + (4 if "lcd_serialization" in features else 0)
         + (4 if "alarm_pattern" in features else 0)
@@ -7609,9 +7610,10 @@ def audit_elf_and_hooks(
         stock_se = {
             0x0705AC: 0xE1510000,
             0x0C5A40: 0xE1D500B0,
-            0x08549C: 0xEB00735F,
-            0x0854DC: 0xEB00734F,
         }
+        if "gapless" not in features:
+            stock_se[0x08549C] = 0xEB00735F
+            stock_se[0x0854DC] = 0xEB00734F
         if "bt_accessory" not in features:
             stock_se[0x0CA444] = 0xE92D4010
         bad_stock_se = [
@@ -7623,13 +7625,20 @@ def audit_elf_and_hooks(
             bad_stock_se
             or any(s.startswith("sleep_eot_") or s == "g_sleep_eot_armed" for s in symbols)
             or ("gapless" in features and hook_sym_map.get(0x085330) != "gapless_monitor_request")
+            or ("gapless" in features and (
+                hook_sym_map.get(0x08549C) != "gapless_early_advance_guard"
+                or hook_sym_map.get(0x0854DC) != "gapless_eof_advance_guard"
+                or hook_mnem_map.get(0x08549C) != "bl"
+                or hook_mnem_map.get(0x0854DC) != "bl"
+            ))
         ):
             ok = False
             details.append(f"FAIL: sleep_eot disabled but hooks/symbols altered: {bad_stock_se}")
         else:
             details.append(
-                "PASS: sleep_eot disabled — 0x0705AC/0x0C5A40/0x0CA444/0x08549C/0x0854DC remain stock"
-                + (" (0x085330 owned directly by gapless_monitor_request)." if "gapless" in features else ".")
+                "PASS: sleep_eot disabled — 0x0705AC/0x0C5A40/0x0CA444"
+                + (" remain stock (0x085330 owned directly by gapless_monitor_request; 0x08549C/0x0854DC -> "
+                   "gapless stale-advance guards)." if "gapless" in features else "/0x08549C/0x0854DC remain stock.")
             )
 
     if "media_restart" in features:
@@ -30479,6 +30488,12 @@ def verify_screen_lock_rom_strict(
         e2.stubs[A["inv"]] = lambda em: sl_ev_st.__setitem__("inv", sl_ev_st["inv"] + 1)
         for zfn in ("timer_init", "timer_set", "timer_start", "timer_stop", "app_3e228", "app_132b00", "app_d1e18", "app_4ba60", "app_8c664", "app_c1300", "app_8c690", "app_7c490", "bl_mode"):
             e2.stubs[A[zfn]] = lambda em: setattr(em, "regs", [0] + em.regs[1:])
+        if "np_actions" in feat_set:
+            # v1.3.1 NP context-menu timeout probe (observe-only np_ctx_note_input on key events)
+            # resolves the renderer via svc_get(0x2500); no renderer in this harness -> NULL owner keeps it idle.
+            e2.stubs[A["svc_get"]] = lambda em: setattr(em, "regs", [0] + em.regs[1:])
+            for off in range(0, 60, 4):
+                e2.write32(syms["g_np_ctx"] + off, 0)
 
         def _disp2(tag: int, delta: int = 0, key: int = 0) -> None:
             sl_ev_st["wheel_d"] = delta
@@ -34624,8 +34639,8 @@ def verify_settings_submenus_rom_strict(
             if len(feat_set) == 1:
                 assert int(sec_m["text"]) == 0 and int(sec_m["rodata"]) == 0 and int(sec_m["bss"]) == 0 and int(sec_m["elf_bytes"]) == 0
             elif feat_set == set(build_enhanced_141.DEFAULT_FEATURES.split(",")):
-                exp_txt = 137552 if target_name == "mini2g" else 137508
-                assert int(sec_m["text"]) == exp_txt and int(sec_m["rodata"]) == 8680 and int(sec_m["bss"]) == 33948
+                exp_txt = 138724 if target_name == "mini2g" else 138680
+                assert int(sec_m["text"]) == exp_txt and int(sec_m["rodata"]) == 8680 and int(sec_m["bss"]) == 34016
 
         assert 0 < max_excursion < 2560
         details.append(
@@ -35078,6 +35093,304 @@ def verify_settings_submenus_rom_strict(
         ok = False
         details.append(f"FAIL: MM-ROM-1 ({target_name}): {exc}")
 
+    return ok, details
+
+
+def verify_v131_gapless_stale_and_np_ctx_timeout(
+    enhanced_osos: bytes,
+    elf_path: Path,
+    features: list[str],
+    target_name: str = "mini2g",
+    manifest: dict | None = None,
+) -> tuple[bool, list[str]]:
+    """Phase 36E-2 (v1.3.1): GP-STALE-1..4 stock advance guard + NPC-TO-1..5 context-menu idle timeout.
+
+    Executes the real patched hook sites (0x08549C / 0x0854DC / 0x07C954 / 0x0A9658 on Mini 2G and
+    their Mini 1G counterparts) under StrictARMv4TEmu with only the stock leaf callees stubbed.
+    """
+    del manifest
+    feat_set = set(features)
+    details: list[str] = []
+    ok = True
+    syms = _load_elf_symbols(elf_path)
+    if target_name == "mini2g":
+        A = {
+            "early": 0x08549C, "eof": 0x0854DC, "advance": 0x0A2220, "early_wake": 0x085498,
+            "ui_ev": 0x07C954, "ui_ev_cont": 0x07C958, "bl_filter": 0x0A9658, "bl_cont": 0x0A965C,
+            "svc_get": 0x0623FC, "timer_init": 0x087184, "timer_set": 0x0C6DB4,
+            "timer_start": 0x0CBA30, "timer_stop": 0x0CC7F4, "view_mgr": 0x06966C,
+            "dyn_cast": 0x05B224, "pop": 0x0A4E44, "app_global": 0x10419D18,
+        }
+    elif target_name == "mini1g":
+        A = {
+            "early": 0x085168, "eof": 0x0851A8, "advance": 0x0A1EEC, "early_wake": 0x085164,
+            "ui_ev": 0x07C620, "ui_ev_cont": 0x07C624, "bl_filter": 0x0A9324, "bl_cont": 0x0A9328,
+            "svc_get": 0x0620B0, "timer_init": 0x086E50, "timer_set": 0x0C6C1C,
+            "timer_start": 0x0CB898, "timer_stop": 0x0CC65C, "view_mgr": 0x069320,
+            "dyn_cast": 0x05AED8, "pop": 0x0A4B10, "app_global": 0x10419D48,
+        }
+    else:
+        return False, [f"FAIL: v1.3.1 GP-STALE/NPC-TO unknown target {target_name!r}"]
+
+    def _bl_target(off: int) -> int:
+        w = int.from_bytes(enhanced_osos[off:off + 4], "little")
+        imm = w & 0xFFFFFF
+        if imm & 0x800000:
+            imm -= 0x1000000
+        return (off + 8 + imm * 4) & 0xFFFFFFFF
+
+    # ---------------- GP-STALE-1..4 ----------------
+    if "gapless" not in feat_set:
+        details.append(f"SKIP: v1.3.1 GP-STALE ({target_name}: gapless disabled).")
+    else:
+        try:
+            with_se = "sleep_eot" in feat_set
+            exp_early = "sleep_eot_early_advance_hook" if with_se else "gapless_early_advance_guard"
+            exp_eof = "sleep_eot_eof_advance_hook" if with_se else "gapless_eof_advance_guard"
+            assert _bl_target(A["early"]) == syms[exp_early], f"0x{A['early']:06X} !-> {exp_early}"
+            assert _bl_target(A["eof"]) == syms[exp_eof], f"0x{A['eof']:06X} !-> {exp_eof}"
+            assert (int.from_bytes(enhanced_osos[A["early"]:A["early"] + 4], "little") >> 24) == 0xEB
+            assert (int.from_bytes(enhanced_osos[A["eof"]:A["eof"] + 4], "little") >> 24) == 0xEB
+            ghs = syms["gapless_handoff_state"]
+            stale_fn = syms["gapless_advance_is_stale"]
+            mon = syms["gapless_monitor_request"]
+
+            e = StrictARMv4TEmu(enhanced_osos)
+            for off in range(0, 88, 4):
+                e.write32(ghs + off, 0)
+            armed_addr = syms.get("g_sleep_eot_armed")
+            if armed_addr is not None:
+                e.write32(armed_addr, 0)
+            player = e.alloc(0x3000)
+            req_a, req_b, req_x, req_y = (e.alloc(0x300) for _ in range(4))
+            ck_a, ck_b, ck_x = 0x00000011, 0x00000012, 0x80000013
+            e.write32(req_a + 0x2CC, ck_a)
+            e.write32(req_b + 0x2CC, ck_b)
+            e.write32(req_x + 0x2CC, ck_x)
+            advances: list[int] = []
+            eof_sleeps: list[int] = []
+            e.stubs[A["advance"]] = lambda em: advances.append(em.regs[4])
+            if with_se:
+                e.stubs[syms["sleep_eot_on_natural_eof"]] = lambda em: eof_sleeps.append(em.regs[4])
+
+            def site(off: int, req: int, armed: int = 0) -> tuple[int, int]:
+                advances.clear()
+                eof_sleeps.clear()
+                if armed_addr is not None:
+                    e.write32(armed_addr, armed)
+                e.reset_regs()
+                e.regs[4], e.regs[5], e.regs[0] = req, player, player
+                e.regs[13] = 0x17F00000
+                stop = e.run(off, stop_addrs={off + 4})
+                assert stop == off + 4 and e.regs[4] == req and e.regs[5] == player
+                return len(advances), len(eof_sleeps)
+
+            # Cold boot (LAST_REQUEST == 0): first track advances normally.
+            assert site(A["early"], req_a) == (1, 0)
+            assert site(A["eof"], req_a) == (1, 0)
+
+            # Real gapless dispatch tail: str r8,[r7,#DISPATCHING] .. ldr pc,=FW_EARLY_WAKE.
+            e.write32(ghs + 40, req_a)  # LAST_REQUEST = A (A is current)
+            disp = None
+            for pc in range(mon, mon + 0x400, 4):
+                if e.read32(pc) == 0xE587803C:  # str r8, [r7, #60]
+                    disp = pc
+                    break
+            assert disp is not None, "dispatch store not found in gapless_monitor_request"
+            e.reset_regs()
+            frame = 0x17F00000 - 0x40
+            for i in range(10):
+                e.write32(frame + 4 * i, 0)
+            e.write32(frame + 4 * 9, 0xDEAD0000)
+            e.regs[4], e.regs[5], e.regs[7], e.regs[8], e.regs[13] = req_a, player, ghs, ck_a, frame
+            assert e.run(disp, stop_addrs={A["early_wake"]}) == A["early_wake"]
+            assert (e.read32(ghs + 60), e.read32(ghs + 80), e.read32(ghs + 84)) == (ck_a, req_a, ck_a)
+            # The dispatch itself flows through 0x08549C with LAST_REQUEST == A: must advance once.
+            advances.clear()
+            e.regs[4], e.regs[5] = req_a, player
+            assert e.run(A["early_wake"], stop_addrs={A["early"] + 4}) == A["early"] + 4
+            assert advances == [req_a], f"gapless dispatch advance {advances}"
+            # B constructed by the handoff -> LAST_REQUEST = B.
+            e.write32(ghs + 40, req_b)
+
+            # GP-STALE-1: stale A at near-end -> 0 advances.
+            assert site(A["early"], req_a) == (0, 0), "GP-STALE-1 near-end"
+            # GP-STALE-2: stale A at drained/EOF -> 0 advances, armed EOT sleep not fired.
+            assert site(A["eof"], req_a) == (0, 0), "GP-STALE-2 eof"
+            if with_se:
+                assert site(A["eof"], req_a, armed=1) == (0, 0), "GP-STALE-2 armed eof"
+                assert site(A["early"], req_a, armed=1) == (0, 0)
+            # GP-STALE-3: current request B advances normally / fires EOT sleep when armed.
+            assert site(A["early"], req_b) == (1, 0), "GP-STALE-3 near-end"
+            assert site(A["eof"], req_b) == (1, 0), "GP-STALE-3 eof"
+            if with_se:
+                assert site(A["early"], req_b, armed=1) == (0, 0)
+                assert site(A["eof"], req_b, armed=1) == (0, 1), "GP-STALE-3 armed EOT sleep"
+            # GP-STALE-4: manual/non-gapless X after A->B (LAST_REQUEST = X) advances normally,
+            # including X reusing A's address with a fresh cookie while a successor Y is staged.
+            e.write32(ghs + 40, req_x)
+            assert site(A["early"], req_x) == (1, 0), "GP-STALE-4 near-end"
+            assert site(A["eof"], req_x) == (1, 0), "GP-STALE-4 eof"
+            e.write32(req_a + 0x2CC, ck_x)
+            e.write32(ghs + 40, req_y)
+            assert site(A["early"], req_a) == (1, 0), "GP-STALE-4 address reuse near-end"
+            assert site(A["eof"], req_a) == (1, 0), "GP-STALE-4 address reuse eof"
+            if with_se:
+                assert site(A["eof"], req_a, armed=1) == (0, 1)
+            # Helper contract: clobbers r0-r3 only.
+            e.write32(req_a + 0x2CC, ck_a)
+            e.write32(ghs + 40, req_b)
+            e.reset_regs()
+            e.regs[4] = req_a
+            for r in range(5, 13):
+                e.regs[r] = 0x1000 + r
+            e.run(stale_fn)
+            assert e.regs[0] == 1 and all(e.regs[r] == 0x1000 + r for r in range(5, 13))
+            details.append(
+                f"PASS: v1.3.1 GP-STALE-1..4 [{target_name}] (0x{A['early']:06X} -> {exp_early}, "
+                f"0x{A['eof']:06X} -> {exp_eof}): real dispatch records HANDOFF_SRC/CK; stale A near-end/EOF "
+                f"-> 0 advances{' & 0 EOT sleeps when armed' if with_se else ''}; B & manual X (incl. "
+                f"address reuse) advance normally{'; armed B fires EOT sleep' if with_se else ''}; "
+                f"cold boot unaffected."
+            )
+        except Exception as exc:  # noqa: BLE001
+            ok = False
+            details.append(f"FAIL: v1.3.1 GP-STALE [{target_name}]: {exc}")
+
+    # ---------------- NPC-TO-1..5 ----------------
+    if "np_actions" not in feat_set:
+        details.append(f"SKIP: v1.3.1 NPC-TO ({target_name}: np_actions disabled).")
+        return ok, details
+    try:
+        assert _bl_target(A["ui_ev"]) == syms["np_ctx_ui_event_hook"]
+        assert (int.from_bytes(enhanced_osos[A["ui_ev"]:A["ui_ev"] + 4], "little") >> 24) == 0xEA
+        exp_in = "screen_lock_input_hook" if "screen_lock" in feat_set else "np_ctx_input_hook"
+        assert _bl_target(A["bl_filter"]) == syms[exp_in], f"BacklightFilter !-> {exp_in}"
+        g = syms["g_np_ctx"]
+        e = StrictARMv4TEmu(enhanced_osos)
+        for off in range(0, 60, 4):
+            e.write32(g + off, 0)
+        owner, vm, focus = e.alloc(0x80), e.alloc(0x40), e.alloc(0x40)
+        app, head, parent = e.alloc(0x200), e.alloc(0x40), e.alloc(0x40)
+        e.write32(A["app_global"], app)
+        e.write32(app + 0x104, head)
+        e.write32(head + 0x04, parent)
+        e.write32(parent + 0x08, 0x1F02)  # parent (Now Playing) HistNode atom
+        e.write32(vm + 0x24, focus)
+        e.write16(focus + 0x1C, 0x6101)
+        log = {"start": 0, "stop": 0, "set": [], "pop": [], "init": 0}
+
+        def _init(em):
+            log["init"] += 1
+            em.write32(em.regs[1] + 32, em.regs[0])
+
+        e.stubs[A["svc_get"]] = lambda em: setattr(em, "regs", [owner] + em.regs[1:])
+        e.stubs[A["timer_init"]] = _init
+        e.stubs[A["timer_set"]] = lambda em: log["set"].append(em.regs[1])
+        e.stubs[A["timer_start"]] = lambda em: log.__setitem__("start", log["start"] + 1)
+        e.stubs[A["timer_stop"]] = lambda em: log.__setitem__("stop", log["stop"] + 1)
+        e.stubs[A["view_mgr"]] = lambda em: setattr(em, "regs", [vm] + em.regs[1:])
+        e.stubs[A["dyn_cast"]] = lambda em: setattr(
+            em, "regs", [em.regs[0] if em.regs[1] == 0x1700 else 0] + em.regs[1:]
+        )
+        e.stubs[A["pop"]] = lambda em: log["pop"].append((em.regs[0], em.regs[1], em.regs[2]))
+        if exp_in == "screen_lock_input_hook":
+            e.stubs[syms["screen_lock_on_event"]] = lambda em: setattr(em, "regs", [0] + em.regs[1:])
+        ev = e.alloc(0x20)
+
+        def send_input(tag: int) -> None:
+            e.write32(ev + 4, tag)
+            e.reset_regs()
+            e.regs[0], e.regs[1], e.regs[2] = owner, app, ev
+            assert e.run(A["bl_filter"], stop_addrs={A["bl_cont"]}) == A["bl_cont"]
+            assert e.regs[2] == ev
+
+        tev = e.alloc(0x20)
+        e.write32(tev + 4, 0x74696D65)
+        e.write32(tev + 8, g)
+
+        def tick() -> None:
+            e.reset_regs()
+            e.regs[0], e.regs[1] = owner, tev
+            assert e.run(A["ui_ev"], stop_addrs={0xDEAD0000, A["ui_ev_cont"]}) == 0xDEAD0000
+            assert e.regs[0] == 1
+
+        st = lambda: (e.read32(g + 44), e.read32(g + 48))  # (state, ticks)
+        KDWN, KUP, WHEEL = 0x6B44776E, 0x6B557020, 0x5765656C
+
+        # NPC-TO-1: Hold-Center key -> probe -> armed on the context-menu list; 6 s idle -> pop to NP.
+        send_input(KDWN)
+        assert st() == (1, 0) and log["start"] == 1 and log["set"] == [300] and log["init"] == 1
+        tick()
+        assert st() == (2, 0) and e.read32(g + 52) == head
+        for i in range(19):
+            tick()
+        assert st() == (2, 19) and not log["pop"]
+        tick()
+        assert log["pop"] == [(app, 1, 0x1F02)], f"pop {log['pop']}"
+        assert st() == (0, 0) and e.read32(g + 56) == 1 and log["stop"] >= 1
+        starts_after_pop = log["start"]
+        tick()  # late/duplicate tick after dismissal: no second pop, no re-arm
+        assert len(log["pop"]) == 1 and log["start"] == starts_after_pop
+
+        # NPC-TO-2: wheel / key activity resets the idle countdown.
+        log["pop"].clear()
+        send_input(KDWN); tick()
+        assert st()[0] == 2
+        for _ in range(15):
+            tick()
+        send_input(WHEEL)
+        assert st() == (2, 0)
+        for _ in range(15):
+            tick()
+        send_input(KUP)
+        assert st() == (2, 0)
+        for _ in range(19):
+            tick()
+        assert not log["pop"] and st() == (2, 19)
+
+        # NPC-TO-3: manual exit (focus leaves the menu: MENU / SELECT) clears the timer, no pop.
+        stops_before = log["stop"]
+        e.write16(focus + 0x1C, 0x2B00)
+        tick()
+        assert st() == (0, 0) and log["stop"] == stops_before + 1 and not log["pop"]
+        starts = log["start"]
+        tick()
+        assert log["start"] == starts and not log["pop"]
+
+        # NPC-TO-4: navigated to a different screen instance with the same list id -> disarm.
+        e.write16(focus + 0x1C, 0x6108)
+        send_input(KDWN); tick()
+        assert st()[0] == 2
+        e.write32(app + 0x104, parent)
+        tick()
+        assert st() == (0, 0) and not log["pop"]
+        e.write32(app + 0x104, head)
+
+        # NPC-TO-5: probe exhaustion off-menu, wheel never probes, foreign events pass to stock.
+        e.write16(focus + 0x1C, 0x2B00)
+        send_input(WHEEL)
+        assert st() == (0, 0)
+        send_input(KDWN)
+        assert st()[0] == 1
+        tick(); tick(); tick()
+        assert st() == (0, 0) and not log["pop"]
+        fev = e.alloc(0x20)
+        e.write32(fev + 4, 0x74696D65)
+        e.write32(fev + 8, g + 0x100)
+        e.reset_regs()
+        e.regs[0], e.regs[1] = owner, fev
+        assert e.run(A["ui_ev"], stop_addrs={0xDEAD0000, A["ui_ev_cont"]}) == A["ui_ev_cont"]
+        assert e.regs[0] == owner and e.regs[1] == fev and e.regs[4] == 0 and e.regs[5] == 0
+        details.append(
+            f"PASS: v1.3.1 NPC-TO-1..5 [{target_name}] (0x{A['ui_ev']:06X} -> np_ctx_ui_event_hook, "
+            f"0x{A['bl_filter']:06X} -> {exp_in}): 6 s idle (20x300 ms) pops Now Playing context menu once "
+            f"via App::pop_screen; wheel/key activity resets countdown; manual exit / navigate-away clears "
+            f"timer without pop; off-menu probe expires; foreign ui events reach stock 0x{A['ui_ev_cont']:06X}."
+        )
+    except Exception as exc:  # noqa: BLE001
+        ok = False
+        details.append(f"FAIL: v1.3.1 NPC-TO [{target_name}]: {exc}")
     return ok, details
 
 
@@ -36075,6 +36388,9 @@ def run_verification(
     pt_rom_ok, pt_rom_details = verify_portuguese_locale_rom_strict(
         enhanced_osos, elf_path, manifest["features"], target_name="mini2g", manifest=manifest
     )
+    v131_ok, v131_details = verify_v131_gapless_stale_and_np_ctx_timeout(
+        enhanced_osos, elf_path, manifest["features"], target_name="mini2g", manifest=manifest
+    )
     import verify_mini2g_audio
     elf_dis_full = subprocess.run(
         ["arm-none-eabi-objdump", "-d", str(elf_path)],
@@ -36090,7 +36406,7 @@ def run_verification(
         and pn_emu_ok and qa_emu_ok and ba_emu_ok and hb_emu_ok and se_emu_ok
         and mr_emu_ok and jr_emu_ok and nm_emu_ok and ht_emu_ok and ac_emu_ok
         and bb_emu_ok and un_emu_ok and skp_emu_ok and ss_emu_ok and ia_emu_ok
-        and qs_emu_ok and gp_emu_ok and hm_emu_ok and pa_emu_ok and bt_emu_ok and do_emu_ok and sw_emu_ok and sw_rom_ok and p32d_rom_ok and sl_emu_ok and sl_rom_ok and ly_rom_ok and sr_rom_ok and sm_rom_ok and pt_rom_ok and m2g_ok
+        and qs_emu_ok and gp_emu_ok and hm_emu_ok and pa_emu_ok and bt_emu_ok and do_emu_ok and sw_emu_ok and sw_rom_ok and p32d_rom_ok and sl_emu_ok and sl_rom_ok and ly_rom_ok and sr_rom_ok and sm_rom_ok and pt_rom_ok and v131_ok and m2g_ok
     )
     emu_details.extend(ma_emu_details)
     emu_details.extend(i18n_emu_details)
@@ -36126,6 +36442,7 @@ def run_verification(
     emu_details.extend(sr_rom_details)
     emu_details.extend(sm_rom_details)
     emu_details.extend(pt_rom_details)
+    emu_details.extend(v131_details)
     emu_details.extend(m2g_details)
 
     write_report(

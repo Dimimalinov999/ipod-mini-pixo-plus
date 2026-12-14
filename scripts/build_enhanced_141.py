@@ -308,7 +308,7 @@ def _default_mini1g_input() -> Path:
 
 
 MINI1G_SYMBOL_MAP_SHA256 = (
-    "aefc726be1ad900694baf2964eebf141108c9ff9768bddb49b87641b989d3a51"
+    "4bc766702e2d732b6545399ef44a44b3d1228c930ca1973da400b2b938277f13"
 )
 MINI1G_BUILD_DIR = BUILD_DIR / "mini1g"
 
@@ -6383,6 +6383,8 @@ def build_gapless_feature(with_letters: bool = False, with_sleep_eot: bool = Fal
 
     branch_hooks = (
         BranchHook(0x085330, 0xE1A00006, "gapless_monitor_request", "bl"),
+        BranchHook(0x08549C, 0xEB00735F, "gapless_early_advance_guard", "bl"),
+        BranchHook(0x0854DC, 0xEB00734F, "gapless_eof_advance_guard", "bl"),
         BranchHook(0x0A41DC, 0xE5C682B6, "gapless_retire_request", "bl"),
         BranchHook(0x0A21F8, 0xEB00CCC1, "gapless_dispose_request", "bl"),
         BranchHook(0x0A22BC, 0x15D002B8, "gapless_defer_old_request", "blne"),
@@ -6433,11 +6435,18 @@ def build_gapless_feature(with_letters: bool = False, with_sleep_eot: bool = Fal
         sorted(
             {h.symbol for h in branch_hooks}
             | {j.symbol for j in overlay_jumps}
-            | {"gapless_store_request_timing"}
+            | {"gapless_store_request_timing", "gapless_advance_is_stale"}
         )
     )
     if with_sleep_eot:
-        branch_hooks = tuple(h for h in branch_hooks if h.offset != 0x085330)
+        # sleep_eot owns 0x085330 / 0x08549C / 0x0854DC and chains into gapless.
+        branch_hooks = tuple(
+            h for h in branch_hooks if h.offset not in (0x085330, 0x08549C, 0x0854DC)
+        )
+        keep_syms = tuple(
+            s for s in keep_syms
+            if s not in ("gapless_early_advance_guard", "gapless_eof_advance_guard")
+        )
 
     return FeatureSpec(
         name="gapless",
@@ -6457,7 +6466,8 @@ def build_gapless_feature(with_letters: bool = False, with_sleep_eot: bool = Fal
             gdir / "trim_hooks.S",
         ),
         include_dirs=(gdir,),
-        defines=("GAPLESS_STOCK_STRIDE", "GAPLESS_TRIM"),
+        defines=("GAPLESS_STOCK_STRIDE", "GAPLESS_TRIM")
+        + (("GAPLESS_WITH_SLEEP_EOT",) if with_sleep_eot else ()),
         keep_symbols=keep_syms,
         branch_hooks=branch_hooks,
         overlay_jumps=overlay_jumps,
@@ -6673,19 +6683,43 @@ def build_np_actions_feature(
     with_media_actions: bool = False,
     with_media_restart: bool = False,
     with_browse_backstack: bool = False,
+    with_screen_lock: bool = False,
 ) -> FeatureSpec:
-    """Return the modular FeatureSpec for 1.4.1 Hold-Center Now Playing actions."""
+    """Return the modular FeatureSpec for 1.4.1 Hold-Center Now Playing actions.
+
+    Includes the v1.3.1 context-menu idle auto-dismiss (6 s): a stock renderer
+    ui_event entry hook (0x07C954) for its one-shot timer and an observe-only
+    BacklightFilter input hook (0x0A9658; owned by screen_lock when present).
+    """
+    ndir = PATCHES_DIR / "np_actions"
     ptr_edits: list[PtrEdit] = []
     if not with_media_restart:
         ptr_edits.append(PtrEdit(0x1C7EBC, 0x000BEAFC, "actions_artist"))
     if not with_otg and not with_media_actions:
         ptr_edits.append(PtrEdit(0x1C7EC4, 0x000BE920, "actions_album"))
-    defines = ("FEATURE_BROWSE_BACKSTACK",) if with_browse_backstack else ()
+    defines: list[str] = ["FEATURE_BROWSE_BACKSTACK"] if with_browse_backstack else []
+    keep_syms = [
+        "actions_artist",
+        "actions_album",
+        "np_ctx_ui_event_hook",
+        "np_ctx_ui_event",
+        "np_ctx_on_timer",
+        "np_ctx_note_input",
+        "g_np_ctx",
+    ]
+    branch_hooks = [BranchHook(0x07C954, 0xE92D4038, "np_ctx_ui_event_hook", "b")]
+    if with_screen_lock:
+        defines.append("NP_CTX_WITH_SCREEN_LOCK")
+    else:
+        keep_syms.append("np_ctx_input_hook")
+        branch_hooks.append(BranchHook(0x0A9658, 0xE92D4038, "np_ctx_input_hook", "b"))
     return FeatureSpec(
         name="np_actions",
-        c_sources=(PATCHES_DIR / "np_actions" / "actions.c",),
-        defines=defines,
-        keep_symbols=("actions_artist", "actions_album"),
+        c_sources=(ndir / "actions.c", ndir / "ctx_timeout.c"),
+        asm_sources=(ndir / "ctx_timeout_hooks.S",),
+        defines=tuple(defines),
+        keep_symbols=tuple(keep_syms),
+        branch_hooks=tuple(branch_hooks),
         ptr_edits=tuple(ptr_edits),
         resource_mutator=mutate_np_actions_resources,
     )
@@ -8293,10 +8327,13 @@ def build_screen_lock_feature(
     with_hold_menu: bool = False,
     with_lyrics: bool = False,
     with_search: bool = False,
+    with_np_actions: bool = False,
 ) -> FeatureSpec:
     """Return the modular FeatureSpec for Phase 33 Extras -> Screen Lock."""
     ldir = PATCHES_DIR / "screen_lock"
     defines: list[str] = []
+    if with_np_actions:
+        defines.append("SL_WITH_NP_CTX_TIMEOUT")
     if with_i18n:
         defines.append("ENABLE_I18N")
     if with_stopwatch:
@@ -8867,7 +8904,8 @@ def compile_and_link_features(
 
     feat_names = {f.name for f in features}
     expected_bss = (
-        (21124 if "gapless" in feat_names else 0)
+        (21132 if "gapless" in feat_names else 0)
+        + (60 if "np_actions" in feat_names else 0)
         + (4 if "volume_limit" in feat_names else 0)
         + (4 if "lcd_serialization" in feat_names else 0)
         + (4 if "alarm_pattern" in feat_names else 0)
@@ -9787,6 +9825,7 @@ def main() -> int:
                 with_media_actions=("media_actions" in feature_set),
                 with_media_restart=("media_restart" in feature_set),
                 with_browse_backstack=("browse_backstack" in feature_set),
+                with_screen_lock=("screen_lock" in feature_set),
             )
         if name == "otg_actions":
             return build_otg_actions_feature(
@@ -10047,6 +10086,7 @@ def main() -> int:
                 with_hold_menu=("hold_menu" in feature_set),
                 with_lyrics=("lyrics" in feature_set),
                 with_search=("search" in feature_set),
+                with_np_actions=("np_actions" in feature_set),
             )
         if name == "lyrics":
             return build_lyrics_feature(

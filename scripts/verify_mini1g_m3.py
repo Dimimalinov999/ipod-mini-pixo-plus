@@ -40,6 +40,7 @@ from verify_build_141 import (  # noqa: E402
     resolve_pixo_138x91_geometry,
     verify_lyrics_rom_strict,
     verify_portuguese_locale_rom_strict,
+    verify_v131_gapless_stale_and_np_ctx_timeout,
     verify_screen_lock_rom_strict,
     verify_search_rom_strict,
     verify_settings_submenus_rom_strict,
@@ -218,31 +219,31 @@ def suite_m3_0_static_audit(
     stock_1g = (ROOT / "baselines" / "mini1g" / "stock_mini1g_osos.bin").read_bytes()
     stock_2g = (ROOT / "extracted" / "stock_osos.bin").read_bytes()
 
-    expected_bss = 33948 if full_40 else None
+    expected_bss = 34016 if full_40 else None
     syms, heap_start, heap_size = _audit_mini1g_elf_and_osos(
         elf_path, enhanced_osos, manifest, expected_bss, "Suite M3-0"
     )
 
     if full_40:
-        assert int(manifest["sections"]["text"]) == 137508
+        assert int(manifest["sections"]["text"]) == 138680
         assert int(manifest["sections"]["rodata"]) == 8680
         assert int(manifest["sections"]["resource_tail"]) == 144536
         assert int(manifest["new_osos_len"]) == len(enhanced_osos) <= tgt.text_limit
-        assert int(manifest["remaining_tail_bytes"]) > 40 * 1024
-        assert heap_start == 0x10538850, f"Unexpected heap_floor 0x{heap_start:08X}"
+        assert int(manifest["remaining_tail_bytes"]) > 39 * 1024  # v1.3.1: 40,672 B after stale-guard + NP menu timeout
+        assert heap_start == 0x10538890, f"Unexpected heap_floor 0x{heap_start:08X}"
         assert heap_size > 26 * 1024 * 1024
     assert enhanced_osos[-4:] == b141.END_MARKER and len(enhanced_osos) % 4 == 0
 
-    # Verify mini1g_symbol_map.json integrity & full 218-site inventory
+    # Verify mini1g_symbol_map.json integrity & full 219-site inventory
     raw_map = tgt.symbol_map_path.read_bytes()
     assert hashlib.sha256(raw_map).hexdigest() == b141.MINI1G_SYMBOL_MAP_SHA256
     sym_map = json.loads(raw_map.decode("utf-8"))
     hook_records = sym_map["hook_records"]
-    assert len(hook_records) == 218, f"Expected 218 hook records, got {len(hook_records)}"
+    assert len(hook_records) == 219, f"Expected 219 hook records, got {len(hook_records)}"
     by_kind: dict[str, list[dict]] = {}
     for rec in hook_records:
         by_kind.setdefault(rec["kind"], []).append(rec)
-    assert len(by_kind["branch_hook"]) == 157
+    assert len(by_kind["branch_hook"]) == 158
     assert len(by_kind["overlay_jump"]) == 4
     assert len(by_kind["inline_block"]) == 3
     assert len(by_kind["insn_edit"]) == 31
@@ -380,7 +381,7 @@ def suite_m3_0_static_audit(
         assert len(applied["ptr_edits"]) == 12
         assert len(applied["rel_vtable_edits"]) == 11
         assert len(applied["overlay_jumps"]) == 4
-        assert len(applied["branch_hooks"]) == 157
+        assert len(applied["branch_hooks"]) == 158
 
     # Validate ELF sections directly for 0 data, 0 BLX, 0 MUL Rd==Rm, 0 IRAM >= 0x40018000
     assert len(stock_symbols_1g) > 300
@@ -401,7 +402,7 @@ def suite_m3_0_static_audit(
         f"0 collisions & 100% decoded match across {len(applied['branch_hooks'])} BranchHooks, "
         f"{len(applied['overlay_jumps'])} OverlayJumps, {len(applied['inline_blocks'])} InlineBlocks, "
         f"{len(applied['insn_edits'])} InsnEdits, {len(applied['ptr_edits'])} PtrEdits, "
-        f"{len(applied['rel_vtable_edits'])} RelVtableEdits (218-site map SHA verified)."
+        f"{len(applied['rel_vtable_edits'])} RelVtableEdits (219-site map SHA verified)."
     ], syms
 
 
@@ -3501,6 +3502,15 @@ def run_verification(
         details.extend(det)
     else:
         details.append("SKIP [PT-ROM]: Partial feature slice omits i18n.")
+
+    if {"gapless", "np_actions"} <= feat_set:
+        ok, det = verify_v131_gapless_stale_and_np_ctx_timeout(
+            enhanced_osos, elf_path, list(manifest["features"]), target_name="mini1g", manifest=manifest
+        )
+        all_ok = all_ok and ok
+        details.extend(det)
+    else:
+        details.append("SKIP [v1.3.1 GP-STALE/NPC-TO]: Partial feature slice omits gapless/np_actions.")
 
     ok, det = suite_m3_6_containers_slices_and_ipepatch(
         enhanced_osos, manifest, run_modular_slices=full_40
